@@ -1,0 +1,173 @@
+package app.surubim.tv;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.List;
+
+/**
+ * Grade Completa de Categoria — SURUBIM TV Pro (Etapa 3, 6 colunas de posters 2:3 limpos):
+ * - Cabeçalho "« Nome da Categoria"
+ * - Posters 2:3 sem poluição visual com borda fina dourada no foco + paginação leve
+ */
+public class ProCategoryGridDialog {
+
+    public interface OnPick {
+        void onPick(CatalogDb.Item it);
+    }
+
+    public static void show(final Activity act, final String title, final int type, final String groupName, final OnPick onPick) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+
+        final Dialog dlg = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#05070C")));
+        }
+
+        final Handler h = new Handler(Looper.getMainLooper());
+        final int[] offset = { 0 };
+        final int PAGE = 36;
+
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#05070C"));
+        root.setPadding(dp(act, 42), dp(act, 28), dp(act, 42), dp(act, 24));
+
+        TextView hdr = new TextView(act);
+        hdr.setText("«  " + title);
+        hdr.setTextColor(Color.parseColor("#F8FAFC"));
+        hdr.setTextSize(22f);
+        hdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        hdr.setPadding(dp(act, 4), 0, 0, dp(act, 16));
+        hdr.setClickable(true);
+        hdr.setOnClickListener(v -> dlg.dismiss());
+        root.addView(hdr);
+
+        ScrollView scroll = new ScrollView(act);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout inner = new LinearLayout(act);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setClipChildren(false);
+        inner.setClipToPadding(false);
+
+        final GridLayout grid = new GridLayout(act);
+        grid.setColumnCount(6);
+        grid.setClipChildren(false);
+        grid.setClipToPadding(false);
+        grid.setPadding(dp(act, 4), dp(act, 6), dp(act, 4), dp(act, 16));
+        inner.addView(grid);
+
+        final TextView btnMore = new TextView(act);
+        btnMore.setText("Carregar mais");
+        btnMore.setGravity(Gravity.CENTER);
+        btnMore.setTextColor(Color.parseColor("#E8BC66"));
+        btnMore.setTextSize(13.5f);
+        btnMore.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        btnMore.setPadding(dp(act, 28), dp(act, 10), dp(act, 28), dp(act, 10));
+        btnMore.setFocusable(true);
+        btnMore.setClickable(true);
+        btnMore.setVisibility(View.GONE);
+        if (Build.VERSION.SDK_INT >= 26) btnMore.setDefaultFocusHighlightEnabled(false);
+        styleMore(act, btnMore, false);
+        btnMore.setOnFocusChangeListener((v, has) -> styleMore(act, btnMore, has));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.gravity = Gravity.CENTER_HORIZONTAL;
+        mlp.bottomMargin = dp(act, 24);
+        inner.addView(btnMore, mlp);
+
+        scroll.addView(inner);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        final Runnable[] loadPage = new Runnable[1];
+        loadPage[0] = () -> AppExecutors.io(() -> {
+            final List<CatalogDb.Item> batch = CatalogDb.get(act).queryPage(type, groupName, PAGE, offset[0]);
+            h.post(() -> {
+                if (!dlg.isShowing()) return;
+                if (batch == null || batch.isEmpty()) {
+                    btnMore.setVisibility(View.GONE);
+                    return;
+                }
+                View firstAdded = null;
+                for (final CatalogDb.Item it : batch) {
+                    final FrameLayout card = new FrameLayout(act);
+                    card.setFocusable(true);
+                    card.setClickable(true);
+                    card.setPadding(dp(act, 2), dp(act, 2), dp(act, 2), dp(act, 2));
+                    if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
+                    styleCard(act, card, false);
+
+                    ImageView poster = new ImageView(act);
+                    poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    card.addView(poster, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                    String cleanName = (type == 2 && it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
+                    TmdbClient.loadCardPoster(act, type, cleanName, it.grp, it.logo, poster, null);
+
+                    card.setOnFocusChangeListener((v, has) -> styleCard(act, card, has));
+                    card.setOnClickListener(v -> {
+                        dlg.dismiss();
+                        if (onPick != null) onPick.onPick(it);
+                    });
+
+                    GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
+                    glp.width = dp(act, 134);
+                    glp.height = dp(act, 198);
+                    glp.setMargins(dp(act, 6), dp(act, 6), dp(act, 6), dp(act, 6));
+                    grid.addView(card, glp);
+                    if (firstAdded == null) firstAdded = card;
+                }
+                if (offset[0] == 0 && firstAdded != null) firstAdded.requestFocus();
+                offset[0] += batch.size();
+                btnMore.setVisibility(batch.size() >= PAGE ? View.VISIBLE : View.GONE);
+            });
+        });
+
+        btnMore.setOnClickListener(v -> loadPage[0].run());
+        dlg.setOnDismissListener(d -> h.removeCallbacksAndMessages(null));
+        dlg.setContentView(root);
+        dlg.show();
+        loadPage[0].run();
+    }
+
+    private static void styleCard(Activity act, FrameLayout card, boolean focused) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(Color.parseColor("#111726"));
+        gd.setCornerRadius(dp(act, 7));
+        gd.setStroke(dp(act, focused ? 2 : 1), Color.parseColor(focused ? "#E8BC66" : "#1EFFFFFF"));
+        card.setBackground(gd);
+        card.animate().scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f).setDuration(130L).start();
+        if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 8f : 1f);
+    }
+
+    private static void styleMore(Activity act, TextView tv, boolean focused) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(dp(act, 99));
+        gd.setColor(Color.parseColor(focused ? "#30D9A441" : "#18D9A441"));
+        gd.setStroke(dp(act, focused ? 2 : 1), Color.parseColor("#E8BC66"));
+        tv.setBackground(gd);
+    }
+
+    private static int dp(Activity act, int v) {
+        return Math.round(v * act.getResources().getDisplayMetrics().density);
+    }
+}

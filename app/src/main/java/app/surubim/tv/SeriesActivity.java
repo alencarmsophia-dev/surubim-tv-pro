@@ -1,499 +1,495 @@
 package app.surubim.tv;
 
+import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
+import android.view.Window;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 
+/**
+ * Tela de Detalhes de Série — SURUBIM TV Pro (Etapa 3, estilo Arcane full-bleed):
+ * - Backdrop HD em tela cheia + logo PNG transparente + metadados + sinopse limpa
+ * - Botões empilhados à esquerda: Continuar Tx Ey, Mais episódios, Minha Lista e Limpar progresso
+ * - Gaveta de temporadas e episódios limpa sob demanda
+ */
 public class SeriesActivity extends AppCompatActivity {
-    private static final Pattern EP_PREFIX_RE = Pattern.compile("(?i)^.*?(?:s\\d{1,2}\\s*e\\d{1,3}|t\\d{1,2}\\s*e\\d{1,3})\\s*[-–:\\s]*");
 
-    private final List<CatalogDb.Item> allEpisodes = new ArrayList<>();
-    private final List<CatalogDb.Item> shownEpisodes = new ArrayList<>();
-    private final Map<String, Long> progressMap = new HashMap<>();
-
-    private String seriesName = "Série";
+    private String seriesName = "";
     private String seriesLogo = "";
-    private int selectedSeason = 1;
+    private final List<CatalogDb.Item> allEpisodes = new ArrayList<>();
+    private Map<String, Long> progressMap;
+    private CatalogDb.Item resumeEpisode = null;
 
-    private ImageView ivBackdrop, ivPoster;
-    private ProgressBar pbPoster, pbLoading;
-    private LinearLayout seasonRow;
-    private TextView tvMeta, tvOverview;
-    private Button btnPlayPrimary, btnFav;
-    private EpAdapter adapter;
+    private ImageView ivBackdrop;
+    private ImageView ivTitleLogo;
+    private TextView tvTitle;
+    private TextView tvMeta;
+    private TextView tvOverview;
+    private TextView btnResume;
+    private TextView btnEpisodes;
+    private TextView btnFav;
+    private TextView btnClear;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         String sn = getIntent().getStringExtra("series_name");
-        if (sn != null && !sn.isEmpty()) seriesName = sn;
-        if (seriesName != null && !seriesName.isEmpty()) {
-            TmdbClient.prefetchTitleLogoAsync(this, 2, seriesName, "");
-        }
+        seriesName = sn != null ? sn : "Série";
         String lg = getIntent().getStringExtra("logo");
-        if (lg != null) seriesLogo = lg;
+        seriesLogo = lg != null ? lg : "";
 
-        FrameLayout wrapper = new FrameLayout(this);
-        wrapper.setBackgroundColor(Color.parseColor("#080A0F"));
+        TmdbClient.prefetchTitleLogoAsync(this, 2, seriesName, "");
+        buildUi();
+        loadTmdbDetails();
+    }
 
-        // Backdrop sutil do TMDb no topo com degradê para o fundo escuro
+    @Override
+    protected void onResume() {
+        super.onResume();
+        loadEpisodesAsync();
+    }
+
+    private void buildUi() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#05070C"));
+
         ivBackdrop = new ImageView(this);
         ivBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        ivBackdrop.setAlpha(0.28f);
-        wrapper.addView(ivBackdrop, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(260), Gravity.TOP));
-
-        View fade = new View(this);
-        fade.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.parseColor("#44080A0F"), Color.parseColor("#CC080A0F"), Color.parseColor("#FF080A0F")}));
-        wrapper.addView(fade, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(265), Gravity.TOP));
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(36), dp(22), dp(36), dp(18));
-        wrapper.addView(root, new FrameLayout.LayoutParams(
+        ivBackdrop.setAlpha(0.92f);
+        root.addView(ivBackdrop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Cabeçalho Hero (Voltar + Pôster + Título + Nota/Ano + Sinopse + Botão Assistir)
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams hlp0 = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp0.bottomMargin = dp(16);
-        root.addView(header, hlp0);
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        View leftScrim = new View(this);
+        leftScrim.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#F005070C"),
+                        Color.parseColor("#B805070C"),
+                        Color.parseColor("#4405070C"),
+                        Color.parseColor("#0005070C")
+                }
+        ));
+        root.addView(leftScrim, new FrameLayout.LayoutParams(
+                Math.round(sw * 0.72f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
-        ImageButton btnBack = new ImageButton(this);
-        btnBack.setImageResource(R.drawable.ic_back);
-        btnBack.setBackgroundResource(R.drawable.bg_card);
-        btnBack.setScaleType(ImageView.ScaleType.CENTER);
-        btnBack.setFocusable(true);
-        btnBack.setOnClickListener(v -> finish());
-        LinearLayout.LayoutParams bblp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        bblp.rightMargin = dp(16);
-        bblp.gravity = Gravity.TOP;
-        header.addView(btnBack, bblp);
+        View botScrim = new View(this);
+        botScrim.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{ Color.parseColor("#D805070C"), Color.parseColor("#0005070C") }
+        ));
+        root.addView(botScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(180), Gravity.BOTTOM));
 
-        FrameLayout posterBox = new FrameLayout(this);
-        posterBox.setBackgroundResource(R.drawable.bg_card);
-        posterBox.setPadding(dp(2), dp(2), dp(2), dp(2));
-        ivPoster = new ImageView(this);
-        ivPoster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        ivPoster.setBackgroundColor(Color.parseColor("#111622"));
-        posterBox.addView(ivPoster, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        pbPoster = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
-        posterBox.addView(pbPoster, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(106), dp(156));
-        plp.rightMargin = dp(22);
-        header.addView(posterBox, plp);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_VERTICAL);
+        col.setPadding(dp(58), dp(36), dp(32), dp(36));
+        col.setClipChildren(false);
+        col.setClipToPadding(false);
 
-        LinearLayout infoCol = new LinearLayout(this);
-        infoCol.setOrientation(LinearLayout.VERTICAL);
+        ivTitleLogo = new ImageView(this);
+        ivTitleLogo.setScaleType(ImageView.ScaleType.FIT_START);
+        ivTitleLogo.setAdjustViewBounds(true);
+        ivTitleLogo.setVisibility(View.GONE);
+        col.addView(ivTitleLogo, new LinearLayout.LayoutParams(dp(380), dp(92)));
 
-        TextView kicker = new TextView(this);
-        kicker.setText("SÉRIE");
-        kicker.setTextColor(Color.parseColor("#D9A441"));
-        kicker.setTextSize(10);
-        kicker.setLetterSpacing(0.18f);
-        kicker.setTypeface(Typeface.DEFAULT_BOLD);
-        infoCol.addView(kicker);
-
-        TextView title = new TextView(this);
-        title.setText(seriesName);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(24);
-        title.setMaxLines(1);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        title.setPadding(0, dp(3), 0, dp(4));
-        infoCol.addView(title);
+        tvTitle = new TextView(this);
+        tvTitle.setText(CatalogDb.stripYear2000(seriesName));
+        tvTitle.setTextColor(Color.parseColor("#F8FAFC"));
+        tvTitle.setTextSize(34f);
+        tvTitle.setMaxLines(2);
+        tvTitle.setEllipsize(TextUtils.TruncateAt.END);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvTitle.setShadowLayer(12f, 0f, 3f, Color.parseColor("#CC000000"));
+        col.addView(tvTitle, new LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         tvMeta = new TextView(this);
-        tvMeta.setText("Carregando episódios...");
-        tvMeta.setTextColor(Color.parseColor("#9AA3B5"));
-        tvMeta.setTextSize(13);
-        infoCol.addView(tvMeta);
+        tvMeta.setText("Série");
+        tvMeta.setTextColor(Color.parseColor("#E8BC66"));
+        tvMeta.setTextSize(13.5f);
+        tvMeta.setLetterSpacing(0.04f);
+        tvMeta.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvMeta.setPadding(0, dp(12), 0, dp(12));
+        col.addView(tvMeta);
 
         tvOverview = new TextView(this);
-        tvOverview.setTextColor(Color.parseColor("#8A94A6"));
-        tvOverview.setTextSize(12);
-        tvOverview.setMaxLines(2);
+        tvOverview.setText("");
+        tvOverview.setTextColor(Color.parseColor("#DCE3F0"));
+        tvOverview.setTextSize(14f);
+        tvOverview.setMaxLines(4);
         tvOverview.setEllipsize(TextUtils.TruncateAt.END);
-        tvOverview.setPadding(0, dp(6), 0, 0);
-        tvOverview.setVisibility(View.GONE);
-        infoCol.addView(tvOverview);
+        tvOverview.setLineSpacing(dp(3), 1f);
+        col.addView(tvOverview, new LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout actionsRow = new LinearLayout(this);
-        actionsRow.setOrientation(LinearLayout.HORIZONTAL);
-        actionsRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams arlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        arlp.topMargin = dp(12);
+        btnResume = makeStackBtn("▶  ASSISTIR", true);
+        btnResume.setOnClickListener(v -> {
+            if (resumeEpisode != null) playEpisode(resumeEpisode);
+            else if (!allEpisodes.isEmpty()) playEpisode(allEpisodes.get(0));
+            else Toast.makeText(this, "Carregando episódios...", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(dp(248), dp(46));
+        b1Lp.topMargin = dp(24);
+        col.addView(btnResume, b1Lp);
 
-        btnPlayPrimary = new Button(this);
-        btnPlayPrimary.setText("Assistir agora");
-        btnPlayPrimary.setAllCaps(false);
-        btnPlayPrimary.setTextColor(Color.parseColor("#14110A"));
-        btnPlayPrimary.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        btnPlayPrimary.setTextSize(13);
-        btnPlayPrimary.setBackgroundResource(R.drawable.bg_btn);
-        btnPlayPrimary.setPadding(dp(22), 0, dp(22), 0);
-        btnPlayPrimary.setFocusable(true);
-        actionsRow.addView(btnPlayPrimary, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        btnEpisodes = makeStackBtn("☰  MAIS EPISÓDIOS", false);
+        btnEpisodes.setOnClickListener(v -> openEpisodesDrawer());
+        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(dp(248), dp(44));
+        b2Lp.topMargin = dp(10);
+        col.addView(btnEpisodes, b2Lp);
 
-        btnFav = new Button(this);
-        btnFav.setText("+ Favoritos");
-        btnFav.setAllCaps(false);
-        btnFav.setTextColor(Color.parseColor("#E6ECF8"));
-        btnFav.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        btnFav.setTextSize(13);
-        btnFav.setBackground(makeFavBtnBg());
-        btnFav.setPadding(dp(20), 0, dp(20), 0);
-        btnFav.setFocusable(true);
-        btnFav.setOnClickListener(v -> toggleSeriesFav());
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
-        flp.leftMargin = dp(12);
-        actionsRow.addView(btnFav, flp);
+        btnFav = makeStackBtn("+  MINHA LISTA", false);
+        btnFav.setOnClickListener(v -> toggleFav());
+        LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(dp(248), dp(44));
+        b3Lp.topMargin = dp(10);
+        col.addView(btnFav, b3Lp);
 
-        infoCol.addView(actionsRow, arlp);
+        btnClear = makeStackBtn("✕  LIMPAR PROGRESSO", false);
+        btnClear.setVisibility(View.GONE);
+        btnClear.setOnClickListener(v -> {
+            String fb = allEpisodes.isEmpty() ? "" : allEpisodes.get(0).url;
+            CatalogDb.get(this).clearProgressForSeries(seriesName, fb);
+            CloudSyncHelper.pushAsync(this);
+            Toast.makeText(this, "Progresso da série limpo.", Toast.LENGTH_SHORT).show();
+            loadEpisodesAsync();
+            btnResume.requestFocus();
+        });
+        LinearLayout.LayoutParams b4Lp = new LinearLayout.LayoutParams(dp(248), dp(44));
+        b4Lp.topMargin = dp(10);
+        col.addView(btnClear, b4Lp);
 
-        header.addView(infoCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(col, new FrameLayout.LayoutParams(
+                Math.round(sw * 0.56f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
-        // Seletor de Temporadas limpo
-        HorizontalScrollView hsv = new HorizontalScrollView(this);
-        hsv.setHorizontalScrollBarEnabled(false);
-        seasonRow = new LinearLayout(this);
-        seasonRow.setOrientation(LinearLayout.HORIZONTAL);
-        hsv.addView(seasonRow);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.bottomMargin = dp(12);
-        root.addView(hsv, hlp);
+        setContentView(root);
+        btnResume.requestFocus();
+    }
 
-        // Lista de episódios + indicador de carregamento instantâneo
-        FrameLayout listWrap = new FrameLayout(this);
-        RecyclerView rv = new RecyclerView(this);
-        rv.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new EpAdapter();
-        rv.setAdapter(adapter);
-        listWrap.addView(rv, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        pbLoading = new ProgressBar(this);
-        listWrap.addView(pbLoading, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        root.addView(listWrap, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        setContentView(wrapper);
-
-        // 1. Busca metadados TMDb em paralelo (backdrop, pôster, nota, ano e sinopse)
-        TmdbClient.loadCardPoster(this, 2, seriesName, seriesLogo, ivPoster, pbPoster);
+    private void loadTmdbDetails() {
+        if (!seriesLogo.isEmpty()) ImageLoader.get(this).load(seriesLogo, ivBackdrop);
         TmdbClient.fetchDetails(this, 2, seriesName, entry -> {
             if (isFinishing() || isDestroyed() || entry == null) return;
             if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                ImageLoader.get(SeriesActivity.this).load(entry.backdrop, ivBackdrop);
+                ImageLoader.get(this).load(entry.backdrop, ivBackdrop);
             }
-            if (entry.overview != null && !entry.overview.trim().isEmpty()) {
-                tvOverview.setText(entry.overview.trim());
-                tvOverview.setVisibility(View.VISIBLE);
-            }
-            updateMetaLine(entry.year, entry.rating);
+            StringBuilder meta = new StringBuilder("Série");
+            if (entry.year != null && !entry.year.isEmpty()) meta.append("  ·  ").append(entry.year);
+            if (entry.rating != null && !entry.rating.isEmpty()) meta.append("  ·  ★ ").append(entry.rating);
+            tvMeta.setText(meta.toString());
+            if (entry.overview != null && !entry.overview.isEmpty()) tvOverview.setText(entry.overview);
         });
-
-        // 2. Carrega episódios + progresso em 1 única consulta em background (ZERO bloqueio na UI!)
-        loadEpisodesAsync();
-        refreshSeriesFav();
-    }
-
-    private String tmdbYear = "", tmdbRating = "", lastWatchedUrl = "";
-
-    private void updateMetaLine(String year, String rating) {
-        if (year != null && !year.isEmpty()) tmdbYear = year;
-        if (rating != null && !rating.isEmpty()) tmdbRating = rating;
-        Set<Integer> seasons = new LinkedHashSet<>();
-        for (CatalogDb.Item ep : allEpisodes) if (ep.season > 0) seasons.add(ep.season);
-        StringBuilder sb = new StringBuilder();
-        if (!tmdbYear.isEmpty()) sb.append(tmdbYear);
-        if (!tmdbRating.isEmpty()) {
-            if (sb.length() > 0) sb.append("  ·  ");
-            sb.append("★ ").append(tmdbRating);
-        }
-        if (seasons.size() > 0) {
-            if (sb.length() > 0) sb.append("  ·  ");
-            sb.append(seasons.size()).append(seasons.size() == 1 ? " temporada" : " temporadas");
-        }
-        if (!allEpisodes.isEmpty()) {
-            if (sb.length() > 0) sb.append("  ·  ");
-            sb.append(allEpisodes.size()).append(allEpisodes.size() == 1 ? " episódio" : " episódios");
-        }
-        if (sb.length() > 0) tvMeta.setText(sb.toString());
+        TmdbClient.fetchTitleLogoAsync(this, 2, seriesName, "", bmp -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (bmp != null && !bmp.isRecycled()) {
+                ivTitleLogo.setImageBitmap(bmp);
+                ivTitleLogo.setVisibility(View.VISIBLE);
+                tvTitle.setVisibility(View.GONE);
+            }
+        });
     }
 
     private void loadEpisodesAsync() {
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(this);
-            List<CatalogDb.Item> list = db.getEpisodes(seriesName);
-            Map<String, Long> prog = db.getProgressMapForSeries(seriesName);
-            String lastUrl = db.getLastWatchedEpisodeUrl(seriesName);
+            final List<CatalogDb.Item> eps = db.getEpisodes(seriesName);
+            final Map<String, Long> prog = db.getProgressMapForSeries(seriesName);
+            final boolean isFav = db.isFavorite(buildFavItem(eps));
+
+            CatalogDb.Item target = (eps != null && !eps.isEmpty()) ? eps.get(0) : null;
+            boolean hasAnyProg = false;
+            if (eps != null && prog != null) {
+                for (CatalogDb.Item ep : eps) {
+                    Long p = prog.get(ep.url);
+                    if (p != null && p > 15000L) {
+                        target = ep;
+                        hasAnyProg = true;
+                    }
+                }
+            }
+            final CatalogDb.Item chosen = target;
+            final boolean fHasProg = hasAnyProg;
+
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                pbLoading.setVisibility(View.GONE);
                 allEpisodes.clear();
-                allEpisodes.addAll(list);
-                progressMap.clear();
-                progressMap.putAll(prog);
-                lastWatchedUrl = lastUrl != null ? lastUrl : "";
-                buildSeasonButtons();
-                setupPrimaryPlay();
+                if (eps != null) allEpisodes.addAll(eps);
+                progressMap = prog;
+                resumeEpisode = chosen;
+
+                if (chosen != null) {
+                    String tag = (chosen.season > 0 && chosen.episode > 0)
+                            ? String.format(Locale.US, "T%d E%d", chosen.season, chosen.episode)
+                            : "EP. 1";
+                    btnResume.setText((fHasProg ? "▶  CONTINUAR " : "▶  ASSISTIR ") + tag);
+                }
+                btnClear.setVisibility(fHasProg ? View.VISIBLE : View.GONE);
+                btnFav.setText(isFav ? "★  NA MINHA LISTA" : "+  MINHA LISTA");
             });
         });
     }
 
-    private void setupPrimaryPlay() {
-        if (allEpisodes.isEmpty()) return;
-        CatalogDb.Item target = allEpisodes.get(0);
-        boolean resumed = false;
-        if (!lastWatchedUrl.isEmpty()) {
-            for (CatalogDb.Item ep : allEpisodes) {
-                if (lastWatchedUrl.equals(ep.url)) {
-                    target = ep;
-                    resumed = true;
-                    break;
-                }
-            }
+    private void openEpisodesDrawer() {
+        if (allEpisodes.isEmpty()) {
+            Toast.makeText(this, "Nenhum episódio encontrado.", Toast.LENGTH_SHORT).show();
+            return;
         }
-        if (!resumed) {
-            for (CatalogDb.Item ep : allEpisodes) {
-                Long saved = progressMap.get(ep.url);
-                if (saved != null && saved > 10000) {
-                    target = ep;
-                    resumed = true;
-                    break;
-                }
-            }
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#E605070C")));
         }
-        final CatalogDb.Item chosen = target;
-        if (resumed && chosen.season > 0) filterSeason(chosen.season);
-        String code = (chosen.season > 0 && chosen.episode > 0)
-                ? String.format("T%02dE%02d", chosen.season, chosen.episode) : "";
-        Long savedMs = progressMap.get(chosen.url);
-        String minTxt = (savedMs != null && savedMs > 60000) ? (" · " + (savedMs / 60000) + " min") : "";
-        btnPlayPrimary.setText(resumed ? ("Continuar " + code + minTxt) : ("Assistir " + (code.isEmpty() ? "agora" : code)));
-        btnPlayPrimary.setOnClickListener(v -> playEpisode(chosen));
-        btnPlayPrimary.requestFocus();
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(56), dp(34), dp(56), dp(30));
+
+        TextView hdr = new TextView(this);
+        hdr.setText("«  " + CatalogDb.stripYear2000(seriesName) + " — Episódios");
+        hdr.setTextColor(Color.parseColor("#F8FAFC"));
+        hdr.setTextSize(22f);
+        hdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        hdr.setPadding(0, 0, 0, dp(16));
+        box.addView(hdr);
+
+        // Temporadas
+        Set<Integer> seasonSet = new LinkedHashSet<>();
+        for (CatalogDb.Item ep : allEpisodes) seasonSet.add(ep.season > 0 ? ep.season : 1);
+        final List<Integer> seasons = new ArrayList<>(seasonSet);
+        final int[] curSeason = { resumeEpisode != null && resumeEpisode.season > 0 ? resumeEpisode.season : seasons.get(0) };
+
+        HorizontalScrollView sScroll = new HorizontalScrollView(this);
+        sScroll.setHorizontalScrollBarEnabled(false);
+        final LinearLayout sRow = new LinearLayout(this);
+        sRow.setOrientation(LinearLayout.HORIZONTAL);
+        sRow.setPadding(0, 0, 0, dp(16));
+        sScroll.addView(sRow);
+        box.addView(sScroll);
+
+        ScrollView epScroll = new ScrollView(this);
+        epScroll.setVerticalScrollBarEnabled(false);
+        final LinearLayout epList = new LinearLayout(this);
+        epList.setOrientation(LinearLayout.VERTICAL);
+        epScroll.addView(epList);
+        box.addView(epScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        final Runnable[] renderEps = new Runnable[1];
+        final TextView[] sBtns = new TextView[seasons.size()];
+
+        renderEps[0] = () -> {
+            for (int k = 0; k < sBtns.length; k++) {
+                boolean sel = seasons.get(k) == curSeason[0];
+                styleSeasonPill(sBtns[k], sel, sBtns[k].hasFocus());
+            }
+            epList.removeAllViews();
+            View firstEp = null;
+            for (final CatalogDb.Item ep : allEpisodes) {
+                int s = ep.season > 0 ? ep.season : 1;
+                if (s != curSeason[0]) continue;
+
+                final LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(18), dp(14), dp(18), dp(14));
+                row.setFocusable(true);
+                row.setClickable(true);
+                if (Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
+                styleEpRow(row, false);
+
+                TextView num = new TextView(this);
+                num.setText(String.format(Locale.US, "T%02d · E%02d", s, Math.max(1, ep.episode)));
+                num.setTextColor(Color.parseColor("#E8BC66"));
+                num.setTextSize(13f);
+                num.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                row.addView(num, new LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                TextView name = new TextView(this);
+                name.setText(cleanEpisodeTitle(ep));
+                name.setTextColor(Color.parseColor("#F1F5F9"));
+                name.setTextSize(14.5f);
+                name.setMaxLines(1);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                Long saved = progressMap != null ? progressMap.get(ep.url) : null;
+                if (saved != null && saved > 15000L) {
+                    TextView pTag = new TextView(this);
+                    pTag.setText("Em andamento");
+                    pTag.setTextColor(Color.parseColor("#E8BC66"));
+                    pTag.setTextSize(11.5f);
+                    row.addView(pTag);
+                }
+
+                row.setOnFocusChangeListener((v, has) -> styleEpRow(row, has));
+                row.setOnClickListener(v -> {
+                    dlg.dismiss();
+                    playEpisode(ep);
+                });
+
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = dp(8);
+                epList.addView(row, rlp);
+                if (firstEp == null) firstEp = row;
+            }
+            if (firstEp != null) firstEp.requestFocus();
+        };
+
+        for (int i = 0; i < seasons.size(); i++) {
+            final int sNum = seasons.get(i);
+            final TextView sb = new TextView(this);
+            sb.setText("Temporada " + sNum);
+            sb.setTextSize(13f);
+            sb.setPadding(dp(18), dp(8), dp(18), dp(8));
+            sb.setFocusable(true);
+            sb.setClickable(true);
+            if (Build.VERSION.SDK_INT >= 26) sb.setDefaultFocusHighlightEnabled(false);
+            sBtns[i] = sb;
+            sb.setOnFocusChangeListener((v, has) -> styleSeasonPill(sb, sNum == curSeason[0], has));
+            sb.setOnClickListener(v -> {
+                curSeason[0] = sNum;
+                renderEps[0].run();
+            });
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) slp.leftMargin = dp(10);
+            sRow.addView(sb, slp);
+        }
+
+        dlg.setContentView(box);
+        dlg.show();
+        renderEps[0].run();
     }
 
     private void playEpisode(CatalogDb.Item ep) {
+        if (ep == null || ep.url == null || ep.url.isEmpty()) return;
         String prefix = (ep.season > 0 && ep.episode > 0)
-                ? String.format("T%02d · E%02d  —  ", ep.season, ep.episode) : "";
-        Intent i = new Intent(SeriesActivity.this, PlayerActivity.class);
+                ? String.format(Locale.US, "T%02d · E%02d — ", ep.season, ep.episode) : "";
+        Intent i = new Intent(this, PlayerActivity.class);
         i.putExtra("title", prefix + cleanEpisodeTitle(ep));
         i.putExtra("url", ep.url);
         i.putExtra("type", 2);
         i.putExtra("series_name", seriesName);
+        i.putExtra("season", ep.season);
+        i.putExtra("episode", ep.episode);
+        i.putExtra("logo", seriesLogo);
         startActivity(i);
     }
 
     private String cleanEpisodeTitle(CatalogDb.Item ep) {
-        String n = ep.name != null ? ep.name.trim() : "";
-        String cleaned = EP_PREFIX_RE.matcher(n).replaceFirst("").trim();
-        if (cleaned.isEmpty() || cleaned.equalsIgnoreCase(seriesName)) {
-            return ep.episode > 0 ? ("Episódio " + ep.episode) : n;
-        }
-        return cleaned;
+        if (ep == null || ep.name == null) return "Episódio";
+        String n = CatalogDb.stripYear2000(ep.name).trim();
+        return n.isEmpty() ? ("Episódio " + Math.max(1, ep.episode)) : n;
     }
 
-    private void buildSeasonButtons() {
-        seasonRow.removeAllViews();
-        Set<Integer> seasons = new LinkedHashSet<>();
-        for (CatalogDb.Item ep : allEpisodes) {
-            if (ep.season > 0) seasons.add(ep.season);
-        }
-        updateMetaLine(null, null);
-        if (seasons.isEmpty()) {
-            filterSeason(-1);
-            return;
-        }
-        int firstSeason = seasons.iterator().next();
-        for (int s : seasons) addSeasonBtn("Temporada " + s, s);
-        filterSeason(firstSeason);
+    private CatalogDb.Item buildFavItem(List<CatalogDb.Item> eps) {
+        CatalogDb.Item tmp = new CatalogDb.Item();
+        tmp.type = 2;
+        tmp.name = seriesName;
+        tmp.seriesName = seriesName;
+        tmp.logo = seriesLogo;
+        tmp.url = (eps != null && !eps.isEmpty()) ? eps.get(0).url : ("series://" + seriesName);
+        return tmp;
     }
 
-    private void addSeasonBtn(String label, final int season) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(13);
-        b.setPadding(dp(16), dp(6), dp(16), dp(6));
-        b.setBackgroundResource(R.drawable.bg_nav);
-        b.setFocusable(true);
-        b.setTag(season);
-        b.setSelected(season == selectedSeason);
-        b.setOnClickListener(v -> filterSeason(season));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
-        lp.rightMargin = dp(8);
-        seasonRow.addView(b, lp);
+    private void toggleFav() {
+        boolean nowFav = CatalogDb.get(this).toggleFavorite(buildFavItem(allEpisodes));
+        CloudSyncHelper.pushAsync(this);
+        btnFav.setText(nowFav ? "★  NA MINHA LISTA" : "+  MINHA LISTA");
+        Toast.makeText(this, nowFav ? "Adicionada à Minha Lista" : "Removida da Minha Lista", Toast.LENGTH_SHORT).show();
     }
 
-    private void filterSeason(int season) {
-        selectedSeason = season;
-        for (int i = 0; i < seasonRow.getChildCount(); i++) {
-            View child = seasonRow.getChildAt(i);
-            Object tag = child.getTag();
-            child.setSelected(tag instanceof Integer && ((Integer) tag) == season);
-        }
-        shownEpisodes.clear();
-        for (CatalogDb.Item ep : allEpisodes) {
-            if (season == -1 || ep.season == season) shownEpisodes.add(ep);
-        }
-        adapter.notifyDataSetChanged();
-    }
+    private TextView makeStackBtn(String text, final boolean primary) {
+        final TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        tv.setPadding(dp(20), 0, dp(20), 0);
+        tv.setTextSize(12.5f);
+        tv.setLetterSpacing(0.08f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setFocusable(true);
+        tv.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
 
-    private class EpAdapter extends RecyclerView.Adapter<EpAdapter.VH> {
-        class VH extends RecyclerView.ViewHolder {
-            final LinearLayout row;
-            final TextView tvNum, tvName, tvProg;
-            VH(LinearLayout r, TextView num, TextView name, TextView prog) {
-                super(r); row = r; tvNum = num; tvName = name; tvProg = prog;
-            }
-        }
-        @NonNull @Override
-        public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
-            LinearLayout row = new LinearLayout(p.getContext());
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackgroundResource(R.drawable.bg_card);
-            row.setPadding(dp(18), dp(13), dp(18), dp(13));
-            row.setFocusable(true);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(8);
-            row.setLayoutParams(lp);
-
-            TextView num = new TextView(p.getContext());
-            num.setTextColor(Color.parseColor("#D9A441"));
-            num.setTextSize(13);
-            num.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            num.setPadding(0, 0, dp(16), 0);
-            row.addView(num);
-
-            TextView name = new TextView(p.getContext());
-            name.setTextColor(Color.parseColor("#EEF1F6"));
-            name.setTextSize(14);
-            name.setSingleLine(true);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            TextView prog = new TextView(p.getContext());
-            prog.setTextColor(Color.parseColor("#D9A441"));
-            prog.setTextSize(12);
-            prog.setPadding(dp(12), 0, 0, 0);
-            row.addView(prog);
-
-            return new VH(row, num, name, prog);
-        }
-        @Override
-        public void onBindViewHolder(@NonNull VH h, int pos) {
-            CatalogDb.Item ep = shownEpisodes.get(pos);
-            h.tvNum.setText(ep.episode > 0 ? String.format("E%02d", ep.episode) : String.format("%02d", pos + 1));
-            h.tvName.setText(cleanEpisodeTitle(ep));
-            Long saved = progressMap.get(ep.url);
-            if (saved != null && saved > 10000) {
-                h.tvProg.setText("Continuar (" + (saved / 60000) + " min)");
-                h.tvProg.setVisibility(View.VISIBLE);
+        final Runnable paint = () -> {
+            boolean f = tv.hasFocus();
+            GradientDrawable gd = new GradientDrawable();
+            gd.setCornerRadius(dp(10));
+            if (f) {
+                gd.setColor(Color.parseColor(primary ? "#38D9A441" : "#26FFFFFF"));
+                gd.setStroke(dp(2), Color.parseColor("#E8BC66"));
+                tv.setTextColor(Color.parseColor(primary ? "#F5D487" : "#FFFFFF"));
             } else {
-                h.tvProg.setVisibility(View.GONE);
+                gd.setColor(Color.parseColor(primary ? "#1ED9A441" : "#14FFFFFF"));
+                gd.setStroke(dp(1), Color.parseColor(primary ? "#66E8BC66" : "#28FFFFFF"));
+                tv.setTextColor(Color.parseColor(primary ? "#E8BC66" : "#CBD5E1"));
             }
-            h.row.setOnClickListener(v -> playEpisode(ep));
+            tv.setBackground(gd);
+        };
+        paint.run();
+        tv.setOnFocusChangeListener((v, has) -> {
+            paint.run();
+            tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f).setDuration(130L).start();
+        });
+        return tv;
+    }
+
+    private void styleSeasonPill(TextView tv, boolean selected, boolean focused) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(dp(99));
+        if (focused) {
+            gd.setColor(Color.parseColor("#30D9A441"));
+            gd.setStroke(dp(2), Color.parseColor("#E8BC66"));
+            tv.setTextColor(Color.WHITE);
+        } else if (selected) {
+            gd.setColor(Color.parseColor("#1ED9A441"));
+            gd.setStroke(dp(1), Color.parseColor("#66E8BC66"));
+            tv.setTextColor(Color.parseColor("#E8BC66"));
+        } else {
+            gd.setColor(Color.parseColor("#14FFFFFF"));
+            tv.setTextColor(Color.parseColor("#CBD5E1"));
         }
-        @Override public int getItemCount() { return shownEpisodes.size(); }
+        tv.setBackground(gd);
+    }
+
+    private void styleEpRow(LinearLayout row, boolean focused) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(dp(10));
+        if (focused) {
+            gd.setColor(Color.parseColor("#26D9A441"));
+            gd.setStroke(dp(2), Color.parseColor("#E8BC66"));
+        } else {
+            gd.setColor(Color.parseColor("#12FFFFFF"));
+            gd.setStroke(dp(1), Color.parseColor("#18FFFFFF"));
+        }
+        row.setBackground(gd);
     }
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
-
-    private StateListDrawable makeFavBtnBg() {
-        GradientDrawable foc = new GradientDrawable();
-        foc.setColor(Color.parseColor("#242E44"));
-        foc.setCornerRadius(dp(20));
-        foc.setStroke(dp(1) + 1, Color.parseColor("#D9A441"));
-        GradientDrawable norm = new GradientDrawable();
-        norm.setColor(Color.parseColor("#CC141B2B"));
-        norm.setCornerRadius(dp(20));
-        norm.setStroke(dp(1), Color.parseColor("#33415C"));
-        StateListDrawable sld = new StateListDrawable();
-        sld.addState(new int[]{ android.R.attr.state_focused }, foc);
-        sld.addState(new int[]{}, norm);
-        return sld;
-    }
-
-    private CatalogDb.Item buildSeriesFavItem() {
-        CatalogDb.Item tmp = new CatalogDb.Item();
-        tmp.type = 2;
-        tmp.seriesName = seriesName;
-        tmp.name = seriesName;
-        tmp.logo = seriesLogo;
-        tmp.url = (!allEpisodes.isEmpty() && allEpisodes.get(0).url != null) ? allEpisodes.get(0).url : ("series://" + seriesName);
-        tmp.grp = (!allEpisodes.isEmpty() && allEpisodes.get(0).grp != null) ? allEpisodes.get(0).grp : "";
-        return tmp;
-    }
-
-    private void refreshSeriesFav() {
-        AppExecutors.io(() -> {
-            boolean fav = CatalogDb.get(this).isFavorite(buildSeriesFavItem());
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || btnFav == null) return;
-                btnFav.setText(fav ? "✓ Nos Favoritos" : "+ Favoritos");
-                btnFav.setTextColor(Color.parseColor(fav ? "#E6BE6A" : "#E6ECF8"));
-            });
-        });
-    }
-
-    private void toggleSeriesFav() {
-        AppExecutors.io(() -> {
-            boolean nowFav = CatalogDb.get(this).toggleFavorite(buildSeriesFavItem());
-            CloudSyncHelper.pushAsync(this);
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || btnFav == null) return;
-                btnFav.setText(nowFav ? "✓ Nos Favoritos" : "+ Favoritos");
-                btnFav.setTextColor(Color.parseColor(nowFav ? "#E6BE6A" : "#E6ECF8"));
-                Toast.makeText(this, nowFav ? "Série salva em Favoritos" : "Série removida dos Favoritos", Toast.LENGTH_SHORT).show();
-            });
-        });
-    }
-
 }

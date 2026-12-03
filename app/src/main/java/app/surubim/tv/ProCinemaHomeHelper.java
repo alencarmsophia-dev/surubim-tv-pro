@@ -601,6 +601,23 @@ public class ProCinemaHomeHelper {
             if (!isFirst) lp.leftMargin = dp(14);
             row.addView(card, lp);
         }
+        // Card "Ver tudo »" no fim da fileira abrindo a Grade 6 colunas estilo Lumera!
+        final String rowTitle = (section.getChildCount() > 0 && section.getChildAt(0) instanceof TextView)
+                ? ((TextView) section.getChildAt(0)).getText().toString() : (type == 2 ? "Séries" : "Filmes");
+        final String grpFilter = ("Filmes em Destaque".equals(rowTitle) || "Séries em Destaque".equals(rowTitle)) ? null : rowTitle;
+        final FrameLayout moreCard = makeGoldBorderCard(dp(126), dp(188), dp(7));
+        TextView moreTxt = new TextView(act);
+        moreTxt.setText("Ver tudo »");
+        moreTxt.setGravity(Gravity.CENTER);
+        moreTxt.setTextColor(Color.parseColor("#E8BC66"));
+        moreTxt.setTextSize(14f);
+        moreTxt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        moreCard.addView(moreTxt, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        moreCard.setOnFocusChangeListener((v, has) -> applyCardFocus(moreCard, has, dp(7)));
+        moreCard.setOnClickListener(v -> ProCategoryGridDialog.show(act, rowTitle, type, grpFilter, it -> cb.onOpenDetails(it)));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(126), dp(188));
+        mlp.leftMargin = dp(14);
+        row.addView(moreCard, mlp);
     }
 
     private void renderLiveRow(List<CatalogDb.Item> items) {
