@@ -116,8 +116,13 @@ public class HomeActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        if (proSidebar != null && proSidebar.hasFocus()) {
+            proSidebar.setExpanded(false);
+            if (firstTile != null) firstTile.requestFocus();
+            return;
+        }
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Sair do Surubim TV?")
+                .setTitle("Sair do Surubim TV Pro?")
                 .setMessage("Deseja fechar o aplicativo agora?")
                 .setPositiveButton("Sair do aplicativo", (d, w) -> {
                     resetSessionFlags();

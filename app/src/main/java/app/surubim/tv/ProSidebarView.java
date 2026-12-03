@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Canvas;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -50,6 +51,33 @@ public class ProSidebarView extends FrameLayout {
     private ValueAnimator widthAnim;
     private String activeKey = "home";
     private OnNavListener listener;
+
+    private static class HomeIconView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        HomeIconView(Context ctx) {
+            super(ctx);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setColor(Color.parseColor("#F1F5F9"));
+        }
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            p.setStrokeWidth(Math.max(2f, w * 0.095f));
+            path.reset();
+            path.moveTo(w * 0.16f, h * 0.48f);
+            path.lineTo(w * 0.50f, h * 0.18f);
+            path.lineTo(w * 0.84f, h * 0.48f);
+            path.moveTo(w * 0.25f, h * 0.44f);
+            path.lineTo(w * 0.25f, h * 0.82f);
+            path.lineTo(w * 0.75f, h * 0.82f);
+            path.lineTo(w * 0.75f, h * 0.44f);
+            c.drawPath(path, p);
+        }
+    }
 
     private static class SearchIconView extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -101,7 +129,7 @@ public class ProSidebarView extends FrameLayout {
         railCol.addView(div, dlp);
 
         addNavItem(ctx, "search", 0, "Buscar");
-        addNavItem(ctx, "home", R.drawable.ic_home_movies, "Início");
+        addNavItem(ctx, "home", -1, "Início");
         addNavItem(ctx, "live", R.drawable.ic_home_live, "Ao Vivo");
         addNavItem(ctx, "movies", R.drawable.ic_home_movies, "Filmes");
         addNavItem(ctx, "series", R.drawable.ic_home_series, "Séries");
@@ -230,6 +258,8 @@ public class ProSidebarView extends FrameLayout {
         final View ic;
         if (iconRes == 0) {
             ic = new SearchIconView(ctx);
+        } else if (iconRes == -1) {
+            ic = new HomeIconView(ctx);
         } else {
             ImageView iv = new ImageView(ctx);
             iv.setImageResource(iconRes);

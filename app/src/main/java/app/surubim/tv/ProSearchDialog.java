@@ -91,6 +91,9 @@ public class ProSearchDialog {
 
         ScrollView gridScroll = new ScrollView(act);
         gridScroll.setVerticalScrollBarEnabled(false);
+        gridScroll.setClipChildren(false);
+        gridScroll.setClipToPadding(false);
+        // Evita recorte da borda dourada no foco 1.06x
         final GridLayout grid = new GridLayout(act);
         grid.setColumnCount(5);
         grid.setClipChildren(false);

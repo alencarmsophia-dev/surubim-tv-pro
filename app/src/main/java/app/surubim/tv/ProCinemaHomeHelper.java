@@ -554,7 +554,9 @@ public class ProCinemaHomeHelper {
 
             View barFill = new View(act);
             barFill.setBackgroundColor(Color.parseColor("#E8BC66"));
-            card.addView(barFill, new FrameLayout.LayoutParams(dp(92), dp(3), Gravity.BOTTOM | Gravity.START));
+            long savedMs = db != null ? db.getProgress(it.url) : 0L;
+            int barW = savedMs > 0L ? Math.max(dp(26), Math.min(dp(194), (int) (dp(202) * Math.min(0.95f, Math.max(0.15f, (savedMs / 3600000f)))))) : dp(64);
+            card.addView(barFill, new FrameLayout.LayoutParams(barW, dp(3), Gravity.BOTTOM | Gravity.START));
 
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, dp(8));
@@ -690,7 +692,9 @@ public class ProCinemaHomeHelper {
         TmdbClient.fetchDetails(act, it.type, cleanTitle, it.grp, entry -> {
             if (activeHeroItem != it || entry == null || act.isFinishing() || act.isDestroyed()) return;
             if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                ivHeroBg.setAlpha(0.55f);
                 ImageLoader.get(act).load(entry.backdrop, ivHeroBg);
+                ivHeroBg.animate().alpha(0.88f).setDuration(320L).start();
             }
             StringBuilder meta = new StringBuilder(typeLabel);
             if (it.grp != null && !it.grp.isEmpty()) meta.append("  ·  ").append(it.grp);
@@ -757,6 +761,7 @@ public class ProCinemaHomeHelper {
         btn.setOnFocusChangeListener((v, has) -> {
             paint.run();
             btn.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(130L).start();
+            if (has && rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
         });
         return btn;
     }

@@ -63,6 +63,9 @@ public class ProCategoryGridDialog {
 
         ScrollView scroll = new ScrollView(act);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipChildren(false);
+        scroll.setClipToPadding(false);
+        // Evita recorte da borda dourada no foco 1.06x
         LinearLayout inner = new LinearLayout(act);
         inner.setOrientation(LinearLayout.VERTICAL);
         inner.setClipChildren(false);
