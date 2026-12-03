@@ -1,8 +1,6 @@
 package app.surubim.tv;
 
 import android.app.Activity;
-import android.content.Intent;
-import org.json.JSONObject;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -16,6 +14,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -24,6 +23,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -31,13 +32,19 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Dashboard Cinematográfico SURUBIM TV Pro (Etapa 2 — estilo Lumera em Obsidian + Champagne Gold):
- * - Hero full-bleed no topo com backdrop HD, logo transparente PNG, metadados, sinopse e dots dourados
- * - Atualização dinâmica do Hero ao focar qualquer poster das fileiras (debounce 350ms = 60 FPS)
- * - Fileiras horizontais limpas: Continuar Assistindo (16:9), Explorar Hubs (16:9), Filmes (2:3), Séries (2:3), Ao Vivo (16:9)
- * - Zero chamadas extras à Vercel/Supabase (100% SQLite WAL local + TMDB client-side)
+ * Palco Cinematográfico Principal — SURUBIM TV Pro (v1.0.9):
+ * - Tela própria elegante de 1º download com progresso por etapa e botão "Explorar Filmes agora"
+ * - Hero HD 16:9 (somente backdrops HD w1280 via TMDB, nunca estica capa vertical) rolando junto com a página
+ * - Hero estável (não troca nem pisca ao navegar nas fileiras abaixo)
+ * - Zona da barra lateral esquerda 100% protegida (conteúdo nunca sobrepõe ícones)
+ * - Top 10 em Alta via TMDB (cache 6h, 1 requisição, zero sobrecarga TMDB/OMDB)
+ * - Fileira Serviços de Streaming + distribuição curada de filmes/séries + rolagem horizontal suave sem tremedeira
  */
 public class ProCinemaHomeHelper {
+
+    public static final int MODE_HOME = 0;
+    public static final int MODE_MOVIES = 1;
+    public static final int MODE_SERIES = 2;
 
     public interface HostCallbacks {
         void onFocusSidebar();
@@ -52,8 +59,16 @@ public class ProCinemaHomeHelper {
     private final Activity act;
     private final HostCallbacks cb;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final DecelerateInterpolator smoothInterp = new DecelerateInterpolator(1.6f);
+
+    private int currentMode = MODE_HOME;
 
     private FrameLayout rootStage;
+    private ScrollView rowsScroll;
+    private LinearLayout rowsContainer;
+
+    // Hero (agora DENTRO do rowsContainer para sair suavemente de cena ao rolar para baixo!)
+    private FrameLayout heroStage;
     private ImageView ivHeroBg;
     private ImageView ivHeroLogo;
     private TextView tvHeroTitle;
@@ -62,19 +77,14 @@ public class ProCinemaHomeHelper {
     private TextView btnHeroPlay;
     private TextView btnHeroDetails;
     private LinearLayout dotsRow;
-    private ScrollView rowsScroll;
-    private LinearLayout rowsContainer;
 
-    public static final int MODE_HOME = 0;
-    public static final int MODE_MOVIES = 1;
-    public static final int MODE_SERIES = 2;
-
-    private int currentMode = MODE_HOME;
-    private LinearLayout streamingSection;
-    private LinearLayout streamingRow;
-
+    // Seções
     private LinearLayout cwSection;
     private LinearLayout cwRow;
+    private LinearLayout top10Section;
+    private LinearLayout top10Row;
+    private LinearLayout streamingSection;
+    private LinearLayout streamingRow;
     private LinearLayout moviesSection;
     private LinearLayout moviesRow;
     private LinearLayout seriesSection;
@@ -82,23 +92,35 @@ public class ProCinemaHomeHelper {
     private LinearLayout liveSection;
     private LinearLayout liveRow;
     private LinearLayout dynamicRowsBox;
-    private TextView tvSyncPill;
+
+    // Pílula discreta de sync em segundo plano (quando o usuário já está navegando nos Filmes)
+    private TextView tvBgSyncPill;
+
+    // Overlay dedicado e elegante de 1º Download
+    private FrameLayout syncOverlay;
+    private TextView tvSyncTitle;
+    private TextView tvSyncSub;
+    private View syncBarFill;
+    private TextView tvStepMovies;
+    private TextView tvStepSeries;
+    private TextView tvStepLive;
+    private TextView btnExploreMoviesNow;
+    private volatile boolean userDismissedSyncOverlay = false;
     private volatile boolean autoImportRunning = false;
 
     private final List<CatalogDb.Item> heroItems = new ArrayList<>();
     private CatalogDb.Item activeHeroItem = null;
     private int heroIdx = 0;
-    private Runnable pendingFocusHero = null;
+
     private final Runnable autoCarouselTick = new Runnable() {
-        @Override
-        public void run() {
+        @Override public void run() {
             if (act.isFinishing() || act.isDestroyed()) return;
-            if (heroItems.size() > 1 && (btnHeroPlay == null || !btnHeroPlay.hasFocus())) {
+            if (heroItems.size() > 1 && rowsScroll != null && rowsScroll.getScrollY() < dp(120)) {
                 heroIdx = (heroIdx + 1) % heroItems.size();
                 bindHeroItem(heroItems.get(heroIdx), true);
                 renderDots();
             }
-            handler.postDelayed(this, 9500L);
+            handler.postDelayed(this, 10500L);
         }
     };
 
@@ -110,88 +132,96 @@ public class ProCinemaHomeHelper {
     public FrameLayout buildStage() {
         rootStage = new FrameLayout(act);
         rootStage.setBackgroundColor(Color.parseColor("#05070C"));
-        rootStage.setClipChildren(false);
-        rootStage.setClipToPadding(false);
+        rootStage.setClipChildren(true);
+        rootStage.setClipToPadding(true);
 
+        // ==================== SCROLL VERTICAL COM MARGEM SEGURA DA SIDEBAR (68dp) ====================
+        rowsScroll = new ScrollView(act);
+        rowsScroll.setVerticalScrollBarEnabled(false);
+        rowsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        rowsScroll.setBackgroundColor(Color.parseColor("#05070C"));
+        rowsScroll.setClipChildren(true);
+        rowsScroll.setClipToPadding(true);
+
+        rowsContainer = new LinearLayout(act);
+        rowsContainer.setOrientation(LinearLayout.VERTICAL);
+        rowsContainer.setBackgroundColor(Color.parseColor("#05070C"));
+        rowsContainer.setClipChildren(false);
+        rowsContainer.setClipToPadding(false);
+        rowsContainer.setPadding(0, 0, 0, dp(48));
+
+        // ==================== HERO DENTRO DO SCROLL (ROLA JUNTO E DESAPARECE AO DESCER!) ====================
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
-        int heroH = Math.max(dp(300), Math.round(screenH * 0.62f));
+        int heroH = Math.max(dp(320), Math.min(dp(400), Math.round(screenH * 0.56f)));
 
-        // ==================== CAMADA 1: BACKDROP FULL-BLEED DO HERO ====================
-        FrameLayout heroBgWrap = new FrameLayout(act);
+        heroStage = new FrameLayout(act);
+        heroStage.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{ Color.parseColor("#0E1422"), Color.parseColor("#080B12"), Color.parseColor("#05070C") }
+        ));
+        heroStage.setClipChildren(true);
+
         ivHeroBg = new ImageView(act);
         ivHeroBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        ivHeroBg.setAlpha(0.88f);
-        heroBgWrap.addView(ivHeroBg, new FrameLayout.LayoutParams(
+        ivHeroBg.setAlpha(0f);
+        heroStage.addView(ivHeroBg, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Gradiente cinematográfico esquerdo para legibilidade perfeita do texto/logo
         View leftGrad = new View(act);
         leftGrad.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#E605070C"),
-                        Color.parseColor("#8805070C"),
-                        Color.parseColor("#1805070C"),
+                        Color.parseColor("#FA05070C"),
+                        Color.parseColor("#DC05070C"),
+                        Color.parseColor("#7805070C"),
+                        Color.parseColor("#1405070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
-        heroBgWrap.addView(leftGrad, new FrameLayout.LayoutParams(
-                Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.68f),
+        heroStage.addView(leftGrad, new FrameLayout.LayoutParams(
+                Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.64f),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
+        // Gradiente inferior fundindo 100% com o fundo #05070C das fileiras
         View botGrad = new View(act);
         botGrad.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
                         Color.parseColor("#FF05070C"),
-                        Color.parseColor("#D805070C"),
-                        Color.parseColor("#5505070C"),
+                        Color.parseColor("#CC05070C"),
+                        Color.parseColor("#4405070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
-        heroBgWrap.addView(botGrad, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroH * 0.56f), Gravity.BOTTOM));
+        heroStage.addView(botGrad, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroH * 0.50f), Gravity.BOTTOM));
 
-        rootStage.addView(heroBgWrap, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, heroH, Gravity.TOP));
-
-        // ==================== CAMADA 2: SCROLL VERTICAL DE CONTEÚDO (HERO + FILEIRAS) ====================
-        rowsScroll = new ScrollView(act);
-        rowsScroll.setVerticalScrollBarEnabled(false);
-        rowsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        rowsScroll.setClipChildren(false);
-        rowsScroll.setClipToPadding(false);
-
-        rowsContainer = new LinearLayout(act);
-        rowsContainer.setOrientation(LinearLayout.VERTICAL);
-        rowsContainer.setClipChildren(false);
-        rowsContainer.setClipToPadding(false);
-        rowsContainer.setPadding(dp(78), dp(42), dp(36), dp(48));
-
-        // --- HERO FOREGROUND INFO ---
+        // Conteúdo textual e botões do Hero
         LinearLayout heroInfo = new LinearLayout(act);
         heroInfo.setOrientation(LinearLayout.VERTICAL);
+        heroInfo.setGravity(Gravity.BOTTOM);
+        heroInfo.setPadding(dp(24), dp(28), dp(36), dp(22));
         heroInfo.setClipChildren(false);
-        heroInfo.setClipToPadding(false);
 
         ivHeroLogo = new ImageView(act);
         ivHeroLogo.setScaleType(ImageView.ScaleType.FIT_START);
         ivHeroLogo.setAdjustViewBounds(true);
         ivHeroLogo.setVisibility(View.GONE);
-        heroInfo.addView(ivHeroLogo, new LinearLayout.LayoutParams(dp(340), dp(78)));
+        heroInfo.addView(ivHeroLogo, new LinearLayout.LayoutParams(dp(330), dp(74)));
 
         tvHeroTitle = new TextView(act);
         tvHeroTitle.setText("SURUBIM TV PRO");
         tvHeroTitle.setTextColor(Color.parseColor("#F8FAFC"));
-        tvHeroTitle.setTextSize(32f);
+        tvHeroTitle.setTextSize(30f);
         tvHeroTitle.setMaxLines(2);
         tvHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
         tvHeroTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvHeroTitle.setShadowLayer(12f, 0f, 3f, Color.parseColor("#CC000000"));
-        heroInfo.addView(tvHeroTitle, new LinearLayout.LayoutParams(dp(480), ViewGroup.LayoutParams.WRAP_CONTENT));
+        heroInfo.addView(tvHeroTitle, new LinearLayout.LayoutParams(dp(470), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         tvHeroMeta = new TextView(act);
-        tvHeroMeta.setText("Cinema  ·  Catálogo Completo");
+        tvHeroMeta.setText("Cinema  ·  Destaques em Alta");
         tvHeroMeta.setTextColor(Color.parseColor("#E8BC66"));
         tvHeroMeta.setTextSize(13f);
         tvHeroMeta.setLetterSpacing(0.04f);
@@ -200,7 +230,7 @@ public class ProCinemaHomeHelper {
         heroInfo.addView(tvHeroMeta);
 
         tvHeroOverview = new TextView(act);
-        tvHeroOverview.setText("Explore canais ao vivo, filmes e séries com carregamento instantâneo.");
+        tvHeroOverview.setText("Catálogo organizado com filmes, séries e canais ao vivo.");
         tvHeroOverview.setTextColor(Color.parseColor("#CBD5E1"));
         tvHeroOverview.setTextSize(13f);
         tvHeroOverview.setMaxLines(2);
@@ -208,10 +238,9 @@ public class ProCinemaHomeHelper {
         tvHeroOverview.setLineSpacing(dp(2), 1f);
         heroInfo.addView(tvHeroOverview, new LinearLayout.LayoutParams(dp(470), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Botões do Hero (Assistir + Detalhes)
         LinearLayout heroBtns = new LinearLayout(act);
         heroBtns.setOrientation(LinearLayout.HORIZONTAL);
-        heroBtns.setPadding(0, dp(16), 0, dp(10));
+        heroBtns.setPadding(0, dp(16), 0, dp(12));
         heroBtns.setClipChildren(false);
 
         btnHeroPlay = makeHeroActionBtn("Assistir", true);
@@ -235,75 +264,278 @@ public class ProCinemaHomeHelper {
         dotsRow = new LinearLayout(act);
         dotsRow.setOrientation(LinearLayout.HORIZONTAL);
         dotsRow.setGravity(Gravity.CENTER_VERTICAL);
-        dotsRow.setPadding(0, dp(4), 0, dp(18));
         heroInfo.addView(dotsRow);
 
-        rowsContainer.addView(heroInfo);
+        heroStage.addView(heroInfo, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.BOTTOM));
+
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heroH);
+        heroLp.bottomMargin = dp(10);
+        rowsContainer.addView(heroStage, heroLp);
+
+        // ==================== ÁREA DE FILEIRAS (FUNDO SÓLIDO LIMPO #05070C) ====================
+        LinearLayout shelvesWrap = new LinearLayout(act);
+        shelvesWrap.setOrientation(LinearLayout.VERTICAL);
+        shelvesWrap.setBackgroundColor(Color.parseColor("#05070C"));
+        shelvesWrap.setPadding(dp(20), dp(4), dp(28), dp(24));
+        shelvesWrap.setClipChildren(false);
+        shelvesWrap.setClipToPadding(false);
 
         // --- FILEIRA 1: CONTINUAR ASSISTINDO (16:9) ---
         cwRow = new LinearLayout(act);
         cwSection = buildRowSection("Continuar Assistindo", cwRow);
         cwSection.setVisibility(View.GONE);
-        rowsContainer.addView(cwSection);
+        shelvesWrap.addView(cwSection);
 
-        // --- FILEIRA 2: SERVIÇOS DE STREAMING (cards panorâmicos estilo Lumera) ---
+        // --- FILEIRA 2: TOP 10 EM ALTA (TMDB) ---
+        top10Row = new LinearLayout(act);
+        top10Section = buildRowSection("Top 10 em Alta", top10Row);
+        top10Section.setVisibility(View.GONE);
+        shelvesWrap.addView(top10Section);
+
+        // --- FILEIRA 3: SERVIÇOS DE STREAMING ---
         streamingRow = new LinearLayout(act);
         streamingSection = buildRowSection("Serviços de Streaming", streamingRow);
         buildStreamingCards();
-        rowsContainer.addView(streamingSection);
+        shelvesWrap.addView(streamingSection);
 
+        // --- FILEIRA 4: FILMES EM DESTAQUE ---
+        moviesRow = new LinearLayout(act);
+        moviesSection = buildRowSection("Filmes em Destaque", moviesRow);
+        moviesSection.setVisibility(View.GONE);
+        shelvesWrap.addView(moviesSection);
 
-        // Pill discreta de sincronização inicial (some automaticamente quando o catálogo termina de montar)
-        tvSyncPill = new TextView(act);
-        tvSyncPill.setTextColor(Color.parseColor("#E8BC66"));
-        tvSyncPill.setTextSize(12.5f);
-        tvSyncPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvSyncPill.setPadding(dp(16), dp(8), dp(16), dp(8));
-        GradientDrawable spBg = new GradientDrawable();
-        spBg.setColor(Color.parseColor("#24D9A441"));
-        spBg.setCornerRadius(dp(99));
-        spBg.setStroke(dp(1), Color.parseColor("#55E8BC66"));
-        tvSyncPill.setBackground(spBg);
-        tvSyncPill.setVisibility(View.GONE);
-        LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        splp.bottomMargin = dp(16);
-        rowsContainer.addView(tvSyncPill, splp);
+        // --- FILEIRA 5: SÉRIES EM DESTAQUE ---
+        seriesRow = new LinearLayout(act);
+        seriesSection = buildRowSection("Séries em Destaque", seriesRow);
+        seriesSection.setVisibility(View.GONE);
+        shelvesWrap.addView(seriesSection);
 
-        // Container para fileiras dinâmicas por categoria real do catálogo (Ação, Lançamentos, etc.)
+        // Container para fileiras dinâmicas por categoria real do catálogo
         dynamicRowsBox = new LinearLayout(act);
         dynamicRowsBox.setOrientation(LinearLayout.VERTICAL);
         dynamicRowsBox.setClipChildren(false);
         dynamicRowsBox.setClipToPadding(false);
+        shelvesWrap.addView(dynamicRowsBox);
 
-        // --- FILEIRA 3: FILMES EM DESTAQUE (2:3 posters limpos) ---
-        moviesRow = new LinearLayout(act);
-        moviesSection = buildRowSection("Filmes em Destaque", moviesRow);
-        moviesSection.setVisibility(View.GONE);
-        rowsContainer.addView(moviesSection);
-
-        // --- FILEIRA 4: SÉRIES EM DESTAQUE (2:3 posters limpos) ---
-        seriesRow = new LinearLayout(act);
-        seriesSection = buildRowSection("Séries em Destaque", seriesRow);
-        seriesSection.setVisibility(View.GONE);
-        rowsContainer.addView(seriesSection);
-        rowsContainer.addView(dynamicRowsBox);
-
-        // --- FILEIRA 5: CANAIS AO VIVO (16:9) ---
+        // --- FILEIRA FINAL: CANAIS AO VIVO ---
         liveRow = new LinearLayout(act);
         liveSection = buildRowSection("Canais ao Vivo", liveRow);
         liveSection.setVisibility(View.GONE);
-        rowsContainer.addView(liveSection);
+        shelvesWrap.addView(liveSection);
+
+        rowsContainer.addView(shelvesWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         rowsScroll.addView(rowsContainer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        rootStage.addView(rowsScroll, new FrameLayout.LayoutParams(
+
+        // Margem esquerda fixa = largura exata da sidebar recolhida (68dp) -> ZERO sobreposição!
+        FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        scrollLp.leftMargin = dp(68);
+        rootStage.addView(rowsScroll, scrollLp);
+
+        // ==================== PÍLULA DISCRETA DE SYNC EM SEGUNDO PLANO ====================
+        tvBgSyncPill = new TextView(act);
+        tvBgSyncPill.setTextColor(Color.parseColor("#E8BC66"));
+        tvBgSyncPill.setTextSize(12f);
+        tvBgSyncPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvBgSyncPill.setPadding(dp(14), dp(7), dp(14), dp(7));
+        GradientDrawable bgPill = new GradientDrawable();
+        bgPill.setColor(Color.parseColor("#E60D121D"));
+        bgPill.setCornerRadius(dp(99));
+        bgPill.setStroke(dp(1), Color.parseColor("#66E8BC66"));
+        tvBgSyncPill.setBackground(bgPill);
+        tvBgSyncPill.setVisibility(View.GONE);
+        FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        pillLp.topMargin = dp(18);
+        pillLp.rightMargin = dp(104);
+        rootStage.addView(tvBgSyncPill, pillLp);
+
+        // ==================== OVERLAY DEDICADO E ELEGANTE DE 1º DOWNLOAD ====================
+        syncOverlay = buildFirstSyncOverlay();
+        syncOverlay.setVisibility(View.GONE);
+        rootStage.addView(syncOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         return rootStage;
     }
 
+    private FrameLayout buildFirstSyncOverlay() {
+        FrameLayout ov = new FrameLayout(act);
+        ov.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ Color.parseColor("#0D121E"), Color.parseColor("#070A12"), Color.parseColor("#05070C") }
+        ));
+        ov.setClickable(true);
+        ov.setFocusable(false);
+
+        LinearLayout center = new LinearLayout(act);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER_HORIZONTAL);
+        center.setPadding(dp(44), dp(36), dp(44), dp(36));
+
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.parseColor("#CC0C111C"));
+        cardBg.setCornerRadius(dp(20));
+        cardBg.setStroke(dp(1), Color.parseColor("#33E8BC66"));
+        center.setBackground(cardBg);
+
+        TextView brand = new TextView(act);
+        brand.setText("SURUBIM TV PRO");
+        brand.setTextColor(Color.parseColor("#E8BC66"));
+        brand.setTextSize(12.5f);
+        brand.setLetterSpacing(0.24f);
+        brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        center.addView(brand);
+
+        tvSyncTitle = new TextView(act);
+        tvSyncTitle.setText("Preparando sua biblioteca");
+        tvSyncTitle.setTextColor(Color.parseColor("#F8FAFC"));
+        tvSyncTitle.setTextSize(26f);
+        tvSyncTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvSyncTitle.setPadding(0, dp(10), 0, dp(6));
+        center.addView(tvSyncTitle);
+
+        tvSyncSub = new TextView(act);
+        tvSyncSub.setText("Organizando filmes, séries e canais em alta qualidade...");
+        tvSyncSub.setTextColor(Color.parseColor("#94A3B8"));
+        tvSyncSub.setTextSize(14f);
+        tvSyncSub.setGravity(Gravity.CENTER);
+        center.addView(tvSyncSub);
+
+        // Barra de progresso dourada limpa
+        FrameLayout barTrack = new FrameLayout(act);
+        GradientDrawable trBg = new GradientDrawable();
+        trBg.setColor(Color.parseColor("#22FFFFFF"));
+        trBg.setCornerRadius(dp(99));
+        barTrack.setBackground(trBg);
+
+        syncBarFill = new View(act);
+        GradientDrawable fillBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{ Color.parseColor("#D9A441"), Color.parseColor("#F2CA74") }
+        );
+        fillBg.setCornerRadius(dp(99));
+        syncBarFill.setBackground(fillBg);
+        barTrack.addView(syncBarFill, new FrameLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(440), dp(7));
+        barLp.topMargin = dp(24);
+        barLp.bottomMargin = dp(22);
+        center.addView(barTrack, barLp);
+
+        // 3 etapas lado a lado (Filmes · Séries · Canais ao Vivo)
+        LinearLayout stepsRow = new LinearLayout(act);
+        stepsRow.setOrientation(LinearLayout.HORIZONTAL);
+        stepsRow.setGravity(Gravity.CENTER);
+
+        tvStepMovies = makeSyncStepChip("Filmes · Aguardando");
+        tvStepSeries = makeSyncStepChip("Séries · Aguardando");
+        tvStepLive = makeSyncStepChip("Canais · Aguardando");
+
+        stepsRow.addView(tvStepMovies);
+        LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        s2.leftMargin = dp(10);
+        stepsRow.addView(tvStepSeries, s2);
+        LinearLayout.LayoutParams s3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        s3.leftMargin = dp(10);
+        stepsRow.addView(tvStepLive, s3);
+        center.addView(stepsRow);
+
+        // Botão elegante "Explorar Filmes agora" (aparece assim que Filmes termina!)
+        btnExploreMoviesNow = new TextView(act);
+        btnExploreMoviesNow.setText("Explorar Filmes agora");
+        btnExploreMoviesNow.setTextColor(Color.parseColor("#0A0D14"));
+        btnExploreMoviesNow.setTextSize(14.5f);
+        btnExploreMoviesNow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        btnExploreMoviesNow.setGravity(Gravity.CENTER);
+        btnExploreMoviesNow.setPadding(dp(28), dp(12), dp(28), dp(12));
+        btnExploreMoviesNow.setFocusable(true);
+        btnExploreMoviesNow.setFocusableInTouchMode(true);
+        btnExploreMoviesNow.setClickable(true);
+        btnExploreMoviesNow.setVisibility(View.GONE);
+        if (Build.VERSION.SDK_INT >= 26) btnExploreMoviesNow.setDefaultFocusHighlightEnabled(false);
+
+        final Runnable paintExplore = () -> {
+            boolean f = btnExploreMoviesNow.hasFocus();
+            GradientDrawable gd = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{ Color.parseColor(f ? "#F6D483" : "#D9A441"), Color.parseColor(f ? "#E8BC66" : "#C49133") }
+            );
+            gd.setCornerRadius(dp(10));
+            gd.setStroke(dp(f ? 2 : 1), Color.parseColor(f ? "#FFFFFF" : "#66FFFFFF"));
+            btnExploreMoviesNow.setBackground(gd);
+        };
+        paintExplore.run();
+        btnExploreMoviesNow.setOnFocusChangeListener((v, has) -> {
+            paintExplore.run();
+            v.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f).setDuration(140L).setInterpolator(smoothInterp).start();
+        });
+        btnExploreMoviesNow.setOnClickListener(v -> dismissSyncOverlayToBrowse());
+
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnLp.topMargin = dp(24);
+        center.addView(btnExploreMoviesNow, btnLp);
+
+        ov.addView(center, new FrameLayout.LayoutParams(
+                dp(580), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        return ov;
+    }
+
+    private TextView makeSyncStepChip(String label) {
+        TextView tv = new TextView(act);
+        tv.setText(label);
+        tv.setTextColor(Color.parseColor("#94A3B8"));
+        tv.setTextSize(12f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
+        styleSyncStepChip(tv, 0);
+        return tv;
+    }
+
+    private void styleSyncStepChip(TextView tv, int state) {
+        // state: 0=aguardando, 1=baixando, 2=pronto
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(99));
+        if (state == 2) {
+            g.setColor(Color.parseColor("#2422C55E"));
+            g.setStroke(dp(1), Color.parseColor("#6622C55E"));
+            tv.setTextColor(Color.parseColor("#86EFAC"));
+        } else if (state == 1) {
+            g.setColor(Color.parseColor("#28D9A441"));
+            g.setStroke(dp(1), Color.parseColor("#88E8BC66"));
+            tv.setTextColor(Color.parseColor("#F2CA74"));
+        } else {
+            g.setColor(Color.parseColor("#14FFFFFF"));
+            g.setStroke(dp(1), Color.parseColor("#22FFFFFF"));
+            tv.setTextColor(Color.parseColor("#94A3B8"));
+        }
+        tv.setBackground(g);
+    }
+
+    private void dismissSyncOverlayToBrowse() {
+        userDismissedSyncOverlay = true;
+        if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
+            syncOverlay.animate().alpha(0f).setDuration(240L).withEndAction(() -> {
+                syncOverlay.setVisibility(View.GONE);
+                syncOverlay.setAlpha(1f);
+                if (btnHeroPlay != null) btnHeroPlay.requestFocus();
+            }).start();
+        }
+        if (autoImportRunning && tvBgSyncPill != null) {
+            tvBgSyncPill.setVisibility(View.VISIBLE);
+        }
+    }
+
     public View getPrimaryFocusTarget() {
+        if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE
+                && btnExploreMoviesNow != null && btnExploreMoviesNow.getVisibility() == View.VISIBLE) {
+            return btnExploreMoviesNow;
+        }
         return btnHeroPlay;
     }
 
@@ -347,12 +579,13 @@ public class ProCinemaHomeHelper {
             card.setFocusable(true);
             card.setFocusableInTouchMode(true);
             card.setClickable(true);
+            if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
             card.setBackground(makeStreamingCardBg(cStart, cEnd, false));
 
             TextView tv = new TextView(act);
             tv.setText(label);
             tv.setTextColor(Color.parseColor("#F8FAFC"));
-            tv.setTextSize(label.length() > 9 ? 16.5f : 19f);
+            tv.setTextSize(label.length() > 9 ? 16f : 18.5f);
             tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             tv.setGravity(Gravity.CENTER);
             tv.setShadowLayer(8f, 0f, 2f, Color.parseColor("#AA000000"));
@@ -370,12 +603,14 @@ public class ProCinemaHomeHelper {
 
             card.setOnFocusChangeListener((v, has) -> {
                 card.setBackground(makeStreamingCardBg(cStart, cEnd, has));
-                v.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f).setDuration(130).start();
-                if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 12f : 0f);
+                v.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
+                        .setDuration(150L).setInterpolator(smoothInterp).start();
+                if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 8f : 0f);
+                if (has) smoothCenterInRow(v);
             });
             card.setOnKeyListener((v, keyCode, ev) -> {
-                if (isFirst && ev.getAction() == android.view.KeyEvent.ACTION_DOWN
-                        && keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (isFirst && ev.getAction() == KeyEvent.ACTION_DOWN
+                        && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                     if (cb != null) cb.onFocusSidebar();
                     return true;
                 }
@@ -383,7 +618,7 @@ public class ProCinemaHomeHelper {
             });
             card.setOnClickListener(v -> openStreamingService(label, keys));
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(178), dp(82));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(174), dp(80));
             lp.rightMargin = dp(14);
             streamingRow.addView(card, lp);
         }
@@ -448,7 +683,7 @@ public class ProCinemaHomeHelper {
             handler.post(() -> {
                 if (act.isFinishing() || act.isDestroyed()) return;
                 if (result.isEmpty()) {
-                    Toast.makeText(act, "Nenhum título de " + label + " encontrado na sua lista atual.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(act, "Nenhum título de " + label + " encontrado na lista atual.", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 String suffix = (modeSnap == MODE_MOVIES) ? " · Filmes" : (modeSnap == MODE_SERIES) ? " · Séries" : "";
@@ -459,28 +694,88 @@ public class ProCinemaHomeHelper {
         });
     }
 
+    /**
+     * Seleciona filmes/séries com melhor distribuição entre lançamentos, populares e categorias reais
+     * (evita mostrar um bloco monótono em ordem alfabética crua).
+     */
+    private List<CatalogDb.Item> pickCuratedItems(CatalogDb db, int type, int limit) {
+        List<CatalogDb.Item> out = new ArrayList<>();
+        LinkedHashSet<String> seen = new LinkedHashSet<>();
+        List<String> allGroups = db.getGroups(type);
+        List<String> priority = new ArrayList<>();
+        List<String> others = new ArrayList<>();
+
+        if (allGroups != null) {
+            for (String g : allGroups) {
+                if (g == null || g.trim().isEmpty()) continue;
+                String gl = g.toLowerCase(Locale.ROOT);
+                if (gl.contains("lança") || gl.contains("lanca") || gl.contains("2026") || gl.contains("2025")
+                        || gl.contains("2024") || gl.contains("destaque") || gl.contains("top")
+                        || gl.contains("popular") || gl.contains("cinema") || gl.contains("ação") || gl.contains("acao")) {
+                    priority.add(g);
+                } else {
+                    others.add(g);
+                }
+            }
+        }
+
+        List<String> ordered = new ArrayList<>(priority);
+        ordered.addAll(others);
+
+        int perGroup = Math.max(3, limit / Math.max(1, Math.min(5, ordered.size())));
+        for (String g : ordered) {
+            List<CatalogDb.Item> page = db.queryPage(type, g, perGroup + 2, 0);
+            if (page == null) continue;
+            int addedHere = 0;
+            for (CatalogDb.Item it : page) {
+                String uid = it.type + "|" + (it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
+                if (seen.add(uid)) {
+                    out.add(it);
+                    addedHere++;
+                }
+                if (addedHere >= perGroup || out.size() >= limit) break;
+            }
+            if (out.size() >= limit) break;
+        }
+
+        if (out.size() < limit) {
+            List<CatalogDb.Item> fallback = db.queryPage(type, null, limit * 2, 0);
+            if (fallback != null) {
+                for (CatalogDb.Item it : fallback) {
+                    String uid = it.type + "|" + (it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
+                    if (seen.add(uid)) out.add(it);
+                    if (out.size() >= limit) break;
+                }
+            }
+        }
+        return out;
+    }
 
     public void loadRowsAsync() {
         final int modeSnap = currentMode;
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(act);
-            final boolean needMovies = db.countByType(1) == 0;
-            final boolean needSeries = db.countByType(2) == 0;
-            final boolean needLive = db.countByType(0) == 0;
+            final int moviesCount = db.countByType(1);
+            final int seriesCount = db.countByType(2);
+            final int liveCount = db.countByType(0);
+
+            final boolean needMovies = moviesCount == 0;
+            final boolean needSeries = seriesCount == 0;
+            final boolean needLive = liveCount == 0;
 
             if ((needMovies || needSeries || needLive) && !autoImportRunning) {
-                autoImportAllMissingAsync(needMovies, needSeries, needLive);
+                autoImportAllMissingAsync(needMovies, needSeries, needLive, moviesCount == 0 && seriesCount == 0 && liveCount == 0);
             }
 
             final List<CatalogDb.Item> cw = (modeSnap == MODE_MOVIES) ? db.getContinueByType(1, 12)
                     : (modeSnap == MODE_SERIES) ? db.getContinueByType(2, 12)
                     : db.getContinueWatching(12);
 
-            final List<CatalogDb.Item> movies = (modeSnap == MODE_SERIES) ? new ArrayList<>() : db.queryPage(1, null, 18, 0);
-            final List<CatalogDb.Item> series = (modeSnap == MODE_MOVIES) ? new ArrayList<>() : db.queryPage(2, null, 18, 0);
+            final List<CatalogDb.Item> movies = (modeSnap == MODE_SERIES) ? new ArrayList<>() : pickCuratedItems(db, 1, 18);
+            final List<CatalogDb.Item> series = (modeSnap == MODE_MOVIES) ? new ArrayList<>() : pickCuratedItems(db, 2, 18);
             final List<CatalogDb.Item> live = (modeSnap == MODE_HOME) ? db.queryPage(0, null, 16, 0) : new ArrayList<>();
 
-            // Monta fileiras reais de categorias conforme a aba ativa (Home=2, Filmes/Séries=6)
+            // Categorias reais do catálogo conforme a aba (Home=2, Filmes/Séries=6)
             final List<String> extraTitles = new ArrayList<>();
             final List<List<CatalogDb.Item>> extraItems = new ArrayList<>();
             final List<Integer> extraTypes = new ArrayList<>();
@@ -500,25 +795,22 @@ public class ProCinemaHomeHelper {
                 }
             }
 
+            // Curadoria estável do Hero (6 destaques)
             final List<CatalogDb.Item> featured = new ArrayList<>();
             if (modeSnap != MODE_SERIES && movies != null && !movies.isEmpty()) {
-                List<CatalogDb.Item> mCopy = new ArrayList<>(movies);
-                Collections.shuffle(mCopy);
-                int lim = (modeSnap == MODE_MOVIES) ? 7 : 4;
-                for (int i = 0; i < Math.min(lim, mCopy.size()); i++) featured.add(mCopy.get(i));
+                int lim = (modeSnap == MODE_MOVIES) ? 6 : 4;
+                for (int i = 0; i < Math.min(lim, movies.size()); i++) featured.add(movies.get(i));
             }
             if (modeSnap != MODE_MOVIES && series != null && !series.isEmpty()) {
-                List<CatalogDb.Item> sCopy = new ArrayList<>(series);
-                Collections.shuffle(sCopy);
-                int lim = (modeSnap == MODE_SERIES) ? 7 : 3;
-                for (int i = 0; i < Math.min(lim, sCopy.size()); i++) featured.add(sCopy.get(i));
+                int lim = (modeSnap == MODE_SERIES) ? 6 : 2;
+                for (int i = 0; i < Math.min(lim, series.size()); i++) featured.add(series.get(i));
             }
 
             handler.post(() -> {
                 if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
                 renderContinueRow(cw, db);
                 if (streamingSection != null) {
-                    streamingSection.setVisibility(View.VISIBLE);
+                    streamingSection.setVisibility((movies.isEmpty() && series.isEmpty()) ? View.GONE : View.VISIBLE);
                 }
                 if (modeSnap == MODE_SERIES) {
                     moviesSection.setVisibility(View.GONE);
@@ -544,33 +836,164 @@ public class ProCinemaHomeHelper {
                     dynamicRowsBox.addView(sec);
                 }
 
-                heroItems.clear();
-                heroItems.addAll(featured);
-                if (!heroItems.isEmpty()) {
+                // Carrega Top 10 em Alta via TMDB (cache 6h, zero sobrecarga!)
+                if (!movies.isEmpty() || !series.isEmpty()) {
+                    loadTop10TmdbAsync(modeSnap, movies, series);
+                } else {
+                    top10Section.setVisibility(View.GONE);
+                }
+
+                // Atualiza Hero apenas se vazio ou mudou de aba (evita piscar à toa)
+                if (!featured.isEmpty()) {
+                    heroItems.clear();
+                    heroItems.addAll(featured);
                     heroIdx = 0;
                     bindHeroItem(heroItems.get(0), false);
                     renderDots();
                     handler.removeCallbacks(autoCarouselTick);
-                    handler.postDelayed(autoCarouselTick, 9500L);
+                    handler.postDelayed(autoCarouselTick, 10500L);
                 }
             });
         });
     }
 
-    private void autoImportAllMissingAsync(final boolean needMovies, final boolean needSeries, final boolean needLive) {
+    private void loadTop10TmdbAsync(final int modeSnap, final List<CatalogDb.Item> fallbackMovies, final List<CatalogDb.Item> fallbackSeries) {
+        TmdbClient.fetchTrendingTitles(act, modeSnap, titles -> {
+            if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
+            AppExecutors.io(() -> {
+                CatalogDb db = CatalogDb.get(act);
+                List<CatalogDb.Item> top10 = new ArrayList<>();
+                LinkedHashSet<String> seen = new LinkedHashSet<>();
+
+                if (titles != null) {
+                    for (String t : titles) {
+                        if (top10.size() >= 10) break;
+                        List<CatalogDb.Item> hits = null;
+                        if (modeSnap != MODE_SERIES) hits = db.searchByType(1, t, 2);
+                        if ((hits == null || hits.isEmpty()) && modeSnap != MODE_MOVIES) {
+                            hits = db.searchByType(2, t, 2);
+                        }
+                        if (hits != null && !hits.isEmpty()) {
+                            CatalogDb.Item best = hits.get(0);
+                            String uid = best.type + "|" + (best.seriesName != null && !best.seriesName.isEmpty() ? best.seriesName : best.name);
+                            if (seen.add(uid)) top10.add(best);
+                        }
+                    }
+                }
+
+                // Completa até 10 itens reais reproduzíveis caso algum título da semana ainda não esteja na lista
+                if (top10.size() < 10 && fallbackMovies != null && modeSnap != MODE_SERIES) {
+                    for (CatalogDb.Item it : fallbackMovies) {
+                        String uid = it.type + "|" + it.name;
+                        if (seen.add(uid)) top10.add(it);
+                        if (top10.size() >= 10) break;
+                    }
+                }
+                if (top10.size() < 10 && fallbackSeries != null && modeSnap != MODE_MOVIES) {
+                    for (CatalogDb.Item it : fallbackSeries) {
+                        String uid = it.type + "|" + (it.seriesName != null ? it.seriesName : it.name);
+                        if (seen.add(uid)) top10.add(it);
+                        if (top10.size() >= 10) break;
+                    }
+                }
+
+                final List<CatalogDb.Item> finalTop10 = top10;
+                handler.post(() -> {
+                    if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
+                    renderTop10Row(finalTop10);
+                });
+            });
+        });
+    }
+
+    private void renderTop10Row(List<CatalogDb.Item> items) {
+        top10Row.removeAllViews();
+        if (items == null || items.isEmpty()) {
+            top10Section.setVisibility(View.GONE);
+            return;
+        }
+        top10Section.setVisibility(View.VISIBLE);
+        for (int i = 0; i < items.size(); i++) {
+            final CatalogDb.Item it = items.get(i);
+            final boolean isFirst = (i == 0);
+            final int rank = i + 1;
+
+            LinearLayout slot = new LinearLayout(act);
+            slot.setOrientation(LinearLayout.HORIZONTAL);
+            slot.setGravity(Gravity.BOTTOM);
+            slot.setClipChildren(false);
+
+            TextView num = new TextView(act);
+            num.setText(String.valueOf(rank));
+            num.setTextColor(Color.parseColor(rank <= 3 ? "#66E8BC66" : "#38CBD5E1"));
+            num.setTextSize(rank == 10 ? 48f : 62f);
+            num.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
+            num.setIncludeFontPadding(false);
+            num.setGravity(Gravity.BOTTOM | Gravity.END);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                    rank == 10 ? dp(54) : dp(42), ViewGroup.LayoutParams.WRAP_CONTENT);
+            nlp.rightMargin = dp(2);
+            nlp.bottomMargin = dp(2);
+            slot.addView(num, nlp);
+
+            final FrameLayout card = makeGoldBorderCard(dp(124), dp(184), dp(8));
+            ImageView img = new ImageView(act);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setBackgroundColor(Color.parseColor("#111723"));
+            card.addView(img, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            TmdbClient.loadCardPoster(act, it.type,
+                    it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name,
+                    it.grp, it.logo, img, null);
+
+            card.setOnFocusChangeListener((v, has) -> {
+                applyCardFocus(card, has, dp(8));
+                num.setTextColor(Color.parseColor(has ? "#E8BC66" : (rank <= 3 ? "#66E8BC66" : "#38CBD5E1")));
+                if (has) smoothCenterInRow(slot);
+            });
+            if (isFirst) card.setOnKeyListener(this::handleLeftToSidebar);
+            card.setOnClickListener(v -> cb.onOpenDetails(it));
+
+            slot.addView(card, new LinearLayout.LayoutParams(dp(124), dp(184)));
+
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (!isFirst) slp.leftMargin = dp(12);
+            top10Row.addView(slot, slp);
+        }
+    }
+
+    private void autoImportAllMissingAsync(final boolean needMovies, final boolean needSeries, final boolean needLive, final boolean showFullOverlay) {
         autoImportRunning = true;
+        userDismissedSyncOverlay = !showFullOverlay;
+
+        handler.post(() -> {
+            if (act.isFinishing() || act.isDestroyed()) return;
+            if (showFullOverlay && syncOverlay != null) {
+                syncOverlay.setAlpha(1f);
+                syncOverlay.setVisibility(View.VISIBLE);
+                btnExploreMoviesNow.setVisibility(View.GONE);
+                tvSyncTitle.setText("Preparando sua biblioteca");
+                tvSyncSub.setText("Baixando catálogo pela primeira vez. Assim que os filmes terminarem, você já poderá navegar.");
+                updateSyncBar(6);
+                styleSyncStepChip(tvStepMovies, needMovies ? 1 : 2);
+                tvStepMovies.setText(needMovies ? "Filmes · Iniciando..." : "Filmes · Pronto");
+                styleSyncStepChip(tvStepSeries, needSeries ? 0 : 2);
+                tvStepSeries.setText(needSeries ? "Séries · Aguardando" : "Séries · Pronto");
+                styleSyncStepChip(tvStepLive, needLive ? 0 : 2);
+                tvStepLive.setText(needLive ? "Canais · Aguardando" : "Canais · Pronto");
+            } else if (tvBgSyncPill != null) {
+                tvBgSyncPill.setText("Atualizando catálogo em segundo plano...");
+                tvBgSyncPill.setVisibility(View.VISIBLE);
+            }
+        });
+
         AppExecutors.io(() -> {
             try {
                 SharedPreferences sp = ApiClient.prefs(act);
                 String tok = sp.getString("token", "");
                 if (tok == null || tok.isEmpty()) return;
-
-                handler.post(() -> {
-                    if (tvSyncPill != null) {
-                        tvSyncPill.setText("Organizando seu catálogo pela primeira vez...");
-                        tvSyncPill.setVisibility(View.VISIBLE);
-                    }
-                });
 
                 ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
                 if (res.code != 200 || res.json == null) return;
@@ -581,30 +1004,89 @@ public class ProCinemaHomeHelper {
                 CatalogDb db = CatalogDb.get(act);
 
                 int[] order = { 1, 2, 0 };
-                String[] names = { "Filmes", "Séries", "Canais ao Vivo" };
+                String[] names = { "Filmes", "Séries", "Canais" };
                 boolean[] flags = { needMovies, needSeries, needLive };
 
                 for (int i = 0; i < order.length; i++) {
                     if (!flags[i] || act.isFinishing() || act.isDestroyed()) continue;
+                    final int stepIdx = i;
                     final String nm = names[i];
                     final int t = order[i];
+
                     db.importOnlyType(url, t, sz, (n, pct) -> handler.post(() -> {
-                        if (tvSyncPill != null) {
-                            tvSyncPill.setText("Organizando " + nm + "... " + Math.max(5, pct) + "%");
+                        if (act.isFinishing() || act.isDestroyed()) return;
+                        int p = Math.max(5, Math.min(99, pct));
+                        int globalPct = (stepIdx * 33) + Math.round(p * 0.33f);
+                        updateSyncBar(globalPct);
+                        if (stepIdx == 0) {
+                            styleSyncStepChip(tvStepMovies, 1);
+                            tvStepMovies.setText("Filmes · " + p + "%");
+                        } else if (stepIdx == 1) {
+                            styleSyncStepChip(tvStepSeries, 1);
+                            tvStepSeries.setText("Séries · " + p + "%");
+                        } else {
+                            styleSyncStepChip(tvStepLive, 1);
+                            tvStepLive.setText("Canais · " + p + "%");
+                        }
+                        if (tvBgSyncPill != null && userDismissedSyncOverlay) {
+                            tvBgSyncPill.setText("Baixando " + nm + " em segundo plano... " + p + "%");
+                            tvBgSyncPill.setVisibility(View.VISIBLE);
                         }
                     }));
+
                     sp.edit().putBoolean("loaded_" + t, true).putInt("version", ver).apply();
-                    // Atualiza a Home ao vivo assim que cada seção termina!
+
+                    handler.post(() -> {
+                        if (act.isFinishing() || act.isDestroyed()) return;
+                        if (stepIdx == 0) {
+                            styleSyncStepChip(tvStepMovies, 2);
+                            tvStepMovies.setText("Filmes · Pronto");
+                            updateSyncBar(34);
+                            // Filmes prontos! Libera botão elegante para navegar enquanto Séries/Canais baixam!
+                            if (!userDismissedSyncOverlay && syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
+                                tvSyncTitle.setText("Filmes prontos para assistir");
+                                tvSyncSub.setText("Você já pode explorar os filmes agora enquanto terminamos de baixar séries e canais.");
+                                btnExploreMoviesNow.setVisibility(View.VISIBLE);
+                                btnExploreMoviesNow.setAlpha(0f);
+                                btnExploreMoviesNow.animate().alpha(1f).setDuration(260L).start();
+                                btnExploreMoviesNow.requestFocus();
+                            }
+                        } else if (stepIdx == 1) {
+                            styleSyncStepChip(tvStepSeries, 2);
+                            tvStepSeries.setText("Séries · Pronto");
+                            updateSyncBar(68);
+                        } else {
+                            styleSyncStepChip(tvStepLive, 2);
+                            tvStepLive.setText("Canais · Pronto");
+                            updateSyncBar(100);
+                        }
+                    });
+
+                    // Atualiza as fileiras da Home suavemente
                     loadRowsAsync();
                 }
             } catch (Exception ignored) {
             } finally {
                 autoImportRunning = false;
                 handler.post(() -> {
-                    if (tvSyncPill != null) tvSyncPill.setVisibility(View.GONE);
+                    if (act.isFinishing() || act.isDestroyed()) return;
+                    if (tvBgSyncPill != null) tvBgSyncPill.setVisibility(View.GONE);
+                    if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
+                        dismissSyncOverlayToBrowse();
+                    }
                 });
             }
         });
+    }
+
+    private void updateSyncBar(int pct) {
+        if (syncBarFill == null) return;
+        int clamped = Math.max(4, Math.min(100, pct));
+        ViewGroup.LayoutParams lp = syncBarFill.getLayoutParams();
+        if (lp != null) {
+            lp.width = Math.round(dp(440) * (clamped / 100f));
+            syncBarFill.setLayoutParams(lp);
+        }
     }
 
     public void destroy() {
@@ -618,7 +1100,7 @@ public class ProCinemaHomeHelper {
         sec.setClipToPadding(false);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.bottomMargin = dp(20);
+        slp.bottomMargin = dp(18);
         sec.setLayoutParams(slp);
 
         TextView tv = new TextView(act);
@@ -626,78 +1108,39 @@ public class ProCinemaHomeHelper {
         tv.setTextColor(Color.parseColor("#E2E8F0"));
         tv.setTextSize(15f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tv.setPadding(dp(2), 0, 0, dp(10));
+        tv.setPadding(dp(4), 0, 0, dp(8));
         sec.addView(tv);
 
         HorizontalScrollView hsv = new HorizontalScrollView(act);
         hsv.setHorizontalScrollBarEnabled(false);
         hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        hsv.setClipChildren(false);
-        hsv.setClipToPadding(false);
+        hsv.setSmoothScrollingEnabled(true);
+        hsv.setClipChildren(true);
+        hsv.setClipToPadding(true);
 
         rowContainer.setOrientation(LinearLayout.HORIZONTAL);
         rowContainer.setClipChildren(false);
         rowContainer.setClipToPadding(false);
-        rowContainer.setPadding(dp(2), dp(6), dp(24), dp(8));
+        rowContainer.setPadding(dp(4), dp(10), dp(32), dp(12));
         hsv.addView(rowContainer);
         sec.addView(hsv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return sec;
     }
 
-    private void addHubCard(LinearLayout row, String title, String sub, String c1, String c2, boolean isFirst, Runnable onClick) {
-        final FrameLayout card = new FrameLayout(act);
-        card.setFocusable(true);
-        card.setClickable(true);
-        if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
-
-        final GradientDrawable idleBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{ Color.parseColor(c1), Color.parseColor(c2) }
-        );
-        idleBg.setCornerRadius(dp(12));
-        idleBg.setStroke(dp(1), Color.parseColor("#22FFFFFF"));
-
-        final GradientDrawable focusBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{ Color.parseColor(c1), Color.parseColor(c2) }
-        );
-        focusBg.setCornerRadius(dp(12));
-        focusBg.setStroke(dp(2), Color.parseColor("#E8BC66"));
-        card.setBackground(idleBg);
-
-        LinearLayout inner = new LinearLayout(act);
-        inner.setOrientation(LinearLayout.VERTICAL);
-        inner.setGravity(Gravity.CENTER_VERTICAL);
-        inner.setPadding(dp(18), dp(14), dp(18), dp(14));
-
-        TextView t = new TextView(act);
-        t.setText(title);
-        t.setTextColor(Color.parseColor("#F8FAFC"));
-        t.setTextSize(15.5f);
-        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        inner.addView(t);
-
-        TextView s = new TextView(act);
-        s.setText(sub);
-        s.setTextColor(Color.parseColor("#94A3B8"));
-        s.setTextSize(11.5f);
-        s.setPadding(0, dp(3), 0, 0);
-        inner.addView(s);
-
-        card.addView(inner, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        card.setOnFocusChangeListener((v, has) -> {
-            card.setBackground(has ? focusBg : idleBg);
-            card.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(140L).start();
-        });
-        if (isFirst) card.setOnKeyListener(this::handleLeftToSidebar);
-        card.setOnClickListener(v -> onClick.run());
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(194), dp(92));
-        if (!isFirst) lp.leftMargin = dp(14);
-        row.addView(card, lp);
+    private void smoothCenterInRow(View focusedView) {
+        if (focusedView == null) return;
+        View cur = focusedView;
+        while (cur != null && cur.getParent() instanceof View) {
+            View parent = (View) cur.getParent();
+            if (parent instanceof HorizontalScrollView) {
+                HorizontalScrollView hsv = (HorizontalScrollView) parent;
+                int targetX = Math.max(0, focusedView.getLeft() - dp(48));
+                hsv.smoothScrollTo(targetX, 0);
+                return;
+            }
+            cur = parent;
+        }
     }
 
     private void renderContinueRow(List<CatalogDb.Item> items, CatalogDb db) {
@@ -714,9 +1157,11 @@ public class ProCinemaHomeHelper {
 
             ImageView img = new ImageView(act);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setBackgroundColor(Color.parseColor("#111723"));
             card.addView(img, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            TmdbClient.loadCardPoster(act, it.type, it.type == 2 && it.seriesName != null ? it.seriesName : it.name,
+            TmdbClient.loadCardPoster(act, it.type,
+                    it.type == 2 && it.seriesName != null ? it.seriesName : it.name,
                     it.grp, it.logo, img, null);
 
             View scrim = new View(act);
@@ -741,7 +1186,6 @@ public class ProCinemaHomeHelper {
             llp.bottomMargin = dp(10);
             card.addView(lbl, llp);
 
-            // Barra dourada fina de progresso no rodapé do card
             View barBg = new View(act);
             barBg.setBackgroundColor(Color.parseColor("#44FFFFFF"));
             card.addView(barBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
@@ -754,7 +1198,7 @@ public class ProCinemaHomeHelper {
 
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, dp(8));
-                if (has) scheduleHeroPreview(it);
+                if (has) smoothCenterInRow(card);
             });
             if (isFirst) card.setOnKeyListener(this::handleLeftToSidebar);
             card.setOnClickListener(v -> cb.onOpenContinueItem(it));
@@ -776,42 +1220,67 @@ public class ProCinemaHomeHelper {
         for (int i = 0; i < items.size(); i++) {
             final CatalogDb.Item it = items.get(i);
             final boolean isFirst = (i == 0);
-            final FrameLayout card = makeGoldBorderCard(dp(126), dp(188), dp(7));
+            final FrameLayout card = makeGoldBorderCard(dp(124), dp(184), dp(8));
 
-            ImageView poster = new ImageView(act);
-            poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            card.addView(poster, new FrameLayout.LayoutParams(
+            ImageView img = new ImageView(act);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setBackgroundColor(Color.parseColor("#111723"));
+            card.addView(img, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            String cleanName = (type == 2 && it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
-            TmdbClient.loadCardPoster(act, type, cleanName, it.grp, it.logo, poster, null);
+            TmdbClient.loadCardPoster(act, type,
+                    type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name,
+                    it.grp, it.logo, img, null);
 
+            // NÃO troca o Hero ao mover nas setas -> navegação 100% suave e sem piscadeira!
             card.setOnFocusChangeListener((v, has) -> {
-                applyCardFocus(card, has, dp(7));
-                if (has) scheduleHeroPreview(it);
+                applyCardFocus(card, has, dp(8));
+                if (has) smoothCenterInRow(card);
             });
             if (isFirst) card.setOnKeyListener(this::handleLeftToSidebar);
             card.setOnClickListener(v -> cb.onOpenDetails(it));
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(126), dp(188));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(124), dp(184));
             if (!isFirst) lp.leftMargin = dp(14);
             row.addView(card, lp);
         }
-        // Card "Ver tudo »" no fim da fileira abrindo a Grade 6 colunas estilo Lumera!
-        final String rowTitle = (section.getChildCount() > 0 && section.getChildAt(0) instanceof TextView)
-                ? ((TextView) section.getChildAt(0)).getText().toString() : (type == 2 ? "Séries" : "Filmes");
-        final String grpFilter = ("Filmes em Destaque".equals(rowTitle) || "Séries em Destaque".equals(rowTitle)) ? null : rowTitle;
-        final FrameLayout moreCard = makeGoldBorderCard(dp(126), dp(188), dp(7));
-        TextView moreTxt = new TextView(act);
-        moreTxt.setText("Ver tudo »");
-        moreTxt.setGravity(Gravity.CENTER);
-        moreTxt.setTextColor(Color.parseColor("#E8BC66"));
-        moreTxt.setTextSize(14f);
-        moreTxt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        moreCard.addView(moreTxt, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        moreCard.setOnFocusChangeListener((v, has) -> applyCardFocus(moreCard, has, dp(7)));
-        moreCard.setOnClickListener(v -> ProCategoryGridDialog.show(act, rowTitle, type, grpFilter, it -> cb.onOpenDetails(it)));
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(126), dp(188));
+
+        // Card final "Ver todos" abrindo Grade 6 colunas limpa
+        final String secTitle = (section.getChildCount() > 0 && section.getChildAt(0) instanceof TextView)
+                ? ((TextView) section.getChildAt(0)).getText().toString()
+                : (type == 2 ? "Séries" : "Filmes");
+        final String grpFilter = (!items.isEmpty() && !secTitle.contains("Destaque")) ? items.get(0).grp : null;
+
+        final FrameLayout moreCard = makeGoldBorderCard(dp(124), dp(184), dp(8));
+        LinearLayout moreBox = new LinearLayout(act);
+        moreBox.setOrientation(LinearLayout.VERTICAL);
+        moreBox.setGravity(Gravity.CENTER);
+        moreBox.setBackgroundColor(Color.parseColor("#121826"));
+
+        TextView plus = new TextView(act);
+        plus.setText("+");
+        plus.setTextColor(Color.parseColor("#E8BC66"));
+        plus.setTextSize(28f);
+        plus.setGravity(Gravity.CENTER);
+        moreBox.addView(plus);
+
+        TextView moreLbl = new TextView(act);
+        moreLbl.setText("Ver todos");
+        moreLbl.setTextColor(Color.parseColor("#CBD5E1"));
+        moreLbl.setTextSize(12f);
+        moreLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        moreLbl.setGravity(Gravity.CENTER);
+        moreLbl.setPadding(0, dp(4), 0, 0);
+        moreBox.addView(moreLbl);
+
+        moreCard.addView(moreBox, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        moreCard.setOnFocusChangeListener((v, has) -> {
+            applyCardFocus(moreCard, has, dp(8));
+            if (has) smoothCenterInRow(moreCard);
+        });
+        moreCard.setOnClickListener(v -> ProCategoryGridDialog.show(act, secTitle, type, grpFilter, it -> cb.onOpenDetails(it)));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(124), dp(184));
         mlp.leftMargin = dp(14);
         row.addView(moreCard, mlp);
     }
@@ -849,7 +1318,10 @@ public class ProCinemaHomeHelper {
             box.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             card.addView(box);
-            card.setOnFocusChangeListener((v, has) -> applyCardFocus(card, has, dp(10)));
+            card.setOnFocusChangeListener((v, has) -> {
+                applyCardFocus(card, has, dp(10));
+                if (has) smoothCenterInRow(card);
+            });
             if (isFirst) card.setOnKeyListener(this::handleLeftToSidebar);
             card.setOnClickListener(v -> cb.onOpenContinueItem(it));
 
@@ -857,13 +1329,6 @@ public class ProCinemaHomeHelper {
             if (!isFirst) lp.leftMargin = dp(14);
             liveRow.addView(card, lp);
         }
-    }
-
-    private void scheduleHeroPreview(final CatalogDb.Item it) {
-        if (it == null || it == activeHeroItem) return;
-        if (pendingFocusHero != null) handler.removeCallbacks(pendingFocusHero);
-        pendingFocusHero = () -> bindHeroItem(it, true);
-        handler.postDelayed(pendingFocusHero, 350L);
     }
 
     private void bindHeroItem(final CatalogDb.Item it, boolean animate) {
@@ -879,16 +1344,16 @@ public class ProCinemaHomeHelper {
         tvHeroMeta.setText(typeLabel + (it.grp != null && !it.grp.isEmpty() ? ("  ·  " + it.grp) : ""));
         tvHeroOverview.setText("");
 
-        if (it.logo != null && !it.logo.isEmpty()) {
-            ImageLoader.get(act).load(it.logo, ivHeroBg);
-        }
-
+        // NUNCA carrega it.logo (poster vertical pequeno) no fundo 16:9!
+        // Carrega exclusivamente backdrop HD w1280 via TMDB (cacheado no SQLite)
         TmdbClient.fetchDetails(act, it.type, cleanTitle, it.grp, entry -> {
             if (activeHeroItem != it || entry == null || act.isFinishing() || act.isDestroyed()) return;
             if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                ivHeroBg.setAlpha(0.55f);
-                ImageLoader.get(act).load(entry.backdrop, ivHeroBg);
-                ivHeroBg.animate().alpha(0.88f).setDuration(320L).start();
+                String hdUrl = entry.backdrop.replace("/t/p/w780", "/t/p/w1280");
+                ivHeroBg.animate().cancel();
+                ivHeroBg.setAlpha(animate ? 0.25f : 0.45f);
+                ImageLoader.get(act).load(hdUrl, ivHeroBg);
+                ivHeroBg.animate().alpha(0.90f).setDuration(420L).setInterpolator(smoothInterp).start();
             }
             StringBuilder meta = new StringBuilder(typeLabel);
             if (it.grp != null && !it.grp.isEmpty()) meta.append("  ·  ").append(it.grp);
@@ -911,18 +1376,20 @@ public class ProCinemaHomeHelper {
     }
 
     private void renderDots() {
+        if (dotsRow == null) return;
         dotsRow.removeAllViews();
-        if (heroItems.size() <= 1) return;
-        for (int i = 0; i < heroItems.size(); i++) {
-            boolean actDot = (i == heroIdx);
-            View d = new View(act);
-            GradientDrawable gd = new GradientDrawable();
-            gd.setColor(Color.parseColor(actDot ? "#E8BC66" : "#44FFFFFF"));
-            gd.setCornerRadius(dp(4));
-            d.setBackground(gd);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(actDot ? 22 : 6), dp(5));
+        int n = Math.min(7, heroItems.size());
+        if (n <= 1) return;
+        for (int i = 0; i < n; i++) {
+            View dot = new View(act);
+            boolean active = (i == (heroIdx % n));
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(99));
+            g.setColor(Color.parseColor(active ? "#E8BC66" : "#44FFFFFF"));
+            dot.setBackground(g);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(active ? dp(22) : dp(6), dp(5));
             if (i > 0) lp.leftMargin = dp(6);
-            dotsRow.addView(d, lp);
+            dotsRow.addView(dot, lp);
         }
     }
 
@@ -954,7 +1421,8 @@ public class ProCinemaHomeHelper {
         paint.run();
         btn.setOnFocusChangeListener((v, has) -> {
             paint.run();
-            btn.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(130L).start();
+            btn.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
+                    .setDuration(140L).setInterpolator(smoothInterp).start();
             if (has && rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
         });
         return btn;
@@ -976,8 +1444,9 @@ public class ProCinemaHomeHelper {
         gd.setCornerRadius(radius);
         gd.setStroke(dp(focused ? 2 : 1), Color.parseColor(focused ? "#E8BC66" : "#1EFFFFFF"));
         card.setBackground(gd);
-        card.animate().scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f).setDuration(140L).start();
-        if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 8f : 1f);
+        card.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
+                .setDuration(150L).setInterpolator(smoothInterp).start();
+        if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 6f : 1f);
     }
 
     private boolean handleLeftToSidebar(View v, int keyCode, KeyEvent ev) {

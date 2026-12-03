@@ -107,7 +107,7 @@ public class ProSidebarView extends FrameLayout {
 
         setClipChildren(false);
         setClipToPadding(false);
-        if (Build.VERSION.SDK_INT >= 21) setElevation(dp(14));
+        if (Build.VERSION.SDK_INT >= 21) setElevation(dp(24));
 
         setBackgroundColor(Color.TRANSPARENT);
 

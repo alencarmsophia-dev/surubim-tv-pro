@@ -206,7 +206,7 @@ public class ProCategoryGridDialog {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             if (it.logo != null && !it.logo.isEmpty()) {
-                ImageLoader.load(act, it.logo, iv, 260, 390);
+                ImageLoader.get(act).load(it.logo, iv);
             }
 
             if (Build.VERSION.SDK_INT >= 21) {

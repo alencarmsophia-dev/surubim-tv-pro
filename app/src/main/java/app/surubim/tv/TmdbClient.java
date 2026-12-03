@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  */
 public class TmdbClient {
     private static final String IMG_POSTER = "https://image.tmdb.org/t/p/w342";
-    private static final String IMG_BACKDROP = "https://image.tmdb.org/t/p/w780";
+    private static final String IMG_BACKDROP = "https://image.tmdb.org/t/p/w1280";
     private static final long MIN_INTERVAL_MS = 110L; // max ~9 req/s (limite TMDb = 50 req/s)
 
     private static final Pattern YEAR_RE = Pattern.compile("\\b(19\\d{2}|20\\d{2})\\b");
@@ -676,6 +676,89 @@ public class TmdbClient {
         } finally {
             if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
         }
+    }
+
+
+    public interface TrendingCallback {
+        void onTitles(List<String> titles);
+    }
+
+    /**
+     * Busca lista Top 10 em Alta no TMDB com cache local de 6 horas (1 única chamada, zero sobrecarga).
+     * mode: 0=all, 1=movie, 2=tv
+     */
+    public static void fetchTrendingTitles(final Context ctx, final int mode, final TrendingCallback cb) {
+        if (ctx == null || cb == null) return;
+        final String cacheKey = "tmdb_trend_v1_" + mode;
+        final String tsKey = "tmdb_trend_ts_" + mode;
+        final android.content.SharedPreferences sp = ApiClient.prefs(ctx);
+        long lastTs = sp.getLong(tsKey, 0L);
+        String cached = sp.getString(cacheKey, "");
+        if (!cached.isEmpty() && (System.currentTimeMillis() - lastTs) < 6L * 3600L * 1000L) {
+            final List<String> list = parseStringArray(cached);
+            if (!list.isEmpty()) {
+                MAIN.post(() -> cb.onTitles(list));
+                return;
+            }
+        }
+        EXEC.execute(() -> {
+            List<String> out = new ArrayList<>();
+            HttpURLConnection c = null;
+            try {
+                List<String> keys = getKeys(ctx);
+                if (!keys.isEmpty()) {
+                    String apiKey = keys.get(0);
+                    String media = (mode == 1) ? "movie" : (mode == 2 ? "tv" : "all");
+                    String url = "https://api.themoviedb.org/3/trending/" + media + "/week?api_key=" + apiKey + "&language=pt-BR";
+                    c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(6000);
+                    c.setReadTimeout(6000);
+                    if (c.getResponseCode() == 200) {
+                        StringBuilder sb = new StringBuilder();
+                        try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = br.readLine()) != null) sb.append(line);
+                        }
+                        JSONObject j = new JSONObject(sb.toString());
+                        JSONArray arr = j.optJSONArray("results");
+                        JSONArray saveArr = new JSONArray();
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length() && out.size() < 20; i++) {
+                                JSONObject o = arr.optJSONObject(i);
+                                if (o == null) continue;
+                                String t = o.optString("title", "");
+                                if (t.isEmpty()) t = o.optString("name", "");
+                                t = t.trim();
+                                if (!t.isEmpty() && !out.contains(t)) {
+                                    out.add(t);
+                                    saveArr.put(t);
+                                }
+                            }
+                        }
+                        if (!out.isEmpty()) {
+                            sp.edit().putString(cacheKey, saveArr.toString()).putLong(tsKey, System.currentTimeMillis()).apply();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+            }
+            final List<String> res = out;
+            MAIN.post(() -> cb.onTitles(res));
+        });
+    }
+
+    private static List<String> parseStringArray(String raw) {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(raw);
+            for (int i = 0; i < a.length(); i++) {
+                String s = a.optString(i, "").trim();
+                if (!s.isEmpty()) out.add(s);
+            }
+        } catch (Exception ignored) {}
+        return out;
     }
 
 }
