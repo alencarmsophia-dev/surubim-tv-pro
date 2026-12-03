@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  * - Cancela requisições de cards reciclados durante rolagem rápida.
  */
 public class TmdbClient {
-    private static final String IMG_POSTER = "https://image.tmdb.org/t/p/w342";
+    private static final String IMG_POSTER = "https://image.tmdb.org/t/p/w500";
     private static final String IMG_BACKDROP = "https://image.tmdb.org/t/p/w1280";
     private static final long MIN_INTERVAL_MS = 110L; // max ~9 req/s (limite TMDb = 50 req/s)
 
@@ -759,6 +759,53 @@ public class TmdbClient {
             }
         } catch (Exception ignored) {}
         return out;
+    }
+
+
+    /**
+     * Carrega pôster oficial HD (w500) do TMDB tanto para Filmes quanto para Séries
+     * (com preview rápido + cache RAM/SQLite para nunca sobrecarregar a API).
+     */
+    public static void loadProPoster(final Context ctx, final int type, final String title,
+                                     final String groupHint, final String fallbackLogo, final ImageView iv) {
+        if (ctx == null || iv == null) return;
+        final String reqId = "pro|" + type + "|" + (title != null ? title : "") + "|" + (fallbackLogo != null ? fallbackLogo : "");
+        iv.setTag(reqId);
+
+        boolean hasFallback = fallbackLogo != null && (fallbackLogo.startsWith("http://") || fallbackLogo.startsWith("https://"));
+        if (type == 0 || getKeysForType(ctx, type).isEmpty()) {
+            if (hasFallback) ImageLoader.get(ctx).load(fallbackLogo, iv);
+            return;
+        }
+
+        String[] tyFast = cleanTitleAndYear(title);
+        String yrFast = tyFast[1];
+        if (type != 2 && yrFast.isEmpty() && groupHint != null && !groupHint.isEmpty()) yrFast = extractYearHint(groupHint);
+        String fastKey = (type == 2 ? "v4:tv:" : "v3:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
+        CatalogDb.TmdbEntry memFast = MEM_CACHE.get(fastKey);
+        if (memFast != null && memFast.poster != null && !memFast.poster.isEmpty()) {
+            String pUrl = memFast.poster.replace("/t/p/w342", "/t/p/w500");
+            ImageLoader.get(ctx).load(pUrl, iv);
+            return;
+        }
+
+        if (hasFallback) {
+            ImageLoader.get(ctx).load(fallbackLogo, iv);
+        }
+
+        (type == 2 ? EXEC_SERIES : EXEC).execute(() -> {
+            if (!reqId.equals(iv.getTag())) return;
+            CatalogDb.TmdbEntry entry = queryTmdbSync(ctx, type, title, groupHint);
+            if (!reqId.equals(iv.getTag())) return;
+            final String chosen = (entry != null && entry.poster != null && !entry.poster.isEmpty())
+                    ? entry.poster.replace("/t/p/w342", "/t/p/w500") : fallbackLogo;
+            MAIN.post(() -> {
+                if (!reqId.equals(iv.getTag())) return;
+                if (chosen != null && !chosen.isEmpty()) {
+                    ImageLoader.get(ctx).load(chosen, iv);
+                }
+            });
+        });
     }
 
 }

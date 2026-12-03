@@ -101,7 +101,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private String categoryLabel() {
-        return categoryType == 0 ? "Ao Vivo" : categoryType == 1 ? "Filmes" : "Séries";
+        return categoryType == 0 ? "Canais ao Vivo" : categoryType == 1 ? "Filmes" : "Séries";
     }
 
     private static String cleanGroupLabel(String raw) {
@@ -113,7 +113,7 @@ public class MainActivity extends AppCompatActivity {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#080A0F"));
+        root.setBackgroundColor(Color.parseColor("#05070C"));
         root.setPadding(dp(24), dp(18), dp(24), dp(16));
 
         // Cabeçalho compacto com busca instantânea
@@ -283,7 +283,7 @@ public class MainActivity extends AppCompatActivity {
 
         tvSyncPct = new TextView(this);
         tvSyncPct.setText("0%");
-        tvSyncPct.setTextColor(Color.parseColor("#D9A441"));
+        tvSyncPct.setTextColor(Color.parseColor("#E2E8F0"));
         tvSyncPct.setTextSize(13);
         tvSyncPct.setGravity(Gravity.CENTER);
         tvSyncPct.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
@@ -291,7 +291,7 @@ public class MainActivity extends AppCompatActivity {
 
         pbSync = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pbSync.setMax(100);
-        pbSync.getProgressDrawable().setColorFilter(Color.parseColor("#D9A441"), android.graphics.PorterDuff.Mode.SRC_IN);
+        pbSync.getProgressDrawable().setColorFilter(Color.parseColor("#E2E8F0"), android.graphics.PorterDuff.Mode.SRC_IN);
         LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(dp(320), dp(6));
         pblp.topMargin = dp(14);
         syncBox.addView(pbSync, pblp);
@@ -909,7 +909,7 @@ public class MainActivity extends AppCompatActivity {
             txtCol.addView(tv);
 
             TextView tvEpg = new TextView(p.getContext());
-            tvEpg.setTextColor(Color.parseColor("#D9A441"));
+            tvEpg.setTextColor(Color.parseColor("#E2E8F0"));
             tvEpg.setTextSize(10.5f);
             tvEpg.setMaxLines(1);
             tvEpg.setEllipsize(TextUtils.TruncateAt.END);
