@@ -19,6 +19,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Verificar assinatura fixa (Keystore permanente)
+        run: |
+          if [ ! -f app/surubim-tv-pro-release.jks ]; then
+            echo "ERRO: app/surubim-tv-pro-release.jks nao encontrada no repositorio!"
+            exit 1
+          fi
+          keytool -list -keystore app/surubim-tv-pro-release.jks -storepass "${TV_PRO_KS_PASS:-SurubimTvPro2026Key}" | grep -E "Alias name|SHA-256"
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'

@@ -3,11 +3,14 @@ plugins {
 }
 
 def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
-def ksFile = file('surubim-tv.keystore')
-def ksPass = System.getenv('TV_KS_PASS')
-def keyAliasEnv = System.getenv('TV_KEY_ALIAS')
-def keyPass = System.getenv('TV_KEY_PASS')
-def hasReleaseSigning = ksFile.exists() && ksPass && keyAliasEnv && keyPass
+def ksFile = file('surubim-tv-pro-release.jks')
+def ksPass = System.getenv('TV_PRO_KS_PASS') ?: 'SurubimTvPro2026Key'
+def keyAliasEnv = System.getenv('TV_PRO_KEY_ALIAS') ?: 'surubim_tv_pro'
+def keyPass = System.getenv('TV_PRO_KEY_PASS') ?: 'SurubimTvPro2026Key'
+
+if (!ksFile.exists()) {
+    throw new GradleException("Keystore fixa ausente: " + ksFile.absolutePath + ". Rode git add -f app/surubim-tv-pro-release.jks.")
+}
 
 android {
     namespace 'app.surubim.tv'
@@ -18,23 +21,23 @@ android {
         minSdk 21
         targetSdk 34
         versionCode = runNumber + 100
-        versionName "1.0.6"
+        versionName "1.0.7"
     }
 
     signingConfigs {
-        if (hasReleaseSigning) {
-            release {
-                storeFile ksFile
-                storePassword ksPass
-                keyAlias keyAliasEnv
-                keyPassword keyPass
-            }
+        release {
+            storeFile ksFile
+            storePassword ksPass
+            keyAlias keyAliasEnv
+            keyPassword keyPass
+            enableV1Signing true
+            enableV2Signing true
         }
     }
 
     buildTypes {
         release {
-            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
+            signingConfig signingConfigs.release
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
