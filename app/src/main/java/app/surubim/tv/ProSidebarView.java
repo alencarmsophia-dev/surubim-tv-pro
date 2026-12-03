@@ -1,0 +1,332 @@
+package app.surubim.tv;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Barra lateral retrátil estilo Lumera para o SURUBIM TV Pro:
+ * - Recolhida (68dp): ícones minimalistas + avatar do perfil ativo
+ * - Expandida ao receber foco DPAD (224dp): revela marca SURUBIM PRO + rótulos nítidos com destaque dourado
+ * - Zero tremor DPAD e devolução limpa de foco ao pressionar Seta para a Direita
+ */
+public class ProSidebarView extends FrameLayout {
+
+    public interface OnNavListener {
+        void onNavSelected(String key);
+        void onExitRight();
+    }
+
+    private final int collapsedPx;
+    private final int expandedPx;
+    private final LinearLayout railCol;
+    private final List<TextView> labelViews = new ArrayList<>();
+    private final List<View> navItems = new ArrayList<>();
+    private final List<View> activeBars = new ArrayList<>();
+    private final List<String> itemKeys = new ArrayList<>();
+    private TextView brandTitle;
+    private TextView brandBadge;
+    private LinearLayout profileRow;
+    private ProfilePickerHelper.AvatarCrestView profileAvatar;
+    private TextView profileNameTv;
+    private boolean expanded = false;
+    private ValueAnimator widthAnim;
+    private String activeKey = "home";
+    private OnNavListener listener;
+
+    public ProSidebarView(Context ctx, OnNavListener listener) {
+        super(ctx);
+        this.listener = listener;
+        this.collapsedPx = dp(68);
+        this.expandedPx = dp(224);
+
+        setClipChildren(false);
+        setClipToPadding(false);
+        if (Build.VERSION.SDK_INT >= 21) setElevation(dp(14));
+
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{ Color.parseColor("#F505070C"), Color.parseColor("#EB070A12") }
+        );
+        setBackground(bg);
+
+        // Linha fina separadora à direita
+        View rightHair = new View(ctx);
+        rightHair.setBackgroundColor(Color.parseColor("#1AFFFFFF"));
+        addView(rightHair, new LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+
+        railCol = new LinearLayout(ctx);
+        railCol.setOrientation(LinearLayout.VERTICAL);
+        railCol.setPadding(dp(10), dp(26), dp(10), dp(22));
+        railCol.setClipChildren(false);
+        railCol.setClipToPadding(false);
+        addView(railCol, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        buildBrandHeader(ctx);
+        buildProfileItem(ctx);
+
+        View div = new View(ctx);
+        div.setBackgroundColor(Color.parseColor("#16FFFFFF"));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        dlp.topMargin = dp(10);
+        dlp.bottomMargin = dp(12);
+        railCol.addView(div, dlp);
+
+        addNavItem(ctx, "home", R.drawable.ic_home_movies, "Início");
+        addNavItem(ctx, "live", R.drawable.ic_home_live, "Ao Vivo");
+        addNavItem(ctx, "movies", R.drawable.ic_home_movies, "Filmes");
+        addNavItem(ctx, "series", R.drawable.ic_home_series, "Séries");
+        addNavItem(ctx, "sports", R.drawable.ic_top_sports, "Esportes");
+
+        View spacer = new View(ctx);
+        railCol.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
+
+        addNavItem(ctx, "pair", R.drawable.ic_top_phone, "Conectar");
+        addNavItem(ctx, "settings", R.drawable.ic_top_settings, "Ajustes");
+
+        setActiveKey("home");
+    }
+
+    public int getCollapsedWidthPx() {
+        return collapsedPx;
+    }
+
+    private void buildBrandHeader(Context ctx) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(9), 0, dp(4), dp(18));
+
+        ImageView mark = new ImageView(ctx);
+        mark.setImageResource(R.drawable.ic_brand_s_gold);
+        row.addView(mark, new LinearLayout.LayoutParams(dp(30), dp(30)));
+
+        brandTitle = new TextView(ctx);
+        brandTitle.setText("SURUBIM");
+        brandTitle.setTextColor(Color.parseColor("#F5F7FC"));
+        brandTitle.setTextSize(14f);
+        brandTitle.setLetterSpacing(0.20f);
+        brandTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        brandTitle.setPadding(dp(12), 0, 0, 0);
+        brandTitle.setSingleLine(true);
+        brandTitle.setAlpha(0f);
+        row.addView(brandTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        labelViews.add(brandTitle);
+
+        brandBadge = new TextView(ctx);
+        brandBadge.setText("PRO");
+        brandBadge.setTextColor(Color.parseColor("#0A0D14"));
+        brandBadge.setTextSize(9f);
+        brandBadge.setLetterSpacing(0.12f);
+        brandBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        brandBadge.setPadding(dp(6), dp(2), dp(6), dp(2));
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setColor(Color.parseColor("#E8BC66"));
+        badgeBg.setCornerRadius(dp(6));
+        brandBadge.setBackground(badgeBg);
+        brandBadge.setAlpha(0f);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.leftMargin = dp(7);
+        row.addView(brandBadge, blp);
+        labelViews.add(brandBadge);
+
+        railCol.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void buildProfileItem(Context ctx) {
+        profileRow = new LinearLayout(ctx);
+        profileRow.setOrientation(LinearLayout.HORIZONTAL);
+        profileRow.setGravity(Gravity.CENTER_VERTICAL);
+        profileRow.setPadding(dp(7), dp(6), dp(10), dp(6));
+        profileRow.setFocusable(true);
+        profileRow.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) profileRow.setDefaultFocusHighlightEnabled(false);
+
+        profileAvatar = new ProfilePickerHelper.AvatarCrestView(ctx, "gold", "P");
+        profileRow.addView(profileAvatar, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        profileNameTv = new TextView(ctx);
+        profileNameTv.setText("Perfil");
+        profileNameTv.setTextColor(Color.parseColor("#E8BC66"));
+        profileNameTv.setTextSize(13.5f);
+        profileNameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        profileNameTv.setPadding(dp(12), 0, 0, 0);
+        profileNameTv.setSingleLine(true);
+        profileNameTv.setAlpha(0f);
+        profileRow.addView(profileNameTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        labelViews.add(profileNameTv);
+
+        profileRow.setOnFocusChangeListener((v, has) -> {
+            styleRowFocus(v, has, false);
+            checkExpandState();
+        });
+        profileRow.setOnKeyListener(this::handleSideKey);
+        profileRow.setOnClickListener(v -> {
+            if (listener != null) listener.onNavSelected("profile");
+        });
+        profileRow.setVisibility(View.GONE);
+        railCol.addView(profileRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+    }
+
+    public void updateProfile(ProfileManager.Profile ap) {
+        if (profileRow == null || profileAvatar == null || profileNameTv == null) return;
+        if (ap != null) {
+            profileAvatar.update(ap.color, ap.name, ap.avatar);
+            profileNameTv.setText(ap.name);
+            profileRow.setVisibility(View.VISIBLE);
+        } else {
+            profileRow.setVisibility(View.GONE);
+        }
+    }
+
+    private void addNavItem(Context ctx, final String key, int iconRes, String label) {
+        final FrameLayout wrap = new FrameLayout(ctx);
+        wrap.setFocusable(true);
+        wrap.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) wrap.setDefaultFocusHighlightEnabled(false);
+
+        View bar = new View(ctx);
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setColor(Color.parseColor("#E8BC66"));
+        barBg.setCornerRadius(dp(4));
+        bar.setBackground(barBg);
+        bar.setVisibility(View.INVISIBLE);
+        wrap.addView(bar, new LayoutParams(dp(3), dp(20), Gravity.START | Gravity.CENTER_VERTICAL));
+
+        LinearLayout inner = new LinearLayout(ctx);
+        inner.setOrientation(LinearLayout.HORIZONTAL);
+        inner.setGravity(Gravity.CENTER_VERTICAL);
+        inner.setPadding(dp(13), 0, dp(10), 0);
+
+        ImageView ic = new ImageView(ctx);
+        ic.setImageResource(iconRes);
+        ic.setAlpha(0.86f);
+        inner.addView(ic, new LinearLayout.LayoutParams(dp(21), dp(21)));
+
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTextColor(Color.parseColor("#DCE3F0"));
+        tv.setTextSize(14f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setPadding(dp(15), 0, 0, 0);
+        tv.setSingleLine(true);
+        tv.setAlpha(0f);
+        inner.addView(tv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        labelViews.add(tv);
+
+        wrap.addView(inner, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        wrap.setOnFocusChangeListener((v, has) -> {
+            styleRowFocus(v, has, key.equals(activeKey));
+            ic.setAlpha(has || key.equals(activeKey) ? 1.0f : 0.72f);
+            tv.setTextColor(Color.parseColor(has ? "#FFFFFF" : (key.equals(activeKey) ? "#E8BC66" : "#CBD5E1")));
+            checkExpandState();
+        });
+        wrap.setOnKeyListener(this::handleSideKey);
+        wrap.setOnClickListener(v -> {
+            if (listener != null) listener.onNavSelected(key);
+        });
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        lp.topMargin = dp(4);
+        railCol.addView(wrap, lp);
+
+        navItems.add(wrap);
+        activeBars.add(bar);
+        itemKeys.add(key);
+    }
+
+    public void setActiveKey(String key) {
+        this.activeKey = key != null ? key : "home";
+        for (int i = 0; i < navItems.size(); i++) {
+            boolean isAct = itemKeys.get(i).equals(this.activeKey);
+            activeBars.get(i).setVisibility(isAct ? View.VISIBLE : View.INVISIBLE);
+            styleRowFocus(navItems.get(i), navItems.get(i).hasFocus(), isAct);
+        }
+    }
+
+    public void focusActiveItem() {
+        for (int i = 0; i < navItems.size(); i++) {
+            if (itemKeys.get(i).equals(activeKey)) {
+                navItems.get(i).requestFocus();
+                return;
+            }
+        }
+        if (!navItems.isEmpty()) navItems.get(0).requestFocus();
+    }
+
+    private boolean handleSideKey(View v, int keyCode, KeyEvent ev) {
+        if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (listener != null) listener.onExitRight();
+            return true;
+        }
+        return false;
+    }
+
+    private void styleRowFocus(View v, boolean hasFocus, boolean isActive) {
+        if (hasFocus) {
+            GradientDrawable gd = new GradientDrawable();
+            gd.setColor(Color.parseColor("#2AD9A441"));
+            gd.setCornerRadius(dp(12));
+            gd.setStroke(dp(1), Color.parseColor("#80E8BC66"));
+            v.setBackground(gd);
+        } else if (isActive) {
+            GradientDrawable gd = new GradientDrawable();
+            gd.setColor(Color.parseColor("#14FFFFFF"));
+            gd.setCornerRadius(dp(12));
+            v.setBackground(gd);
+        } else {
+            v.setBackground(null);
+        }
+    }
+
+    private void checkExpandState() {
+        post(() -> {
+            boolean anyFocused = hasFocus();
+            setExpanded(anyFocused);
+        });
+    }
+
+    public void setExpanded(boolean exp) {
+        if (this.expanded == exp) return;
+        this.expanded = exp;
+        int from = getLayoutParams() != null && getLayoutParams().width > 0 ? getLayoutParams().width : collapsedPx;
+        int to = exp ? expandedPx : collapsedPx;
+        if (widthAnim != null) widthAnim.cancel();
+        widthAnim = ValueAnimator.ofInt(from, to);
+        widthAnim.setDuration(180L);
+        widthAnim.setInterpolator(new DecelerateInterpolator());
+        widthAnim.addUpdateListener(a -> {
+            ViewGroup.LayoutParams lp = getLayoutParams();
+            if (lp != null) {
+                lp.width = (int) a.getAnimatedValue();
+                setLayoutParams(lp);
+            }
+        });
+        widthAnim.start();
+
+        float targetAlpha = exp ? 1f : 0f;
+        for (TextView tv : labelViews) {
+            tv.animate().alpha(targetAlpha).setDuration(exp ? 180L : 110L).start();
+        }
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

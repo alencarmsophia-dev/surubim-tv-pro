@@ -1,0 +1,490 @@
+package app.surubim.tv;
+
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AppCompatActivity;
+
+import java.io.File;
+
+public class SettingsActivity extends AppCompatActivity {
+    private static final String[] ASPECT_LABELS = {"Ajustar (padrão)", "Preencher tela", "Zoom"};
+    private static final String[] BUFFER_LABELS = {"Rápido (Baixa RAM)", "Equilibrado", "Alto (Mais estável)"};
+
+    private TextView valAspect, valBuffer, valAutoNext, valHideAdult, valPin;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        buildUi();
+    }
+
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#080A0F"));
+        root.setPadding(dp(44), dp(26), dp(44), dp(26));
+
+        // Cabeçalho
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(0, 0, 0, dp(20));
+
+        ImageButton btnBack = new ImageButton(this);
+        btnBack.setImageResource(R.drawable.ic_back);
+        btnBack.setBackgroundResource(R.drawable.bg_card);
+        btnBack.setScaleType(ImageView.ScaleType.CENTER);
+        btnBack.setFocusable(true);
+        btnBack.setOnClickListener(v -> finish());
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(44), dp(40));
+        blp.rightMargin = dp(16);
+        top.addView(btnBack, blp);
+
+        TextView title = new TextView(this);
+        title.setText("Configurações");
+        title.setTextColor(Color.parseColor("#F2F4F8"));
+        title.setTextSize(22);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        top.addView(title);
+        root.addView(top);
+
+        // Corpo em 2 colunas: Opções de IPTV (esquerda) + Conta & Sistema (direita)
+        LinearLayout cols = new LinearLayout(this);
+        cols.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(cols, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        ScrollView leftScroll = new ScrollView(this);
+        leftScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        leftScroll.addView(left, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.35f);
+        llp.rightMargin = dp(24);
+        cols.addView(leftScroll, llp);
+
+        // Seção Reprodutor
+        left.addView(makeSectionTitle("REPRODUTOR DE VÍDEO"));
+
+        View firstRow = addOptionRow(left, "Proporção padrão da tela", "Formato inicial ao abrir canais, filmes e séries", v -> {
+            SharedPreferences sp = ApiClient.prefs(this);
+            int next = (sp.getInt("pref_aspect", 0) + 1) % 3;
+            sp.edit().putInt("pref_aspect", next).apply();
+            refreshValues();
+        });
+        valAspect = (TextView) firstRow.getTag();
+
+        View rBuf = addOptionRow(left, "Perfil de buffer", "Ajuste para internet mais lenta ou TVs com pouca memória", v -> {
+            SharedPreferences sp = ApiClient.prefs(this);
+            int next = (sp.getInt("pref_buffer", 0) + 1) % 3;
+            sp.edit().putInt("pref_buffer", next).apply();
+            refreshValues();
+        });
+        valBuffer = (TextView) rBuf.getTag();
+
+        View rNext = addOptionRow(left, "Próximo episódio automático", "Passa para o episódio seguinte ao finalizar o atual", v -> {
+            SharedPreferences sp = ApiClient.prefs(this);
+            boolean next = !sp.getBoolean("pref_auto_next", true);
+            sp.edit().putBoolean("pref_auto_next", next).apply();
+            refreshValues();
+        });
+        valAutoNext = (TextView) rNext.getTag();
+
+        // Seção Conteúdo
+        left.addView(makeSectionTitle("CONTEÚDO E CONTROLE PARENTAL"));
+
+        View rAdult = addOptionRow(left, "Bloqueio Adulto (+18) com PIN", "Bloqueia categorias, canais, filmes, séries e animes +18/nudez (só libera com PIN)", v -> handleToggleAdult());
+        valHideAdult = (TextView) rAdult.getTag();
+
+        View rPin = addOptionRow(left, "PIN do Controle Parental", "Definir, alterar ou remover o PIN de 4 dígitos", v -> handleManagePin());
+        valPin = (TextView) rPin.getTag();
+
+        // Seção Catálogo e Cache
+        left.addView(makeSectionTitle("CATÁLOGO E ARMAZENAMENTO"));
+
+        final android.widget.TextView[] tvCodeSubRef = new android.widget.TextView[1];
+        View tvCodeRow = addActionRow(left, "Vincular celular (código da TV)", "Carregando código de 6 dígitos...", "Novo código", v -> {
+            if (tvCodeSubRef[0] != null) tvCodeSubRef[0].setText("Gerando novo código...");
+            CloudSyncHelper.fetchTvCodeAsync(this, true, code -> {
+                if (tvCodeSubRef[0] != null) {
+                    tvCodeSubRef[0].setText(code.isEmpty() ? "Sem conexão com o servidor" : ("Código: " + code + "  ·  Digite no app Android em Perfil → Vincular TV"));
+                }
+            });
+        });
+        if (tvCodeRow instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) tvCodeRow;
+            if (vg.getChildCount() > 0 && vg.getChildAt(0) instanceof android.view.ViewGroup) {
+                android.view.ViewGroup col = (android.view.ViewGroup) vg.getChildAt(0);
+                if (col.getChildCount() > 1 && col.getChildAt(1) instanceof android.widget.TextView) {
+                    tvCodeSubRef[0] = (android.widget.TextView) col.getChildAt(1);
+                }
+            }
+        }
+        CloudSyncHelper.fetchTvCodeAsync(this, false, code -> {
+            if (tvCodeSubRef[0] != null) {
+                tvCodeSubRef[0].setText(code.isEmpty() ? "Toque em Novo código para gerar" : ("Código: " + code + "  ·  Digite no app Android em Perfil → Vincular TV"));
+            }
+        });
+        addActionRow(left, "Atualizar catálogo", "Recarrega canais, filmes e séries do servidor", "Atualizar", v -> {
+            CatalogDb.get(this).clearItemsOnly();
+            ApiClient.prefs(this).edit()
+                    .putBoolean("loaded_0", false)
+                    .putBoolean("loaded_1", false)
+                    .putBoolean("loaded_2", false)
+                    .apply();
+            Toast.makeText(this, "Catálogo limpo. Será recarregado ao abrir cada seção.", Toast.LENGTH_LONG).show();
+        });
+
+        addActionRow(left, "Limpar cache de capas", "Libera espaço em disco removendo imagens em cache", "Limpar", v -> {
+            clearImageCache();
+            Toast.makeText(this, "Cache de imagens limpo.", Toast.LENGTH_SHORT).show();
+        });
+
+        // Coluna direita: Conta & Aplicativo
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setBackgroundResource(R.drawable.bg_home_tile);
+        right.setPadding(dp(24), dp(22), dp(24), dp(22));
+        cols.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+
+        TextView accHead = new TextView(this);
+        accHead.setText("CONTA E SISTEMA");
+        accHead.setTextColor(Color.parseColor("#D9A441"));
+        accHead.setTextSize(11);
+        accHead.setLetterSpacing(0.15f);
+        accHead.setTypeface(Typeface.DEFAULT_BOLD);
+        accHead.setPadding(0, 0, 0, dp(12));
+        right.addView(accHead);
+
+        SharedPreferences sp = ApiClient.prefs(this);
+        ProfileManager.Profile activeProf = ProfileManager.getActiveProfile(this);
+        if (activeProf != null) {
+            addInfoLine(right, "Perfil", activeProf.name);
+        }
+        addInfoLine(right, "Usuário", sp.getString("username", "-"));
+        addInfoLine(right, "Validade", formatExpiry(sp.getString("expires_at", "")));
+        addInfoLine(right, "Versão do app", "v" + AppUpdater.installedVersionName(this) + " (build " + AppUpdater.installedVersionCode(this) + ")");
+        addInfoLine(right, "Dispositivo", ApiClient.deviceName());
+
+        View div = new View(this);
+        div.setBackgroundColor(Color.parseColor("#22293A"));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        dlp.topMargin = dp(14);
+        dlp.bottomMargin = dp(14);
+        right.addView(div, dlp);
+
+        if (ProfileManager.hasDualProfiles(this)) {
+            TextView btnSwitchProf = makeRightButton("Trocar perfil", false);
+            btnSwitchProf.setOnClickListener(v -> ProfilePickerHelper.showPickerDialog(this, this::recreate));
+            LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+            splp.bottomMargin = dp(10);
+            right.addView(btnSwitchProf, splp);
+        }
+
+        TextView btnUpd = makeRightButton("Verificar atualização do app", true);
+        btnUpd.setOnClickListener(v -> AppUpdater.checkManual(this));
+        right.addView(btnUpd, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+
+        TextView btnLogout = makeRightButton("Sair da conta", false);
+        btnLogout.setOnClickListener(v -> confirmLogout());
+        LinearLayout.LayoutParams lolp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        lolp.topMargin = dp(10);
+        right.addView(btnLogout, lolp);
+
+        setContentView(root);
+        refreshValues();
+        firstRow.requestFocus();
+    }
+
+    private TextView makeSectionTitle(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.parseColor("#D9A441"));
+        tv.setTextSize(11);
+        tv.setLetterSpacing(0.15f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setPadding(dp(4), dp(14), 0, dp(8));
+        return tv;
+    }
+
+    private View addOptionRow(LinearLayout parent, String title, String sub, View.OnClickListener click) {
+        return addActionRow(parent, title, sub, "", click);
+    }
+
+    private View addActionRow(LinearLayout parent, String title, String sub, String rightText, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(R.drawable.bg_card);
+        row.setPadding(dp(18), dp(14), dp(18), dp(14));
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setOnClickListener(click);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+
+        TextView tvT = new TextView(this);
+        tvT.setText(title);
+        tvT.setTextColor(Color.parseColor("#F2F4F8"));
+        tvT.setTextSize(14);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        texts.addView(tvT);
+
+        TextView tvS = new TextView(this);
+        tvS.setText(sub);
+        tvS.setTextColor(Color.parseColor("#7D879A"));
+        tvS.setTextSize(12);
+        tvS.setPadding(0, dp(2), 0, 0);
+        texts.addView(tvS);
+
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvVal = new TextView(this);
+        tvVal.setText(rightText);
+        tvVal.setTextColor(Color.parseColor("#D9A441"));
+        tvVal.setTextSize(13);
+        tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvVal.setPadding(dp(12), 0, 0, 0);
+        row.addView(tvVal);
+        row.setTag(tvVal);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        parent.addView(row, lp);
+        return row;
+    }
+
+    private void addInfoLine(LinearLayout parent, String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextColor(Color.parseColor("#7D879A"));
+        l.setTextSize(13);
+        row.addView(l, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+
+        TextView v = new TextView(this);
+        v.setText(value);
+        v.setTextColor(Color.parseColor("#E6EAF2"));
+        v.setTextSize(13);
+        v.setGravity(Gravity.END);
+        row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
+
+        parent.addView(row);
+    }
+
+    private TextView makeRightButton(String label, boolean primary) {
+        TextView btn = new TextView(this);
+        btn.setText(label);
+        btn.setGravity(Gravity.CENTER);
+        btn.setTextSize(13);
+        btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        btn.setTextColor(primary ? Color.parseColor("#14110A") : Color.parseColor("#E07A7A"));
+        btn.setBackgroundResource(primary ? R.drawable.bg_btn : R.drawable.bg_card);
+        btn.setFocusable(true);
+        btn.setClickable(true);
+        return btn;
+    }
+
+    private void refreshValues() {
+        SharedPreferences sp = ApiClient.prefs(this);
+        int asp = Math.max(0, Math.min(2, sp.getInt("pref_aspect", 0)));
+        int buf = Math.max(0, Math.min(2, sp.getInt("pref_buffer", 0)));
+        boolean autoNext = sp.getBoolean("pref_auto_next", true);
+        boolean hideAdult = sp.getBoolean("pref_hide_adult", false);
+
+        valAspect.setText(ASPECT_LABELS[asp]);
+        valBuffer.setText(BUFFER_LABELS[buf]);
+        valAutoNext.setText(autoNext ? "Ativado" : "Desativado");
+        valHideAdult.setText(hideAdult ? "Ativado" : "Desativado");
+        String pin = sp.getString("pref_parental_pin", "");
+        if (valPin != null) valPin.setText(pin.length() == 4 ? "Configurado" : "Não definido");
+    }
+
+    private void handleToggleAdult() {
+        final SharedPreferences sp = ApiClient.prefs(this);
+        final boolean current = sp.getBoolean("pref_hide_adult", false);
+        final String pin = sp.getString("pref_parental_pin", "");
+        if (!current) {
+            if (pin.length() != 4) {
+                promptSetPin("Criar PIN de 4 dígitos", "Defina um PIN para proteger o bloqueio +18:", () -> {
+                    sp.edit().putBoolean("pref_hide_adult", true).apply();
+                    refreshValues();
+                    Toast.makeText(this, "Controle parental ativado com PIN.", Toast.LENGTH_SHORT).show();
+                });
+            } else {
+                sp.edit().putBoolean("pref_hide_adult", true).apply();
+                refreshValues();
+            }
+        } else {
+            if (pin.length() == 4) {
+                promptVerifyPin("Desativar bloqueio +18", () -> {
+                    sp.edit().putBoolean("pref_hide_adult", false).apply();
+                    refreshValues();
+                    Toast.makeText(this, "Categorias adultas liberadas.", Toast.LENGTH_SHORT).show();
+                });
+            } else {
+                sp.edit().putBoolean("pref_hide_adult", false).apply();
+                refreshValues();
+            }
+        }
+    }
+
+    private void handleManagePin() {
+        final SharedPreferences sp = ApiClient.prefs(this);
+        final String pin = sp.getString("pref_parental_pin", "");
+        if (pin.length() != 4) {
+            promptSetPin("Definir PIN parental", "Digite um novo PIN de 4 números:", () -> {
+                refreshValues();
+                Toast.makeText(this, "PIN salvo com sucesso.", Toast.LENGTH_SHORT).show();
+            });
+        } else {
+            promptVerifyPin("Informe o PIN atual", () -> {
+                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle("PIN do Controle Parental")
+                        .setMessage("O que deseja fazer?")
+                        .setPositiveButton("Alterar PIN", (d, w) -> promptSetPin("Novo PIN parental", "Digite o novo PIN de 4 números:", () -> {
+                            refreshValues();
+                            Toast.makeText(this, "PIN alterado.", Toast.LENGTH_SHORT).show();
+                        }))
+                        .setNegativeButton("Remover PIN", (d, w) -> {
+                            sp.edit().remove("pref_parental_pin").apply();
+                            refreshValues();
+                            Toast.makeText(this, "PIN removido.", Toast.LENGTH_SHORT).show();
+                        })
+                        .setNeutralButton("Cancelar", null)
+                        .show();
+            });
+        }
+    }
+
+    private EditText makePinInput() {
+        EditText et = new EditText(this);
+        et.setHint("0000");
+        et.setHintTextColor(Color.parseColor("#667085"));
+        et.setTextColor(Color.WHITE);
+        et.setTextSize(20);
+        et.setGravity(Gravity.CENTER);
+        et.setSingleLine(true);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        return et;
+    }
+
+    private void promptSetPin(String title, String message, final Runnable onDone) {
+        final EditText et = makePinInput();
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(title)
+                .setMessage(message)
+                .setView(et)
+                .setPositiveButton("Salvar", (d, w) -> {
+                    String val = et.getText().toString().trim();
+                    if (val.length() != 4 || !val.matches("\\d{4}")) {
+                        Toast.makeText(this, "Digite exatamente 4 números.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    ApiClient.prefs(this).edit().putString("pref_parental_pin", val).apply();
+                    if (onDone != null) onDone.run();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void promptVerifyPin(String title, final Runnable onSuccess) {
+        final EditText et = makePinInput();
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(title)
+                .setMessage("Digite seu PIN de 4 dígitos:")
+                .setView(et)
+                .setPositiveButton("Confirmar", (d, w) -> {
+                    String val = et.getText().toString().trim();
+                    String saved = ApiClient.prefs(this).getString("pref_parental_pin", "");
+                    if (val.equals(saved)) {
+                        if (onSuccess != null) onSuccess.run();
+                    } else {
+                        Toast.makeText(this, "PIN incorreto.", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void clearImageCache() {
+        AppExecutors.io(() -> {
+            try {
+                File dir = new File(getCacheDir(), "img_cache");
+                if (dir.exists() && dir.isDirectory()) {
+                    File[] files = dir.listFiles();
+                    if (files != null) {
+                        for (File f : files) f.delete();
+                    }
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void confirmLogout() {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Sair da conta")
+                .setMessage("Deseja desconectar este aparelho?")
+                .setPositiveButton("Sair", (d, w) -> {
+                    Toast.makeText(this, "Saindo da conta…", Toast.LENGTH_SHORT).show();
+                    ApiClient.prefs(this).edit()
+                            .remove("token")
+                            .remove("dual_profiles_json")
+                            .remove("active_profile_id")
+                            .remove("prof_snap_p1")
+                            .remove("prof_snap_p2")
+                            .putBoolean("loaded_0", false)
+                            .putBoolean("loaded_1", false)
+                            .putBoolean("loaded_2", false)
+                            .apply();
+                    HomeActivity.resetSessionFlags();
+                    TmdbClient.cancelPendingCategory();
+                    CatalogDb.get(this).clearAllAsync(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        Intent i = new Intent(this, LoginActivity.class);
+                        i.putExtra("force_login", true);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                        startActivity(i);
+                        finish();
+                    });
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private String formatExpiry(String iso) {
+        if (iso == null || iso.trim().isEmpty() || "null".equals(iso)) return "Sem vencimento";
+        try {
+            if (iso.length() >= 10) {
+                String[] parts = iso.substring(0, 10).split("-");
+                if (parts.length == 3) return parts[2] + "/" + parts[1] + "/" + parts[0];
+            }
+        } catch (Exception ignored) {}
+        return iso;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

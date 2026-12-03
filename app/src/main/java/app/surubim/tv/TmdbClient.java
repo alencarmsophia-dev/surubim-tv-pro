@@ -1,0 +1,681 @@
+package app.surubim.tv;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import java.util.concurrent.atomic.AtomicInteger;
+import android.util.LruCache;
+import android.widget.ImageView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Cliente TMDb leve e estratégico para TV:
+ * - Usa chaves entregues no login (com rotação automática em caso de 429).
+ * - Rate-limit estrito (~9 req/s, bem abaixo do limite de 50 req/s do TMDb).
+ * - Cache persistente em SQLite (tmdb_cache): cada título é buscado só 1 vez.
+ * - Cancela requisições de cards reciclados durante rolagem rápida.
+ */
+public class TmdbClient {
+    private static final String IMG_POSTER = "https://image.tmdb.org/t/p/w342";
+    private static final String IMG_BACKDROP = "https://image.tmdb.org/t/p/w780";
+    private static final long MIN_INTERVAL_MS = 110L; // max ~9 req/s (limite TMDb = 50 req/s)
+
+    private static final Pattern YEAR_RE = Pattern.compile("\\b(19\\d{2}|20\\d{2})\\b");
+    private static final Pattern BRACKETS_RE = Pattern.compile("\\[[^\\]]*\\]|\\([^)]*\\)");
+    private static final Pattern NOISE_RE = Pattern.compile("(?i)\\b(4k|8k|uhd|fhd|hd|sd|h265|h264|hevc|dublado|dub|legendado|leg|dual|audio|nacional|completo|cam|hdcam|webrip|bluray|cinema|lancamento|lançamento|qualidade|ts|telesync|pt-br|ptbr|br)\\b");
+    private static final Pattern SE_RE = Pattern.compile("(?i)\\b(s\\d{1,2}e\\d{1,3}|t\\d{1,2}e\\d{1,3}|temporada\\s*\\d+)\\b.*$");
+    private static final Pattern LEAD_JUNK = Pattern.compile("^[\\s•·∙●○▪▫.\\-|►▸»]+");
+
+    private static final ExecutorService EXEC = Executors.newFixedThreadPool(2);
+    private static final ExecutorService EXEC_SERIES = Executors.newFixedThreadPool(2);
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Object RATE_LOCK = new Object();
+    private static final Object SERIES_RATE_LOCK = new Object();
+    private static long lastRequestAt = 0L;
+    private static long lastSeriesRequestAt = 0L;
+    private static int keyIdx = 0;
+    private static int seriesKeyIdx = 0;
+    private static final AtomicInteger tmdbGen = new AtomicInteger(0);
+    private static final LruCache<String, CatalogDb.TmdbEntry> MEM_CACHE = new LruCache<>(1500);
+
+    public static void cancelPendingCategory() {
+        tmdbGen.incrementAndGet();
+    }
+
+    public interface DetailsCallback {
+        void onResult(CatalogDb.TmdbEntry entry);
+    }
+
+    private static volatile String cachedRawTmdbKeys = null;
+    private static volatile List<String> cachedTmdbKeys = new ArrayList<>();
+
+    private static List<String> getKeys(Context ctx) {
+        String raw = ApiClient.prefs(ctx).getString("tmdb_keys", "");
+        if (raw == null) raw = "";
+        if (raw.equals(cachedRawTmdbKeys)) return cachedTmdbKeys;
+        List<String> keys = new ArrayList<>();
+        try {
+            if (raw.startsWith("[")) {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length(); i++) {
+                    String k = arr.optString(i, "").trim();
+                    if (!k.isEmpty()) keys.add(k);
+                }
+            }
+        } catch (Exception ignored) {}
+        cachedRawTmdbKeys = raw;
+        cachedTmdbKeys = keys;
+        return keys;
+    }
+
+    private static String[] cleanTitleAndYear(String rawTitle) {
+        if (rawTitle == null) return new String[]{"", ""};
+        String year = "";
+        Matcher ym = YEAR_RE.matcher(rawTitle);
+        while (ym.find()) year = ym.group(1);
+
+        String s = rawTitle;
+        s = LEAD_JUNK.matcher(s).replaceFirst("");
+        s = SE_RE.matcher(s).replaceAll(" ");
+        s = BRACKETS_RE.matcher(s).replaceAll(" ");
+        s = NOISE_RE.matcher(s).replaceAll(" ");
+        if (!year.isEmpty()) s = s.replace(year, " ");
+        s = s.replaceAll("[|_/:\\-]+", " ").replaceAll("\\s+", " ").trim();
+        return new String[]{s, year};
+    }
+
+    private static void waitRateSlot(boolean isSeries) {
+        if (isSeries) {
+            synchronized (SERIES_RATE_LOCK) {
+                long now = System.currentTimeMillis();
+                long wait = (lastSeriesRequestAt + MIN_INTERVAL_MS) - now;
+                if (wait > 0) {
+                    try { Thread.sleep(wait); } catch (InterruptedException ignored) {}
+                }
+                lastSeriesRequestAt = System.currentTimeMillis();
+            }
+        } else {
+            synchronized (RATE_LOCK) {
+                long now = System.currentTimeMillis();
+                long wait = (lastRequestAt + MIN_INTERVAL_MS) - now;
+                if (wait > 0) {
+                    try { Thread.sleep(wait); } catch (InterruptedException ignored) {}
+                }
+                lastRequestAt = System.currentTimeMillis();
+            }
+        }
+    }
+
+    /**
+     * Separa as chaves TMDb por tipo:
+     * - Filmes (type != 2): usa a 1ª chave (e se houver >= 3 chaves, rotaciona sem invadir a 2ª chave dedicada a Séries).
+     * - Séries (type == 2): usa EXCLUSIVAMENTE a partir da 2ª chave (índice 1+) quando houver 2 ou mais chaves cadastradas.
+     */
+    private static List<String> getKeysForType(Context ctx, int type) {
+        List<String> all = getKeys(ctx);
+        if (all.size() < 2) return all;
+        List<String> pool = new ArrayList<>();
+        if (type == 2) {
+            for (int i = 1; i < all.size(); i++) pool.add(all.get(i));
+        } else {
+            pool.add(all.get(0));
+            for (int i = 2; i < all.size(); i++) pool.add(all.get(i));
+        }
+        return pool.isEmpty() ? all : pool;
+    }
+
+
+    private static String normTmdb(String s) {
+        if (s == null || s.isEmpty()) return "";
+        String nfd = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD);
+        return nfd.replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ")
+                .trim();
+    }
+
+    private static String extractYearHint(String text) {
+        if (text == null || text.isEmpty()) return "";
+        Matcher m = Pattern.compile("(?:^|\\D)((?:19|20)\\d{2})(?:\\D|$)").matcher(text);
+        String last = "";
+        while (m.find()) {
+            try {
+                int y = Integer.parseInt(m.group(1));
+                if (y >= 1920 && y <= 2035) last = m.group(1);
+            } catch (Exception ignored) {}
+        }
+        return last;
+    }
+
+    private static JSONObject pickBestTmdbResult(JSONArray results, String cleanQuery, String queryYear, boolean isTv) {
+        if (results == null || results.length() == 0) return null;
+        String qNorm = normTmdb(cleanQuery);
+        if (qNorm.isEmpty()) return null;
+        String[] qToks = qNorm.split(" ");
+
+        JSONObject best = null;
+        int bestScore = -99999;
+
+        for (int i = 0; i < results.length(); i++) {
+            JSONObject r = results.optJSONObject(i);
+            if (r == null) continue;
+            String t1 = normTmdb(isTv ? r.optString("name", "") : r.optString("title", ""));
+            String t2 = normTmdb(isTv ? r.optString("original_name", "") : r.optString("original_title", ""));
+            boolean exact = qNorm.equals(t1) || qNorm.equals(t2);
+
+            int score = 0;
+            if (exact) {
+                score += 1000;
+            } else {
+                double bestRatio = 0.0;
+                String[] cands = new String[]{t1, t2};
+                for (String c : cands) {
+                    if (c.isEmpty()) continue;
+                    String[] rToks = c.split(" ");
+                    int hits = 0;
+                    for (String qt : qToks) {
+                        for (String rt : rToks) {
+                            if (qt.equals(rt)) { hits++; break; }
+                        }
+                    }
+                    int maxLen = Math.max(qToks.length, rToks.length);
+                    double ratio = maxLen > 0 ? ((double) hits / maxLen) : 0.0;
+                    if (ratio > bestRatio) bestRatio = ratio;
+                }
+                if (bestRatio < 0.72) continue; // Rejeita sequencias/subtitulos diferentes
+                score += (int) Math.round(bestRatio * 600.0);
+            }
+
+            String dt = isTv ? r.optString("first_air_date", "") : r.optString("release_date", "");
+            String rYear = (dt != null && dt.length() >= 4) ? dt.substring(0, 4) : "";
+            if (queryYear != null && !queryYear.isEmpty() && !rYear.isEmpty()) {
+                try {
+                    int yd = Math.abs(Integer.parseInt(queryYear) - Integer.parseInt(rYear));
+                    if (yd == 0) score += 600;
+                    else if (yd == 1) score += 180;
+                    else if (yd == 2) score -= 280;
+                    else score -= 650;
+                } catch (Exception ignored) {}
+            }
+
+            int votes = r.optInt("vote_count", 0);
+            score += Math.min(200, (int) Math.round(Math.log(votes + 1.0) * 24.0));
+            if (!r.optString("backdrop_path", "").isEmpty() && !"null".equals(r.optString("backdrop_path", ""))) score += 18;
+            if (!r.optString("poster_path", "").isEmpty() && !"null".equals(r.optString("poster_path", ""))) score += 12;
+
+            if (score > bestScore) {
+                bestScore = score;
+                best = r;
+            }
+        }
+        if (best != null && queryYear != null && !queryYear.isEmpty()) {
+            String bdt = isTv ? best.optString("first_air_date", "") : best.optString("release_date", "");
+            String by = (bdt != null && bdt.length() >= 4) ? bdt.substring(0, 4) : "";
+            if (!by.isEmpty()) {
+                try {
+                    if (Math.abs(Integer.parseInt(queryYear) - Integer.parseInt(by)) >= 5) return null;
+                } catch (Exception ignored) {}
+            }
+        }
+        return bestScore >= 420 ? best : null;
+    }
+
+    private static CatalogDb.TmdbEntry queryTmdbSync(Context ctx, int type, String rawTitle) {
+        return queryTmdbSync(ctx, type, rawTitle, "");
+    }
+
+    private static CatalogDb.TmdbEntry queryTmdbSync(Context ctx, int type, String rawTitle, String groupHint) {
+        String[] ty = cleanTitleAndYear(rawTitle);
+        String clean = ty[0];
+        String year = ty[1];
+        final boolean isSeries = (type == 2);
+        // Para Séries, não usar o ano da categoria (ex.: "Lançamentos 2026"), pois first_air_date_year exige o ano da 1ª temporada!
+        if (!isSeries && year.isEmpty() && groupHint != null && !groupHint.isEmpty()) {
+            year = extractYearHint(groupHint);
+        }
+        if (clean.length() < 2) return null;
+
+        final String kind = isSeries ? "tv" : "movie";
+        final String cacheKey = (isSeries ? "v4:" : "v3:") + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+
+        CatalogDb.TmdbEntry memHit = MEM_CACHE.get(cacheKey);
+        if (memHit != null) return memHit;
+        CatalogDb.TmdbEntry cached = CatalogDb.get(ctx).getTmdbCache(cacheKey);
+        if (cached != null) {
+            MEM_CACHE.put(cacheKey, cached);
+            return cached;
+        }
+
+        List<String> keys = getKeysForType(ctx, type);
+        if (keys.isEmpty()) return null;
+
+        CatalogDb.TmdbEntry emptyEntry = new CatalogDb.TmdbEntry();
+        for (int attempt = 0; attempt < Math.min(keys.size(), 3); attempt++) {
+            String apiKey;
+            if (isSeries) {
+                synchronized (SERIES_RATE_LOCK) {
+                    apiKey = keys.get((seriesKeyIdx + attempt) % keys.size());
+                }
+            } else {
+                synchronized (RATE_LOCK) {
+                    apiKey = keys.get((keyIdx + attempt) % keys.size());
+                }
+            }
+            waitRateSlot(isSeries);
+            HttpURLConnection conn = null;
+            try {
+                String q = URLEncoder.encode(clean, "UTF-8");
+                StringBuilder urlStr = new StringBuilder("https://api.themoviedb.org/3/search/")
+                        .append(kind)
+                        .append("?api_key=").append(apiKey)
+                        .append("&language=pt-BR&include_adult=false&query=").append(q);
+                if (!year.isEmpty()) {
+                    urlStr.append(type == 2 ? "&first_air_date_year=" : "&year=").append(year);
+                }
+                conn = (HttpURLConnection) new URL(urlStr.toString()).openConnection();
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(7000);
+                int code = conn.getResponseCode();
+                if (code == 429) {
+                    if (isSeries) {
+                        synchronized (SERIES_RATE_LOCK) { seriesKeyIdx = (seriesKeyIdx + 1) % keys.size(); }
+                    } else {
+                        synchronized (RATE_LOCK) { keyIdx = (keyIdx + 1) % keys.size(); }
+                    }
+                    continue;
+                }
+                if (code != 200) return null;
+
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONObject json = new JSONObject(sb.toString());
+                JSONArray results = json.optJSONArray("results");
+                if (results == null || results.length() == 0) {
+                    // Salva entrada vazia no cache para não repetir consulta inútil
+                    MEM_CACHE.put(cacheKey, emptyEntry);
+                    CatalogDb.get(ctx).saveTmdbCache(cacheKey, emptyEntry);
+                    return emptyEntry;
+                }
+                JSONObject best = pickBestTmdbResult(results, clean, year, type == 2);
+                if (best == null) {
+                    MEM_CACHE.put(cacheKey, emptyEntry);
+                    CatalogDb.get(ctx).saveTmdbCache(cacheKey, emptyEntry);
+                    return emptyEntry;
+                }
+                CatalogDb.TmdbEntry entry = new CatalogDb.TmdbEntry();
+                String pp = best.optString("poster_path", "");
+                String bp = best.optString("backdrop_path", "");
+                entry.poster = (pp != null && !pp.isEmpty() && !"null".equals(pp)) ? (IMG_POSTER + pp) : "";
+                entry.backdrop = (bp != null && !bp.isEmpty() && !"null".equals(bp)) ? (IMG_BACKDROP + bp) : "";
+                entry.overview = best.optString("overview", "");
+                String dt = type == 2 ? best.optString("first_air_date", "") : best.optString("release_date", "");
+                entry.year = (dt != null && dt.length() >= 4) ? dt.substring(0, 4) : year;
+                double vote = best.optDouble("vote_average", 0);
+                entry.rating = vote > 0.1 ? String.format(Locale.US, "%.1f", vote) : "";
+                MEM_CACHE.put(cacheKey, entry);
+                CatalogDb.get(ctx).saveTmdbCache(cacheKey, entry);
+                return entry;
+            } catch (Exception ignored) {
+                return null;
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Carrega a capa do TMDb para um card de Filme/Série com placeholder de carregamento antes.
+     * Se o card for reciclado durante a rolagem, cancela silenciosamente sem gastar requisição!
+     */
+    public static void loadCardPoster(final Context ctx, final int type, final String title,
+                                      final String fallbackLogo, final ImageView iv, final View loadingView) {
+        loadCardPoster(ctx, type, title, "", fallbackLogo, iv, loadingView);
+    }
+
+    public static void loadCardPoster(final Context ctx, final int type, final String title, final String groupHint,
+                                      final String fallbackLogo, final ImageView iv, final View loadingView) {
+        final String reqId = type + "|" + (title != null ? title : "") + "|" + (fallbackLogo != null ? fallbackLogo : "");
+        iv.setTag(reqId);
+        iv.setImageDrawable(null);
+        if (loadingView != null) loadingView.setVisibility(View.VISIBLE);
+
+        // Canais ao vivo ou sem chaves TMDb: carrega logo do provedor direto.
+        // Filmes com pôster de catálogo válido mantêm o pôster direto; Séries priorizam pôster vertical oficial do TMDb (chave dedicada #2 + cache SQLite) para evitar capturas 16:9 cortadas!
+        boolean hasCatalogPoster = fallbackLogo != null && (fallbackLogo.startsWith("http://") || fallbackLogo.startsWith("https://"));
+        if (type == 0 || (type == 1 && hasCatalogPoster) || getKeysForType(ctx, type).isEmpty()) {
+            ImageLoader.get(ctx).load(fallbackLogo, iv);
+            if (loadingView != null) loadingView.setVisibility(View.GONE);
+            return;
+        }
+
+        // 1. Fast-path síncrono em RAM (0ms, sem fila, sem SQLite, sem piscar spinner!)
+        String[] tyFast = cleanTitleAndYear(title);
+        String yrFast = tyFast[1];
+        if (type != 2 && yrFast.isEmpty() && groupHint != null && !groupHint.isEmpty()) yrFast = extractYearHint(groupHint);
+        String fastKey = (type == 2 ? "v4:tv:" : "v3:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
+        CatalogDb.TmdbEntry memFast = MEM_CACHE.get(fastKey);
+        if (memFast != null) {
+            String chosenFast = (memFast.poster != null && !memFast.poster.isEmpty()) ? memFast.poster : fallbackLogo;
+            ImageLoader.get(ctx).load(chosenFast, iv);
+            if (loadingView != null) loadingView.setVisibility(View.GONE);
+            return;
+        }
+        // Mostra preview imediato do catálogo enquanto busca o pôster vertical oficial em background
+        if (hasCatalogPoster) {
+            ImageLoader.get(ctx).load(fallbackLogo, iv);
+            if (loadingView != null) loadingView.setVisibility(View.GONE);
+        }
+
+        final int myGen = tmdbGen.get();
+        (type == 2 ? EXEC_SERIES : EXEC).execute(() -> {
+            // Se o usuário trocou de categoria ou o card foi reciclado, aborta em 0ms ANTES da API!
+            if (myGen != tmdbGen.get() || !reqId.equals(iv.getTag())) return;
+            CatalogDb.TmdbEntry entry = queryTmdbSync(ctx, type, title, groupHint);
+            if (myGen != tmdbGen.get() || !reqId.equals(iv.getTag())) return;
+            final String chosen = (entry != null && entry.poster != null && !entry.poster.isEmpty())
+                    ? entry.poster : fallbackLogo;
+            MAIN.post(() -> {
+                if (!reqId.equals(iv.getTag())) return;
+                if (chosen != null && !chosen.isEmpty() && (!hasCatalogPoster || !chosen.equals(fallbackLogo))) {
+                    ImageLoader.get(ctx).load(chosen, iv);
+                }
+                if (loadingView != null) loadingView.setVisibility(View.GONE);
+            });
+        });
+    }
+
+    private static List<String> getOmdbKeys(Context ctx) {
+        List<String> keys = new ArrayList<>();
+        try {
+            String raw = ApiClient.prefs(ctx).getString("omdb_keys", "");
+            if (raw != null && raw.startsWith("[")) {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length(); i++) {
+                    String k = arr.optString(i, "").trim();
+                    if (!k.isEmpty()) keys.add(k);
+                }
+            }
+        } catch (Exception ignored) {}
+        return keys;
+    }
+
+    private static void enrichWithOmdbSync(Context ctx, int type, String rawTitle, CatalogDb.TmdbEntry entry) {
+        enrichWithOmdbSync(ctx, type, rawTitle, "", entry);
+    }
+
+    private static void enrichWithOmdbSync(Context ctx, int type, String rawTitle, String groupHint, CatalogDb.TmdbEntry entry) {
+        if (entry == null) return;
+        if (entry.castText != null && !entry.castText.isEmpty() && entry.overview != null && !entry.overview.isEmpty()) return;
+        List<String> omdbKeys = getOmdbKeys(ctx);
+        if (omdbKeys.isEmpty()) return;
+        String[] ty = cleanTitleAndYear(rawTitle);
+        String hintYear = !ty[1].isEmpty() ? ty[1] : extractYearHint(groupHint);
+        String clean = ty[0], year = (entry.year != null && !entry.year.isEmpty()) ? entry.year : hintYear;
+        if (clean.length() < 2) return;
+        final String kind = (type == 2) ? "tv" : "movie";
+        final String cacheKey = (type == 2 ? "v4:" : "v3:") + kind + ":" + clean.toLowerCase(Locale.ROOT) + (hintYear.isEmpty() ? "" : (":" + hintYear));
+
+        for (int i = 0; i < Math.min(omdbKeys.size(), 3); i++) {
+            HttpURLConnection conn = null;
+            try {
+                String q = URLEncoder.encode(clean, "UTF-8");
+                StringBuilder u = new StringBuilder("https://www.omdbapi.com/?apikey=").append(omdbKeys.get(i))
+                        .append("&t=").append(q)
+                        .append("&type=").append(type == 2 ? "series" : "movie");
+                if (!year.isEmpty()) u.append("&y=").append(year);
+                conn = (HttpURLConnection) new URL(u.toString()).openConnection();
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(6000);
+                if (conn.getResponseCode() != 200) continue;
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONObject j = new JSONObject(sb.toString());
+                if (!"True".equalsIgnoreCase(j.optString("Response", ""))) return;
+                if (!year.isEmpty()) {
+                    String oy = extractYearHint(j.optString("Year", ""));
+                    if (!oy.isEmpty()) {
+                        try {
+                            if (Math.abs(Integer.parseInt(year) - Integer.parseInt(oy)) > 2) return;
+                        } catch (Exception ignored) {}
+                    }
+                }
+                String actors = j.optString("Actors", "");
+                if (!actors.isEmpty() && !"N/A".equalsIgnoreCase(actors)) entry.castText = actors;
+                String runtime = j.optString("Runtime", "");
+                if (!runtime.isEmpty() && !"N/A".equalsIgnoreCase(runtime)) entry.runtime = runtime;
+                String plot = j.optString("Plot", "");
+                if ((entry.overview == null || entry.overview.trim().isEmpty()) && !plot.isEmpty() && !"N/A".equalsIgnoreCase(plot)) {
+                    entry.overview = plot;
+                }
+                if ((entry.rating == null || entry.rating.isEmpty())) {
+                    String ir = j.optString("imdbRating", "");
+                    if (!ir.isEmpty() && !"N/A".equalsIgnoreCase(ir)) entry.rating = ir;
+                }
+                MEM_CACHE.put(cacheKey, entry);
+                CatalogDb.get(ctx).saveTmdbCache(cacheKey, entry);
+                return;
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+    }
+
+    public static void fetchDetails(final Context ctx, final int type, final String title, final DetailsCallback cb) {
+        fetchDetails(ctx, type, title, "", cb);
+    }
+
+    public static void fetchDetails(final Context ctx, final int type, final String title, final String groupHint, final DetailsCallback cb) {
+        if (cb == null) return;
+        (type == 2 ? EXEC_SERIES : EXEC).execute(() -> {
+            CatalogDb.TmdbEntry entry = queryTmdbSync(ctx, type, title, groupHint);
+            if (entry == null) entry = new CatalogDb.TmdbEntry();
+            enrichWithOmdbSync(ctx, type, title, groupHint, entry);
+            final CatalogDb.TmdbEntry fin = entry;
+            MAIN.post(() -> cb.onResult(fin));
+        });
+    }
+
+
+    public interface LogoCallback {
+        void onLogo(android.graphics.Bitmap bitmap);
+    }
+
+    private static final LruCache<String, String> LOGO_URL_CACHE = new LruCache<>(200);
+    private static final LruCache<String, android.graphics.Bitmap> LOGO_BMP_CACHE = new LruCache<>(24);
+
+    public static android.graphics.Bitmap getCachedTitleLogo(int type, String rawTitle, String groupHint) {
+        if ((type != 1 && type != 2) || rawTitle == null || rawTitle.trim().isEmpty()) return null;
+        String[] ty = cleanTitleAndYear(rawTitle);
+        String clean = ty[0];
+        String year = ty[1];
+        boolean isSeries = (type == 2);
+        if (!isSeries && year.isEmpty() && groupHint != null && !groupHint.isEmpty()) {
+            year = extractYearHint(groupHint);
+        }
+        if (clean.length() < 2) return null;
+        String kind = isSeries ? "tv" : "movie";
+        String key = "logo:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        android.graphics.Bitmap bmp = LOGO_BMP_CACHE.get(key);
+        return (bmp != null && !bmp.isRecycled()) ? bmp : null;
+    }
+
+    public static void prefetchTitleLogoAsync(Context ctx, int type, String rawTitle, String groupHint) {
+        if (ctx == null || (type != 1 && type != 2) || rawTitle == null || rawTitle.trim().isEmpty()) return;
+        if (getCachedTitleLogo(type, rawTitle, groupHint) != null) return;
+        fetchTitleLogoAsync(ctx, type, rawTitle, groupHint, bmp -> {});
+    }
+
+    public static void fetchTitleLogoAsync(final Context ctx, final int type, final String rawTitle,
+                                           final String groupHint, final LogoCallback cb) {
+        if (ctx == null || cb == null || (type != 1 && type != 2) || rawTitle == null || rawTitle.trim().isEmpty()) {
+            if (cb != null) MAIN.post(() -> cb.onLogo(null));
+            return;
+        }
+        final Context app = ctx.getApplicationContext();
+        final String[] ty = cleanTitleAndYear(rawTitle);
+        final String clean = ty[0];
+        String year = ty[1];
+        final boolean isSeries = (type == 2);
+        if (!isSeries && year.isEmpty() && groupHint != null && !groupHint.isEmpty()) {
+            year = extractYearHint(groupHint);
+        }
+        if (clean.length() < 2) {
+            MAIN.post(() -> cb.onLogo(null));
+            return;
+        }
+        final String kind = isSeries ? "tv" : "movie";
+        final String finalYear = year;
+        final String key = "logo:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (finalYear.isEmpty() ? "" : (":" + finalYear));
+
+        android.graphics.Bitmap memBmp = LOGO_BMP_CACHE.get(key);
+        if (memBmp != null && !memBmp.isRecycled()) {
+            MAIN.post(() -> cb.onLogo(memBmp));
+            return;
+        }
+
+        (isSeries ? EXEC_SERIES : EXEC).execute(() -> {
+            try {
+                String logoUrl = LOGO_URL_CACHE.get(key);
+                if (logoUrl == null) {
+                    logoUrl = queryLogoUrlSync(app, type, kind, clean, finalYear);
+                    LOGO_URL_CACHE.put(key, logoUrl != null ? logoUrl : "");
+                }
+                if (logoUrl == null || logoUrl.isEmpty()) {
+                    MAIN.post(() -> cb.onLogo(null));
+                    return;
+                }
+                android.graphics.Bitmap bmp = downloadLogoBitmapSync(logoUrl);
+                if (bmp != null) LOGO_BMP_CACHE.put(key, bmp);
+                final android.graphics.Bitmap resBmp = bmp;
+                MAIN.post(() -> cb.onLogo(resBmp));
+            } catch (Exception ignored) {
+                MAIN.post(() -> cb.onLogo(null));
+            }
+        });
+    }
+
+    private static String queryLogoUrlSync(Context ctx, int type, String kind, String clean, String year) {
+        List<String> keys = getKeysForType(ctx, type);
+        if (keys.isEmpty()) return "";
+        boolean isSeries = (type == 2);
+        String apiKey;
+        if (isSeries) {
+            synchronized (SERIES_RATE_LOCK) { apiKey = keys.get(seriesKeyIdx % keys.size()); }
+        } else {
+            synchronized (RATE_LOCK) { apiKey = keys.get(keyIdx % keys.size()); }
+        }
+        waitRateSlot(isSeries);
+        HttpURLConnection conn = null;
+        int tmdbId = 0;
+        try {
+            String q = URLEncoder.encode(clean, "UTF-8");
+            StringBuilder urlStr = new StringBuilder("https://api.themoviedb.org/3/search/")
+                    .append(kind)
+                    .append("?api_key=").append(apiKey)
+                    .append("&language=pt-BR&include_adult=false&query=").append(q);
+            if (!year.isEmpty()) {
+                urlStr.append(isSeries ? "&first_air_date_year=" : "&year=").append(year);
+            }
+            conn = (HttpURLConnection) new URL(urlStr.toString()).openConnection();
+            conn.setConnectTimeout(5500);
+            conn.setReadTimeout(6500);
+            if (conn.getResponseCode() != 200) return "";
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line; while ((line = br.readLine()) != null) sb.append(line);
+            }
+            JSONArray results = new JSONObject(sb.toString()).optJSONArray("results");
+            if (results == null || results.length() == 0) return "";
+            JSONObject best = pickBestTmdbResult(results, clean, year, isSeries);
+            if (best == null) best = results.optJSONObject(0);
+            if (best != null) tmdbId = best.optInt("id", 0);
+        } catch (Exception ignored) {
+            return "";
+        } finally {
+            if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+        }
+        if (tmdbId <= 0) return "";
+
+        waitRateSlot(isSeries);
+        HttpURLConnection c2 = null;
+        try {
+            String imgUrl = "https://api.themoviedb.org/3/" + kind + "/" + tmdbId
+                    + "/images?api_key=" + apiKey + "&include_image_language=pt,en,null";
+            c2 = (HttpURLConnection) new URL(imgUrl).openConnection();
+            c2.setConnectTimeout(5500);
+            c2.setReadTimeout(6500);
+            if (c2.getResponseCode() != 200) return "";
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(c2.getInputStream(), StandardCharsets.UTF_8))) {
+                String line; while ((line = br.readLine()) != null) sb.append(line);
+            }
+            JSONArray logos = new JSONObject(sb.toString()).optJSONArray("logos");
+            if (logos == null || logos.length() == 0) return "";
+            String bestPt = "", bestEn = "", bestNull = "";
+            double bestPtScore = -1, bestEnScore = -1, bestNullScore = -1;
+            for (int i = 0; i < logos.length(); i++) {
+                JSONObject lo = logos.optJSONObject(i);
+                if (lo == null) continue;
+                String fp = lo.optString("file_path", "");
+                if (fp.isEmpty() || fp.toLowerCase(Locale.ROOT).endsWith(".svg")) continue;
+                String lang = lo.isNull("iso_639_1") ? "" : lo.optString("iso_639_1", "");
+                double sc = lo.optDouble("vote_average", 0.0) * 10.0 + Math.min(10.0, lo.optInt("vote_count", 0))
+                        + (lo.optDouble("aspect_ratio", 1.0) >= 1.4 ? 5.0 : 0.0);
+                if ("pt".equalsIgnoreCase(lang) && sc > bestPtScore) { bestPtScore = sc; bestPt = fp; }
+                else if ("en".equalsIgnoreCase(lang) && sc > bestEnScore) { bestEnScore = sc; bestEn = fp; }
+                else if (lang.isEmpty() && sc > bestNullScore) { bestNullScore = sc; bestNull = fp; }
+            }
+            String chosen = !bestPt.isEmpty() ? bestPt : (!bestEn.isEmpty() ? bestEn : bestNull);
+            return chosen.isEmpty() ? "" : ("https://image.tmdb.org/t/p/w500" + chosen);
+        } catch (Exception ignored) {
+            return "";
+        } finally {
+            if (c2 != null) try { c2.disconnect(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static android.graphics.Bitmap downloadLogoBitmapSync(String urlStr) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(urlStr).openConnection();
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(7000);
+            if (c.getResponseCode() != 200) return null;
+            android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+            opts.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+            try (java.io.InputStream is = c.getInputStream()) {
+                return android.graphics.BitmapFactory.decodeStream(is, null, opts);
+            }
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+        }
+    }
+
+}
