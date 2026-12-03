@@ -56,6 +56,7 @@ public class HomeActivity extends AppCompatActivity {
     private FrameLayout btnProfileTop;
     private ProfilePickerHelper.AvatarCrestView topAvatarView;
     private ProSidebarView proSidebar;
+    private ProCinemaHomeHelper proHome;
     private TextView tvClock, tvNotice, tvActionHint;
     private View firstTile;
     private LinearLayout continueSection, continueRow;
@@ -108,6 +109,7 @@ public class HomeActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (proHome != null) proHome.destroy();
         super.onDestroy();
         clockHandler.removeCallbacksAndMessages(null);
     }
@@ -179,162 +181,51 @@ public class HomeActivity extends AppCompatActivity {
         wrapper.addView(proSidebar, new FrameLayout.LayoutParams(
                 proSidebar.getCollapsedWidthPx(), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
-        // 1. Barra superior minimalista de cinema: S transparente + SURUBIM | relógio + 3 ícones limpos
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setClipChildren(false);
-        top.setClipToPadding(false);
-        root.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        ImageView mark = new ImageView(this);
-        mark.setImageResource(R.drawable.ic_brand_s_gold);
-        top.addView(mark, new LinearLayout.LayoutParams(dp(30), dp(30)));
-
-        TextView brand = new TextView(this);
-        brand.setText("SURUBIM PRO");
-        brand.setTextColor(Color.parseColor("#F3F5FA"));
-        brand.setTextSize(16.5f);
-        brand.setLetterSpacing(0.24f);
-        brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        brand.setPadding(dp(12), 0, 0, 0);
-        top.addView(brand);
-
-        View topSpacer = new View(this);
-        top.addView(topSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        // Rótulo discreto que só aparece ao focar um dos 3 ícones do topo
-        tvActionHint = new TextView(this);
-        tvActionHint.setText("");
-        tvActionHint.setTextColor(Color.parseColor("#D9A441"));
-        tvActionHint.setTextSize(12f);
-        tvActionHint.setLetterSpacing(0.06f);
-        tvActionHint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        tvActionHint.setPadding(0, 0, dp(16), 0);
-        top.addView(tvActionHint);
-
-        tvClock = new TextView(this);
-        tvClock.setTextColor(Color.parseColor("#8A93A5"));
-        tvClock.setTextSize(15f);
-        tvClock.setLetterSpacing(0.06f);
-        tvClock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        tvClock.setPadding(0, 0, dp(20), 0);
-        top.addView(tvClock);
-
-        btnProfileTop = new FrameLayout(this);
-        btnProfileTop.setBackgroundResource(R.drawable.bg_top_icon_btn);
-        btnProfileTop.setFocusable(true);
-        btnProfileTop.setClickable(true);
-        if (Build.VERSION.SDK_INT >= 26) btnProfileTop.setDefaultFocusHighlightEnabled(false);
-        topAvatarView = new ProfilePickerHelper.AvatarCrestView(this, "gold", "P");
-        btnProfileTop.addView(topAvatarView, new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.CENTER));
-        btnProfileTop.setOnFocusChangeListener((v, has) -> {
-            if (tvActionHint != null) {
-                ProfileManager.Profile ap = ProfileManager.getActiveProfile(this);
-                String lbl = ap != null ? ("Perfil · " + ap.name) : "Trocar Perfil";
-                if (has) tvActionHint.setText(lbl);
-                else if (tvActionHint.getText().toString().startsWith("Perfil")) tvActionHint.setText("");
+        // Etapa 2: Dashboard Cinematográfico SURUBIM TV Pro (Hero Full-Bleed + Hubs + Fileiras Poster)
+        root.setPadding(0, 0, 0, 0);
+        proHome = new ProCinemaHomeHelper(this, new ProCinemaHomeHelper.HostCallbacks() {
+            @Override public void onFocusSidebar() { if (proSidebar != null) proSidebar.focusActiveItem(); }
+            @Override public void onOpenCategory(int type) {
+                Intent i = new Intent(HomeActivity.this, MainActivity.class);
+                i.putExtra("category_type", type);
+                startActivity(i);
             }
+            @Override public void onOpenSports() { TvSportsHubHelper.open(HomeActivity.this); }
+            @Override public void onOpenPair() { showPairCodeModal(); }
+            @Override public void onOpenContinueItem(CatalogDb.Item it) { openContinueItem(it); }
+            @Override public void onOpenDetails(CatalogDb.Item it) { openContentDetails(it); }
+            @Override public void onShowContinueOptions(CatalogDb.Item it) { showContinueOptionsDialog(it); }
         });
-        btnProfileTop.setOnClickListener(v -> ProfilePickerHelper.showPickerDialog(this, () -> {
-            refreshProfileBadge();
-            refreshContinueWatching();
-        }));
-        btnProfileTop.setVisibility(View.GONE);
-        LinearLayout.LayoutParams profLp = new LinearLayout.LayoutParams(dp(44), dp(44));
-        profLp.rightMargin = dp(10);
-        top.addView(btnProfileTop, profLp);
+        FrameLayout cinemaStage = proHome.buildStage();
+        root.addView(cinemaStage, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        firstTile = proHome.getPrimaryFocusTarget();
 
-        FrameLayout btnSports = makeTopIconBtn(R.drawable.ic_top_sports, "Jogos de Hoje", () -> TvSportsHubHelper.open(this));
-        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(dp(44), dp(44));
-        spLp.rightMargin = dp(10);
-        top.addView(btnSports, spLp);
+        // Relógio discreto flutuante no canto superior direito
+        tvClock = new TextView(this);
+        tvClock.setTextColor(Color.parseColor("#CBD5E1"));
+        tvClock.setTextSize(14f);
+        tvClock.setLetterSpacing(0.06f);
+        tvClock.setShadowLayer(8f, 0f, 2f, Color.parseColor("#CC000000"));
+        FrameLayout.LayoutParams clkLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        clkLp.topMargin = dp(24);
+        clkLp.rightMargin = dp(36);
+        cinemaStage.addView(tvClock, clkLp);
 
-        FrameLayout btnPair = makeTopIconBtn(R.drawable.ic_top_phone, "Conectar Celular", this::showPairCodeModal);
-        LinearLayout.LayoutParams pairLp = new LinearLayout.LayoutParams(dp(44), dp(44));
-        pairLp.rightMargin = dp(10);
-        top.addView(btnPair, pairLp);
-
-        FrameLayout btnCfg = makeTopIconBtn(R.drawable.ic_top_settings, "Configurações", () -> startActivity(new Intent(this, SettingsActivity.class)));
-        top.addView(btnCfg, new LinearLayout.LayoutParams(dp(44), dp(44)));
-
-        // Faixa de aviso (só aparece se houver recado do Painel ou atualização de catálogo)
+        // Faixa de aviso discreta (se houver recado do Painel)
         tvNotice = new TextView(this);
         tvNotice.setBackgroundResource(R.drawable.bg_pill);
         tvNotice.setTextColor(Color.parseColor("#E5B85C"));
-        tvNotice.setTextSize(12.5f);
-        tvNotice.setPadding(dp(18), dp(8), dp(18), dp(8));
+        tvNotice.setTextSize(12f);
+        tvNotice.setPadding(dp(16), dp(6), dp(16), dp(6));
         tvNotice.setVisibility(View.GONE);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.topMargin = dp(14);
-        root.addView(tvNotice, nlp);
+        FrameLayout.LayoutParams nLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        nLp.topMargin = dp(20);
+        cinemaStage.addView(tvNotice, nLp);
 
-        // 2. Os 3 portais cinematográficos principais (Ao Vivo · Filmes · Séries)
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setClipChildren(false);
-        row.setClipToPadding(false);
-        row.setPadding(0, dp(16), 0, dp(10));
-        root.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        FrameLayout tileLive = makeTile(R.drawable.ic_home_live, R.drawable.bg_wm_live, "Ao Vivo", 0);
-        firstTile = tileLive;
-        tileLive.setOnKeyListener((v, keyCode, ev) -> {
-            if (ev.getAction() == android.view.KeyEvent.ACTION_DOWN && keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
-                if (proSidebar != null) { proSidebar.focusActiveItem(); return true; }
-            }
-            return false;
-        });
-        FrameLayout tileMovies = makeTile(R.drawable.ic_home_movies, R.drawable.bg_wm_movies, "Filmes", 1);
-        FrameLayout tileSeries = makeTile(R.drawable.ic_home_series, R.drawable.bg_wm_series, "Séries", 2);
-
-        for (int i = 0; i < 3; i++) {
-            FrameLayout t = (i == 0) ? tileLive : (i == 1) ? tileMovies : tileSeries;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(224), 1f);
-            lp.setMargins(i == 0 ? 0 : dp(14), 0, i == 2 ? 0 : dp(14), 0);
-            row.addView(t, lp);
-        }
-
-        // 3. Faixa "Continuar Assistindo" ancorada com elegância abaixo
-        continueSection = new LinearLayout(this);
-        continueSection.setOrientation(LinearLayout.VERTICAL);
-        continueSection.setClipChildren(false);
-        continueSection.setClipToPadding(false);
-        continueSection.setVisibility(View.GONE);
-        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        csLp.topMargin = dp(8);
-
-        LinearLayout cwHeader = new LinearLayout(this);
-        cwHeader.setOrientation(LinearLayout.HORIZONTAL);
-        cwHeader.setGravity(Gravity.CENTER_VERTICAL);
-        cwHeader.setPadding(dp(2), 0, dp(2), dp(8));
-
-        TextView cwLabel = new TextView(this);
-        cwLabel.setText("CONTINUAR ASSISTINDO");
-        cwLabel.setTextColor(Color.parseColor("#C8A252"));
-        cwLabel.setTextSize(10.5f);
-        cwLabel.setLetterSpacing(0.20f);
-        cwLabel.setTypeface(Typeface.DEFAULT_BOLD);
-        cwHeader.addView(cwLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-
-        continueSection.addView(cwHeader);
-
-        HorizontalScrollView cwScroll = new HorizontalScrollView(this);
-        cwScroll.setHorizontalScrollBarEnabled(false);
-        cwScroll.setHorizontalFadingEdgeEnabled(false);
-        cwScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        cwScroll.setClipChildren(false);
-        cwScroll.setClipToPadding(false);
-        continueRow = new LinearLayout(this);
-        continueRow.setOrientation(LinearLayout.HORIZONTAL);
-        continueRow.setClipChildren(false);
-        continueRow.setClipToPadding(false);
-        continueRow.setPadding(dp(2), dp(2), dp(20), dp(2));
-        cwScroll.addView(continueRow);
-        continueSection.addView(cwScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(continueSection, csLp);
+        proHome.loadRowsAsync();
 
         // 4. Vinheta animada cinematografica original da TV (S transparente + SURUBIM)
         // Fluxo nativo: Logo -> Escolha de Perfis (se Conta Dupla) -> Carrega dados do perfil -> Revela Home
@@ -573,6 +464,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void refreshContinueWatching() {
+        if (proHome != null) { proHome.loadRowsAsync(); return; }
         if (continueSection == null || continueRow == null) return;
         AppExecutors.io(() -> {
             List<CatalogDb.Item> rawCw = CatalogDb.get(this).getContinueWatching(10);
@@ -996,6 +888,8 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void refreshProfileBadge() {
+        ProfileManager.Profile apPro = ProfileManager.getActiveProfile(this);
+        if (proSidebar != null) proSidebar.updateProfile(apPro);
         if (btnProfileTop == null || topAvatarView == null) return;
         ProfileManager.Profile ap = ProfileManager.getActiveProfile(this);
         if (ap != null) {

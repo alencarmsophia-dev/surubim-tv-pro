@@ -59,16 +59,7 @@ public class ProSidebarView extends FrameLayout {
         setClipToPadding(false);
         if (Build.VERSION.SDK_INT >= 21) setElevation(dp(14));
 
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{ Color.parseColor("#F505070C"), Color.parseColor("#EB070A12") }
-        );
-        setBackground(bg);
-
-        // Linha fina separadora à direita
-        View rightHair = new View(ctx);
-        rightHair.setBackgroundColor(Color.parseColor("#1AFFFFFF"));
-        addView(rightHair, new LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+        setBackgroundColor(Color.TRANSPARENT);
 
         railCol = new LinearLayout(ctx);
         railCol.setOrientation(LinearLayout.VERTICAL);
@@ -319,6 +310,16 @@ public class ProSidebarView extends FrameLayout {
             }
         });
         widthAnim.start();
+
+        if (exp) {
+            GradientDrawable expBg = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{ Color.parseColor("#F505070C"), Color.parseColor("#E6070A12"), Color.parseColor("#0005070C") }
+            );
+            setBackground(expBg);
+        } else {
+            setBackgroundColor(Color.TRANSPARENT);
+        }
 
         float targetAlpha = exp ? 1f : 0f;
         for (TextView tv : labelViews) {
