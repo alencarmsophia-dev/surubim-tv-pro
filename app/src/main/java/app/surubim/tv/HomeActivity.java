@@ -549,34 +549,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void checkTvAppUpdateAsync() {
-        final SharedPreferences sp = ApiClient.prefs(this);
-        final long now = System.currentTimeMillis();
-        if (now - sp.getLong("tv_upd_last", 0) < 6L * 3600L * 1000L) return;
-        AppExecutors.io(() -> {
-            HttpURLConnection c = null;
-            try {
-                c = (HttpURLConnection) new URL(ApiClient.SITE + "/tv-version.json?t=" + now).openConnection();
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(8000);
-                if (c.getResponseCode() != 200) return;
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line);
-                }
-                JSONObject j = new JSONObject(sb.toString());
-                final long remote = j.optLong("versionCode", 0);
-                final String name = j.optString("name", "");
-                final String url = j.optString("url", ApiClient.SITE + "/Surubim-TV.apk");
-                if (remote <= 0 || !url.startsWith("https://")) return;
-                sp.edit().putLong("tv_upd_last", now).apply();
-                boolean snoozed = sp.getLong("tv_upd_skip", 0) == remote && now < sp.getLong("tv_upd_until", 0);
-                if (remote > installedVersionCode() && !snoozed) {
-                    runOnUiThread(() -> showTvUpdateDialog(remote, name, url));
-                }
-            } catch (Exception ignored) {
-            } finally { if (c != null) c.disconnect(); }
-        });
+        ProUpdaterHelper.checkAuto(this);
     }
 
     private void showTvUpdateDialog(final long code, String name, final String url) {

@@ -198,7 +198,7 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         TextView btnUpd = makeRightButton("Verificar atualização do app", true);
-        btnUpd.setOnClickListener(v -> AppUpdater.checkManual(this));
+        btnUpd.setOnClickListener(v -> ProUpdaterHelper.checkManual(this));
         right.addView(btnUpd, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
 
         TextView btnLogout = makeRightButton("Sair da conta", false);
