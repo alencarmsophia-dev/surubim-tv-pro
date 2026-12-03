@@ -22,10 +22,13 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Dashboard Cinematográfico SURUBIM TV Pro (Etapa 2 — estilo Lumera em Obsidian + Champagne Gold):
@@ -61,6 +64,14 @@ public class ProCinemaHomeHelper {
     private LinearLayout dotsRow;
     private ScrollView rowsScroll;
     private LinearLayout rowsContainer;
+
+    public static final int MODE_HOME = 0;
+    public static final int MODE_MOVIES = 1;
+    public static final int MODE_SERIES = 2;
+
+    private int currentMode = MODE_HOME;
+    private LinearLayout streamingSection;
+    private LinearLayout streamingRow;
 
     private LinearLayout cwSection;
     private LinearLayout cwRow;
@@ -235,6 +246,13 @@ public class ProCinemaHomeHelper {
         cwSection.setVisibility(View.GONE);
         rowsContainer.addView(cwSection);
 
+        // --- FILEIRA 2: SERVIÇOS DE STREAMING (cards panorâmicos estilo Lumera) ---
+        streamingRow = new LinearLayout(act);
+        streamingSection = buildRowSection("Serviços de Streaming", streamingRow);
+        buildStreamingCards();
+        rowsContainer.addView(streamingSection);
+
+
         // Pill discreta de sincronização inicial (some automaticamente quando o catálogo termina de montar)
         tvSyncPill = new TextView(act);
         tvSyncPill.setTextColor(Color.parseColor("#E8BC66"));
@@ -289,7 +307,161 @@ public class ProCinemaHomeHelper {
         return btnHeroPlay;
     }
 
+    public int getMode() {
+        return currentMode;
+    }
+
+    public void setMode(int mode) {
+        if (mode != MODE_HOME && mode != MODE_MOVIES && mode != MODE_SERIES) mode = MODE_HOME;
+        if (currentMode == mode) {
+            if (rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
+            return;
+        }
+        currentMode = mode;
+        if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
+        loadRowsAsync();
+    }
+
+    private void buildStreamingCards() {
+        if (streamingRow == null) return;
+        streamingRow.removeAllViews();
+        final String[][] services = {
+            { "NETFLIX", "#1E0608", "#4A0E14", "#E50914", "netflix" },
+            { "prime video", "#071A2F", "#0E3A6B", "#00A8E1", "prime|amazon" },
+            { "Disney+", "#061533", "#113370", "#4A90E2", "disney" },
+            { "max", "#0A0E33", "#1B2475", "#7B8CFF", "max|hbo" },
+            { "Apple TV+", "#12151C", "#252B38", "#F1F5F9", "apple" },
+            { "Paramount+", "#061E47", "#0C4299", "#38BDF8", "paramount" },
+            { "globoplay", "#2B080F", "#5C121E", "#FB7185", "globoplay|globo" },
+            { "Crunchyroll", "#3B1804", "#7D350A", "#F97316", "crunchyroll|anime" }
+        };
+        for (int i = 0; i < services.length; i++) {
+            final String label = services[i][0];
+            final int cStart = Color.parseColor(services[i][1]);
+            final int cEnd = Color.parseColor(services[i][2]);
+            final int accent = Color.parseColor(services[i][3]);
+            final String[] keys = services[i][4].split("\\|");
+            final boolean isFirst = (i == 0);
+
+            FrameLayout card = new FrameLayout(act);
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(true);
+            card.setClickable(true);
+            card.setBackground(makeStreamingCardBg(cStart, cEnd, false));
+
+            TextView tv = new TextView(act);
+            tv.setText(label);
+            tv.setTextColor(Color.parseColor("#F8FAFC"));
+            tv.setTextSize(label.length() > 9 ? 16.5f : 19f);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            tv.setGravity(Gravity.CENTER);
+            tv.setShadowLayer(8f, 0f, 2f, Color.parseColor("#AA000000"));
+            card.addView(tv, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            View dot = new View(act);
+            GradientDrawable dg = new GradientDrawable();
+            dg.setColor(accent);
+            dg.setCornerRadius(dp(99));
+            dot.setBackground(dg);
+            FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(28), dp(3), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            dlp.bottomMargin = dp(10);
+            card.addView(dot, dlp);
+
+            card.setOnFocusChangeListener((v, has) -> {
+                card.setBackground(makeStreamingCardBg(cStart, cEnd, has));
+                v.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f).setDuration(130).start();
+                if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 12f : 0f);
+            });
+            card.setOnKeyListener((v, keyCode, ev) -> {
+                if (isFirst && ev.getAction() == android.view.KeyEvent.ACTION_DOWN
+                        && keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (cb != null) cb.onFocusSidebar();
+                    return true;
+                }
+                return false;
+            });
+            card.setOnClickListener(v -> openStreamingService(label, keys));
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(178), dp(82));
+            lp.rightMargin = dp(14);
+            streamingRow.addView(card, lp);
+        }
+    }
+
+    private GradientDrawable makeStreamingCardBg(int cStart, int cEnd, boolean focused) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{ cStart, cEnd });
+        g.setCornerRadius(dp(14));
+        g.setStroke(dp(focused ? 2 : 1), Color.parseColor(focused ? "#E8BC66" : "#26FFFFFF"));
+        return g;
+    }
+
+    private void openStreamingService(final String label, final String[] keys) {
+        final int modeSnap = currentMode;
+        AppExecutors.io(() -> {
+            CatalogDb db = CatalogDb.get(act);
+            int[] types = (modeSnap == MODE_MOVIES) ? new int[]{ 1 }
+                    : (modeSnap == MODE_SERIES) ? new int[]{ 2 }
+                    : new int[]{ 1, 2 };
+            List<CatalogDb.Item> found = new ArrayList<>();
+            LinkedHashSet<String> seen = new LinkedHashSet<>();
+
+            for (int t : types) {
+                List<String> grps = db.getGroups(t);
+                if (grps != null) {
+                    for (String g : grps) {
+                        if (g == null) continue;
+                        String gl = g.toLowerCase(Locale.ROOT);
+                        boolean match = false;
+                        for (String k : keys) {
+                            if (gl.contains(k)) { match = true; break; }
+                        }
+                        if (match) {
+                            List<CatalogDb.Item> page = db.queryPage(t, g, 40, 0);
+                            if (page != null) {
+                                for (CatalogDb.Item it : page) {
+                                    String uid = it.type + "|" + (it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
+                                    if (seen.add(uid)) found.add(it);
+                                    if (found.size() >= 60) break;
+                                }
+                            }
+                        }
+                        if (found.size() >= 60) break;
+                    }
+                }
+                if (found.size() < 12) {
+                    for (String k : keys) {
+                        List<CatalogDb.Item> sres = db.searchByType(t, k, 24);
+                        if (sres != null) {
+                            for (CatalogDb.Item it : sres) {
+                                String uid = it.type + "|" + (it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
+                                if (seen.add(uid)) found.add(it);
+                                if (found.size() >= 60) break;
+                            }
+                        }
+                        if (found.size() >= 60) break;
+                    }
+                }
+            }
+
+            final List<CatalogDb.Item> result = found;
+            handler.post(() -> {
+                if (act.isFinishing() || act.isDestroyed()) return;
+                if (result.isEmpty()) {
+                    Toast.makeText(act, "Nenhum título de " + label + " encontrado na sua lista atual.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String suffix = (modeSnap == MODE_MOVIES) ? " · Filmes" : (modeSnap == MODE_SERIES) ? " · Séries" : "";
+                ProCategoryGridDialog.showList(act, label + suffix, result, it -> {
+                    if (cb != null) cb.onOpenDetails(it);
+                });
+            });
+        });
+    }
+
+
     public void loadRowsAsync() {
+        final int modeSnap = currentMode;
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(act);
             final boolean needMovies = db.countByType(1) == 0;
@@ -300,47 +472,69 @@ public class ProCinemaHomeHelper {
                 autoImportAllMissingAsync(needMovies, needSeries, needLive);
             }
 
-            final List<CatalogDb.Item> cw = db.getContinueWatching(12);
-            final List<CatalogDb.Item> movies = db.queryPage(1, null, 18, 0);
-            final List<CatalogDb.Item> series = db.queryPage(2, null, 18, 0);
-            final List<CatalogDb.Item> live = db.queryPage(0, null, 16, 0);
+            final List<CatalogDb.Item> cw = (modeSnap == MODE_MOVIES) ? db.getContinueByType(1, 12)
+                    : (modeSnap == MODE_SERIES) ? db.getContinueByType(2, 12)
+                    : db.getContinueWatching(12);
 
-            // Monta até 2 fileiras extras de gêneros reais do catálogo do usuário
+            final List<CatalogDb.Item> movies = (modeSnap == MODE_SERIES) ? new ArrayList<>() : db.queryPage(1, null, 18, 0);
+            final List<CatalogDb.Item> series = (modeSnap == MODE_MOVIES) ? new ArrayList<>() : db.queryPage(2, null, 18, 0);
+            final List<CatalogDb.Item> live = (modeSnap == MODE_HOME) ? db.queryPage(0, null, 16, 0) : new ArrayList<>();
+
+            // Monta fileiras reais de categorias conforme a aba ativa (Home=2, Filmes/Séries=6)
             final List<String> extraTitles = new ArrayList<>();
             final List<List<CatalogDb.Item>> extraItems = new ArrayList<>();
             final List<Integer> extraTypes = new ArrayList<>();
-            List<String> mGroups = db.getGroups(1);
-            if (mGroups != null) {
-                for (String g : mGroups) {
+            int grpType = (modeSnap == MODE_SERIES) ? 2 : 1;
+            int maxExtra = (modeSnap == MODE_HOME) ? 2 : 6;
+            List<String> groups = db.getGroups(grpType);
+            if (groups != null) {
+                for (String g : groups) {
                     if (g == null || g.trim().isEmpty()) continue;
-                    List<CatalogDb.Item> gi = db.queryPage(1, g, 14, 0);
+                    List<CatalogDb.Item> gi = db.queryPage(grpType, g, 16, 0);
                     if (gi != null && gi.size() >= 4) {
                         extraTitles.add(g);
                         extraItems.add(gi);
-                        extraTypes.add(1);
-                        if (extraTitles.size() >= 2) break;
+                        extraTypes.add(grpType);
+                        if (extraTitles.size() >= maxExtra) break;
                     }
                 }
             }
 
             final List<CatalogDb.Item> featured = new ArrayList<>();
-            if (movies != null && !movies.isEmpty()) {
+            if (modeSnap != MODE_SERIES && movies != null && !movies.isEmpty()) {
                 List<CatalogDb.Item> mCopy = new ArrayList<>(movies);
                 Collections.shuffle(mCopy);
-                for (int i = 0; i < Math.min(4, mCopy.size()); i++) featured.add(mCopy.get(i));
+                int lim = (modeSnap == MODE_MOVIES) ? 7 : 4;
+                for (int i = 0; i < Math.min(lim, mCopy.size()); i++) featured.add(mCopy.get(i));
             }
-            if (series != null && !series.isEmpty()) {
+            if (modeSnap != MODE_MOVIES && series != null && !series.isEmpty()) {
                 List<CatalogDb.Item> sCopy = new ArrayList<>(series);
                 Collections.shuffle(sCopy);
-                for (int i = 0; i < Math.min(3, sCopy.size()); i++) featured.add(sCopy.get(i));
+                int lim = (modeSnap == MODE_SERIES) ? 7 : 3;
+                for (int i = 0; i < Math.min(lim, sCopy.size()); i++) featured.add(sCopy.get(i));
             }
 
             handler.post(() -> {
-                if (act.isFinishing() || act.isDestroyed()) return;
+                if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
                 renderContinueRow(cw, db);
-                renderPosterRow(moviesSection, moviesRow, movies, 1);
-                renderPosterRow(seriesSection, seriesRow, series, 2);
-                renderLiveRow(live);
+                if (streamingSection != null) {
+                    streamingSection.setVisibility(View.VISIBLE);
+                }
+                if (modeSnap == MODE_SERIES) {
+                    moviesSection.setVisibility(View.GONE);
+                } else {
+                    renderPosterRow(moviesSection, moviesRow, movies, 1);
+                }
+                if (modeSnap == MODE_MOVIES) {
+                    seriesSection.setVisibility(View.GONE);
+                } else {
+                    renderPosterRow(seriesSection, seriesRow, series, 2);
+                }
+                if (modeSnap == MODE_HOME) {
+                    renderLiveRow(live);
+                } else {
+                    liveSection.setVisibility(View.GONE);
+                }
 
                 dynamicRowsBox.removeAllViews();
                 for (int i = 0; i < extraTitles.size(); i++) {

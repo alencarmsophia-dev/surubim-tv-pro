@@ -121,6 +121,12 @@ public class HomeActivity extends AppCompatActivity {
             if (firstTile != null) firstTile.requestFocus();
             return;
         }
+        if (proHome != null && proHome.getMode() != ProCinemaHomeHelper.MODE_HOME) {
+            proHome.setMode(ProCinemaHomeHelper.MODE_HOME);
+            if (proSidebar != null) proSidebar.setActiveKey("home");
+            if (firstTile != null) firstTile.requestFocus();
+            return;
+        }
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Sair do Surubim TV Pro?")
                 .setMessage("Deseja fechar o aplicativo agora?")
@@ -162,13 +168,19 @@ public class HomeActivity extends AppCompatActivity {
                         else openContentDetails(it);
                     });
                 } else if ("home".equals(key)) {
+                    if (proHome != null) proHome.setMode(ProCinemaHomeHelper.MODE_HOME);
+                    if (proSidebar != null) { proSidebar.setActiveKey("home"); proSidebar.setExpanded(false); }
                     if (firstTile != null) firstTile.requestFocus();
                 } else if ("live".equals(key)) {
                     startActivity(new Intent(HomeActivity.this, MainActivity.class).putExtra("category_type", 0));
                 } else if ("movies".equals(key)) {
-                    startActivity(new Intent(HomeActivity.this, MainActivity.class).putExtra("category_type", 1));
+                    if (proHome != null) proHome.setMode(ProCinemaHomeHelper.MODE_MOVIES);
+                    if (proSidebar != null) { proSidebar.setActiveKey("movies"); proSidebar.setExpanded(false); }
+                    if (firstTile != null) firstTile.requestFocus();
                 } else if ("series".equals(key)) {
-                    startActivity(new Intent(HomeActivity.this, MainActivity.class).putExtra("category_type", 2));
+                    if (proHome != null) proHome.setMode(ProCinemaHomeHelper.MODE_SERIES);
+                    if (proSidebar != null) { proSidebar.setActiveKey("series"); proSidebar.setExpanded(false); }
+                    if (firstTile != null) firstTile.requestFocus();
                 } else if ("sports".equals(key)) {
                     TvSportsHubHelper.open(HomeActivity.this);
                 } else if ("pair".equals(key)) {

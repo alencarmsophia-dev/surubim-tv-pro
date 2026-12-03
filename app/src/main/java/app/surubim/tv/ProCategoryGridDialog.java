@@ -152,6 +152,103 @@ public class ProCategoryGridDialog {
         loadPage[0].run();
     }
 
+
+    public static void showList(final Activity act, final String title, final List<CatalogDb.Item> items, final OnPick onPick) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (items == null || items.isEmpty()) return;
+
+        final Dialog dlg = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#05070C")));
+        }
+
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#05070C"));
+        root.setPadding(dp(act, 42), dp(act, 28), dp(act, 42), dp(act, 24));
+
+        TextView hdr = new TextView(act);
+        hdr.setText("«  " + title + "  (" + items.size() + ")");
+        hdr.setTextColor(Color.parseColor("#F8FAFC"));
+        hdr.setTextSize(22f);
+        hdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        hdr.setPadding(dp(act, 4), 0, 0, dp(act, 16));
+        hdr.setClickable(true);
+        hdr.setOnClickListener(v -> dlg.dismiss());
+        root.addView(hdr);
+
+        ScrollView scroll = new ScrollView(act);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipChildren(false);
+        scroll.setClipToPadding(false);
+
+        GridLayout grid = new GridLayout(act);
+        grid.setColumnCount(6);
+        grid.setClipChildren(false);
+        grid.setClipToPadding(false);
+        grid.setPadding(dp(act, 6), dp(act, 8), dp(act, 6), dp(act, 24));
+
+        View firstFocus = null;
+        for (int i = 0; i < items.size(); i++) {
+            final CatalogDb.Item it = items.get(i);
+            FrameLayout card = new FrameLayout(act);
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(true);
+            card.setClickable(true);
+            card.setPadding(dp(act, 2), dp(act, 2), dp(act, 2), dp(act, 2));
+            styleCard(act, card, false);
+
+            ImageView iv = new ImageView(act);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setBackgroundColor(Color.parseColor("#111723"));
+            card.addView(iv, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            if (it.logo != null && !it.logo.isEmpty()) {
+                ImageLoader.load(act, it.logo, iv, 260, 390);
+            }
+
+            if (Build.VERSION.SDK_INT >= 21) {
+                card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override public void getOutline(View v, android.graphics.Outline o) {
+                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(act, 8));
+                    }
+                });
+                card.setClipToOutline(true);
+            }
+
+            card.setOnFocusChangeListener((v, has) -> {
+                styleCard(act, card, has);
+                v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(130).start();
+                if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 12f : 0f);
+            });
+            card.setOnClickListener(v -> {
+                dlg.dismiss();
+                if (onPick != null) onPick.onPick(it);
+            });
+
+            GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
+            glp.width = dp(act, 134);
+            glp.height = dp(act, 198);
+            glp.setMargins(dp(act, 7), dp(act, 7), dp(act, 7), dp(act, 7));
+            grid.addView(card, glp);
+            if (firstFocus == null) firstFocus = card;
+        }
+
+        scroll.addView(grid, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        dlg.setContentView(root);
+        dlg.show();
+        if (firstFocus != null) {
+            final View ff = firstFocus;
+            scroll.post(ff::requestFocus);
+        }
+    }
+
     private static void styleCard(Activity act, FrameLayout card, boolean focused) {
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(Color.parseColor("#111726"));
