@@ -3,6 +3,8 @@ package app.surubim.tv;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Canvas;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -49,6 +51,26 @@ public class ProSidebarView extends FrameLayout {
     private String activeKey = "home";
     private OnNavListener listener;
 
+    private static class SearchIconView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        SearchIconView(Context ctx) {
+            super(ctx);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setColor(Color.parseColor("#F1F5F9"));
+        }
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            p.setStrokeWidth(Math.max(2f, w * 0.10f));
+            float r = w * 0.28f;
+            float cx = w * 0.43f, cy = h * 0.43f;
+            c.drawCircle(cx, cy, r, p);
+            c.drawLine(cx + r * 0.72f, cy + r * 0.72f, w * 0.84f, h * 0.84f, p);
+        }
+    }
+
     public ProSidebarView(Context ctx, OnNavListener listener) {
         super(ctx);
         this.listener = listener;
@@ -78,6 +100,7 @@ public class ProSidebarView extends FrameLayout {
         dlp.bottomMargin = dp(12);
         railCol.addView(div, dlp);
 
+        addNavItem(ctx, "search", 0, "Buscar");
         addNavItem(ctx, "home", R.drawable.ic_home_movies, "Início");
         addNavItem(ctx, "live", R.drawable.ic_home_live, "Ao Vivo");
         addNavItem(ctx, "movies", R.drawable.ic_home_movies, "Filmes");
@@ -204,8 +227,14 @@ public class ProSidebarView extends FrameLayout {
         inner.setGravity(Gravity.CENTER_VERTICAL);
         inner.setPadding(dp(13), 0, dp(10), 0);
 
-        ImageView ic = new ImageView(ctx);
-        ic.setImageResource(iconRes);
+        final View ic;
+        if (iconRes == 0) {
+            ic = new SearchIconView(ctx);
+        } else {
+            ImageView iv = new ImageView(ctx);
+            iv.setImageResource(iconRes);
+            ic = iv;
+        }
         ic.setAlpha(0.86f);
         inner.addView(ic, new LinearLayout.LayoutParams(dp(21), dp(21)));
 

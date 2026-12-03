@@ -2,6 +2,8 @@ package app.surubim.tv;
 
 import android.app.Activity;
 import android.content.Intent;
+import org.json.JSONObject;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -68,6 +70,9 @@ public class ProCinemaHomeHelper {
     private LinearLayout seriesRow;
     private LinearLayout liveSection;
     private LinearLayout liveRow;
+    private LinearLayout dynamicRowsBox;
+    private TextView tvSyncPill;
+    private volatile boolean autoImportRunning = false;
 
     private final List<CatalogDb.Item> heroItems = new ArrayList<>();
     private CatalogDb.Item activeHeroItem = null;
@@ -230,15 +235,28 @@ public class ProCinemaHomeHelper {
         cwSection.setVisibility(View.GONE);
         rowsContainer.addView(cwSection);
 
-        // --- FILEIRA 2: HUBS DE EXPLORAÇÃO (16:9 estilo Lumera Streaming Services) ---
-        LinearLayout hubsRow = new LinearLayout(act);
-        LinearLayout hubsSec = buildRowSection("Explorar", hubsRow);
-        addHubCard(hubsRow, "Canais ao Vivo", "Programação 24h", "#162038", "#0A101E", true, () -> cb.onOpenCategory(0));
-        addHubCard(hubsRow, "Filmes", "Catálogo em HD", "#261B0E", "#120D07", false, () -> cb.onOpenCategory(1));
-        addHubCard(hubsRow, "Séries", "Temporadas completas", "#0F2420", "#081412", false, () -> cb.onOpenCategory(2));
-        addHubCard(hubsRow, "Jogos de Hoje", "Central Esportes", "#26121A", "#13090E", false, cb::onOpenSports);
-        addHubCard(hubsRow, "Conectar Celular", "Controle remoto Wi-Fi", "#171C2B", "#0C0F18", false, cb::onOpenPair);
-        rowsContainer.addView(hubsSec);
+        // Pill discreta de sincronização inicial (some automaticamente quando o catálogo termina de montar)
+        tvSyncPill = new TextView(act);
+        tvSyncPill.setTextColor(Color.parseColor("#E8BC66"));
+        tvSyncPill.setTextSize(12.5f);
+        tvSyncPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvSyncPill.setPadding(dp(16), dp(8), dp(16), dp(8));
+        GradientDrawable spBg = new GradientDrawable();
+        spBg.setColor(Color.parseColor("#24D9A441"));
+        spBg.setCornerRadius(dp(99));
+        spBg.setStroke(dp(1), Color.parseColor("#55E8BC66"));
+        tvSyncPill.setBackground(spBg);
+        tvSyncPill.setVisibility(View.GONE);
+        LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        splp.bottomMargin = dp(16);
+        rowsContainer.addView(tvSyncPill, splp);
+
+        // Container para fileiras dinâmicas por categoria real do catálogo (Ação, Lançamentos, etc.)
+        dynamicRowsBox = new LinearLayout(act);
+        dynamicRowsBox.setOrientation(LinearLayout.VERTICAL);
+        dynamicRowsBox.setClipChildren(false);
+        dynamicRowsBox.setClipToPadding(false);
 
         // --- FILEIRA 3: FILMES EM DESTAQUE (2:3 posters limpos) ---
         moviesRow = new LinearLayout(act);
@@ -251,6 +269,7 @@ public class ProCinemaHomeHelper {
         seriesSection = buildRowSection("Séries em Destaque", seriesRow);
         seriesSection.setVisibility(View.GONE);
         rowsContainer.addView(seriesSection);
+        rowsContainer.addView(dynamicRowsBox);
 
         // --- FILEIRA 5: CANAIS AO VIVO (16:9) ---
         liveRow = new LinearLayout(act);
@@ -273,16 +292,42 @@ public class ProCinemaHomeHelper {
     public void loadRowsAsync() {
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(act);
+            final boolean needMovies = db.countByType(1) == 0;
+            final boolean needSeries = db.countByType(2) == 0;
+            final boolean needLive = db.countByType(0) == 0;
+
+            if ((needMovies || needSeries || needLive) && !autoImportRunning) {
+                autoImportAllMissingAsync(needMovies, needSeries, needLive);
+            }
+
             final List<CatalogDb.Item> cw = db.getContinueWatching(12);
             final List<CatalogDb.Item> movies = db.queryPage(1, null, 18, 0);
             final List<CatalogDb.Item> series = db.queryPage(2, null, 18, 0);
-            final List<CatalogDb.Item> live = db.queryPage(0, null, 14, 0);
+            final List<CatalogDb.Item> live = db.queryPage(0, null, 16, 0);
+
+            // Monta até 2 fileiras extras de gêneros reais do catálogo do usuário
+            final List<String> extraTitles = new ArrayList<>();
+            final List<List<CatalogDb.Item>> extraItems = new ArrayList<>();
+            final List<Integer> extraTypes = new ArrayList<>();
+            List<String> mGroups = db.getGroups(1);
+            if (mGroups != null) {
+                for (String g : mGroups) {
+                    if (g == null || g.trim().isEmpty()) continue;
+                    List<CatalogDb.Item> gi = db.queryPage(1, g, 14, 0);
+                    if (gi != null && gi.size() >= 4) {
+                        extraTitles.add(g);
+                        extraItems.add(gi);
+                        extraTypes.add(1);
+                        if (extraTitles.size() >= 2) break;
+                    }
+                }
+            }
 
             final List<CatalogDb.Item> featured = new ArrayList<>();
             if (movies != null && !movies.isEmpty()) {
                 List<CatalogDb.Item> mCopy = new ArrayList<>(movies);
                 Collections.shuffle(mCopy);
-                for (int i = 0; i < Math.min(3, mCopy.size()); i++) featured.add(mCopy.get(i));
+                for (int i = 0; i < Math.min(4, mCopy.size()); i++) featured.add(mCopy.get(i));
             }
             if (series != null && !series.isEmpty()) {
                 List<CatalogDb.Item> sCopy = new ArrayList<>(series);
@@ -297,6 +342,14 @@ public class ProCinemaHomeHelper {
                 renderPosterRow(seriesSection, seriesRow, series, 2);
                 renderLiveRow(live);
 
+                dynamicRowsBox.removeAllViews();
+                for (int i = 0; i < extraTitles.size(); i++) {
+                    LinearLayout row = new LinearLayout(act);
+                    LinearLayout sec = buildRowSection(extraTitles.get(i), row);
+                    renderPosterRow(sec, row, extraItems.get(i), extraTypes.get(i));
+                    dynamicRowsBox.addView(sec);
+                }
+
                 heroItems.clear();
                 heroItems.addAll(featured);
                 if (!heroItems.isEmpty()) {
@@ -307,6 +360,56 @@ public class ProCinemaHomeHelper {
                     handler.postDelayed(autoCarouselTick, 9500L);
                 }
             });
+        });
+    }
+
+    private void autoImportAllMissingAsync(final boolean needMovies, final boolean needSeries, final boolean needLive) {
+        autoImportRunning = true;
+        AppExecutors.io(() -> {
+            try {
+                SharedPreferences sp = ApiClient.prefs(act);
+                String tok = sp.getString("token", "");
+                if (tok == null || tok.isEmpty()) return;
+
+                handler.post(() -> {
+                    if (tvSyncPill != null) {
+                        tvSyncPill.setText("Organizando seu catálogo pela primeira vez...");
+                        tvSyncPill.setVisibility(View.VISIBLE);
+                    }
+                });
+
+                ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
+                if (res.code != 200 || res.json == null) return;
+                JSONObject cat = res.json.getJSONObject("catalog");
+                String url = cat.getString("url");
+                long sz = cat.optLong("size", 0L);
+                int ver = res.json.optInt("version", sp.getInt("version", 1));
+                CatalogDb db = CatalogDb.get(act);
+
+                int[] order = { 1, 2, 0 };
+                String[] names = { "Filmes", "Séries", "Canais ao Vivo" };
+                boolean[] flags = { needMovies, needSeries, needLive };
+
+                for (int i = 0; i < order.length; i++) {
+                    if (!flags[i] || act.isFinishing() || act.isDestroyed()) continue;
+                    final String nm = names[i];
+                    final int t = order[i];
+                    db.importOnlyType(url, t, sz, (n, pct) -> handler.post(() -> {
+                        if (tvSyncPill != null) {
+                            tvSyncPill.setText("Organizando " + nm + "... " + Math.max(5, pct) + "%");
+                        }
+                    }));
+                    sp.edit().putBoolean("loaded_" + t, true).putInt("version", ver).apply();
+                    // Atualiza a Home ao vivo assim que cada seção termina!
+                    loadRowsAsync();
+                }
+            } catch (Exception ignored) {
+            } finally {
+                autoImportRunning = false;
+                handler.post(() -> {
+                    if (tvSyncPill != null) tvSyncPill.setVisibility(View.GONE);
+                });
+            }
         });
     }
 

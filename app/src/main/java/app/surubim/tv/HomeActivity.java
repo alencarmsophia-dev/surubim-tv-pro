@@ -151,7 +151,12 @@ public class HomeActivity extends AppCompatActivity {
         proSidebar = new ProSidebarView(this, new ProSidebarView.OnNavListener() {
             @Override
             public void onNavSelected(String key) {
-                if ("home".equals(key)) {
+                if ("search".equals(key)) {
+                    ProSearchDialog.show(HomeActivity.this, it -> {
+                        if (it.type == 0) openContinueItem(it);
+                        else openContentDetails(it);
+                    });
+                } else if ("home".equals(key)) {
                     if (firstTile != null) firstTile.requestFocus();
                 } else if ("live".equals(key)) {
                     startActivity(new Intent(HomeActivity.this, MainActivity.class).putExtra("category_type", 0));
@@ -234,6 +239,10 @@ public class HomeActivity extends AppCompatActivity {
             introFinished = false;
             root.setVisibility(View.INVISIBLE);
             root.setAlpha(0f);
+            if (proSidebar != null) {
+                proSidebar.setVisibility(View.INVISIBLE);
+                proSidebar.setAlpha(0f);
+            }
 
             final FrameLayout intro = new FrameLayout(this);
             introOverlayView = intro;
@@ -868,6 +877,10 @@ public class HomeActivity extends AppCompatActivity {
 
 
     private void revealHomeSmooth() {
+        if (proSidebar != null) {
+            proSidebar.setVisibility(View.VISIBLE);
+            proSidebar.animate().alpha(1f).setDuration(280L).start();
+        }
         if (isFinishing() || isDestroyed()) return;
         if (homeRootView != null && homeRootView.getVisibility() != View.VISIBLE) {
             homeRootView.setVisibility(View.VISIBLE);
