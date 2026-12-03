@@ -10,7 +10,7 @@
 
     <application
         android:name=".SurubimTvApp"
-        android:label="Surubim TV"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
         android:allowBackup="false"

@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
 public class ProUpdaterHelper {
 
     private static final String RELEASES_API = "https://api.github.com/repos/alencarmsophia-dev/surubim-tv-pro/releases/latest";
-    private static final Pattern BUILD_NUM_RE = Pattern.compile("-b(\d+)$");
+    private static final Pattern BUILD_NUM_RE = Pattern.compile("-b(\\d+)$");
 
     public static void checkAuto(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
