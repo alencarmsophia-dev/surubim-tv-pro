@@ -602,6 +602,8 @@ public class ProCinemaHomeHelper {
         initialRevealDone = false;
         if (tvLoaderStatus != null) tvLoaderStatus.setText(message);
         if (initialLoaderOverlay != null) {
+            if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             initialLoaderOverlay.animate().cancel();
             initialLoaderOverlay.setAlpha(1f);
             initialLoaderOverlay.setVisibility(View.VISIBLE);
@@ -614,6 +616,10 @@ public class ProCinemaHomeHelper {
         if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) {
             initialLoaderOverlay.animate().alpha(0f).setDuration(380L).setInterpolator(smoothInterp).withEndAction(() -> {
                 initialLoaderOverlay.setVisibility(View.GONE);
+                if (syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE) {
+                    if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                    if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                }
                 if (syncOverlay.getVisibility() != View.VISIBLE && btnHeroPlay != null) {
                     btnHeroPlay.requestFocus();
                 }

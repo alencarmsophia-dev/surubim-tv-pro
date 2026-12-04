@@ -325,6 +325,7 @@ public class HomeActivity extends AppCompatActivity {
             introFinished = false;
             root.setVisibility(View.INVISIBLE);
             root.setAlpha(0f);
+            root.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             if (proSidebar != null) {
                 proSidebar.setVisibility(View.INVISIBLE);
                 proSidebar.setAlpha(0f);
@@ -967,6 +968,7 @@ public class HomeActivity extends AppCompatActivity {
 
 
     private void revealHomeSmooth() {
+        if (homeRootView != null) homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         if (proSidebar != null) {
             proSidebar.setVisibility(View.VISIBLE);
             proSidebar.animate().alpha(1f).setDuration(280L).start();
@@ -1093,6 +1095,12 @@ public class HomeActivity extends AppCompatActivity {
             proSearchHost.addView(proSearchCtrl.rootView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
+        // Isola 100% a Home para ser impossível navegar ou clicar em conteúdo escondido atrás da Busca!
+        if (homeRootView != null) {
+            homeRootView.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            homeRootView.setVisibility(View.GONE);
+        }
+        proSearchHost.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         proSearchHost.setAlpha(0f);
         proSearchHost.setVisibility(View.VISIBLE);
         proSearchHost.animate().alpha(1f).setDuration(180L).start();
@@ -1107,7 +1115,12 @@ public class HomeActivity extends AppCompatActivity {
 
     private void closeEmbeddedSearch() {
         if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE) {
+            proSearchHost.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             proSearchHost.setVisibility(View.GONE);
+        }
+        if (homeRootView != null) {
+            homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            homeRootView.setVisibility(View.VISIBLE);
         }
     }
 

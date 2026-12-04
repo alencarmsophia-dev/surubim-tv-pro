@@ -386,14 +386,20 @@ public class ProSearchDialog {
             h.postDelayed(pendingRun[0], q.isEmpty() ? 0L : 170L);
         };
 
-        // Teclado 6x6 compacto e minimalista (seta esquerda na coluna 0 abre o ProSidebarView REAL!)
+        // Teclado 6x6 100% determinístico em todas as 4 direções (zero fuga de foco!)
         GridLayout kb = new GridLayout(act);
         kb.setColumnCount(6);
         int keySz = Math.min(dp(act, 32), (leftW - dp(act, 18)) / 6);
+        final TextView[] keyBtns = new TextView[KEYS.length];
+        final TextView bSpace = makeMinimalKeyBtn(act, "Espaço", interp);
+        final TextView bDel = makeMinimalKeyBtn(act, "⌫", interp);
+        final TextView bClr = makeMinimalKeyBtn(act, "Limpar", interp);
+
         for (int i = 0; i < KEYS.length; i++) {
             final int kIdx = i;
             final String ch = KEYS[i];
             TextView keyBtn = makeMinimalKeyBtn(act, ch, interp);
+            keyBtns[i] = keyBtn;
             keyBtn.setOnClickListener(v -> {
                 if (query.length() < 32) {
                     query.append(ch);
@@ -402,16 +408,28 @@ public class ProSearchDialog {
             });
             keyBtn.setOnKeyListener((v, keyCode, ev) -> {
                 if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
-                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && kIdx % 6 == 5) {
-                    if (firstGridCardRef[0] != null) firstGridCardRef[0].requestFocus();
+                int col = kIdx % 6;
+                int row = kIdx / 6;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (col > 0) keyBtns[kIdx - 1].requestFocus();
+                    else if (onOpenSidebar != null) onOpenSidebar.run();
                     return true;
                 }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && kIdx % 6 == 0) {
-                    if (onOpenSidebar != null) onOpenSidebar.run();
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (col < 5) keyBtns[kIdx + 1].requestFocus();
+                    else if (firstGridCardRef[0] != null) firstGridCardRef[0].requestFocus();
                     return true;
                 }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_UP && kIdx < 6) {
-                    if (tabWraps[0] != null) tabWraps[0].requestFocus();
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (row > 0) keyBtns[kIdx - 6].requestFocus();
+                    else if (tabWraps[0] != null) tabWraps[0].requestFocus();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (row < 5) keyBtns[kIdx + 6].requestFocus();
+                    else if (col < 2) bSpace.requestFocus();
+                    else if (col < 4) bDel.requestFocus();
+                    else bClr.requestFocus();
                     return true;
                 }
                 return false;
@@ -425,12 +443,11 @@ public class ProSearchDialog {
         }
         leftCol.addView(kb);
 
-        // Linha minimalista: Espaço / Apagar / Limpar
+        // Linha minimalista: Espaço / Apagar / Limpar (100% determinística)
         LinearLayout actRow = new LinearLayout(act);
         actRow.setOrientation(LinearLayout.HORIZONTAL);
         actRow.setPadding(0, dp(act, 12), 0, dp(act, 6));
 
-        TextView bSpace = makeMinimalKeyBtn(act, "Espaço", interp);
         bSpace.setOnClickListener(v -> {
             if (query.length() > 0 && query.charAt(query.length() - 1) != ' ') {
                 query.append(' ');
@@ -439,38 +456,41 @@ public class ProSearchDialog {
         });
         bSpace.setOnKeyListener((v, keyCode, ev) -> {
             if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                if (onOpenSidebar != null) onOpenSidebar.run();
-                return true;
-            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { if (onOpenSidebar != null) onOpenSidebar.run(); return true; }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) { bDel.requestFocus(); return true; }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) { keyBtns[30].requestFocus(); return true; }
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true;
             return false;
         });
         actRow.addView(bSpace, new LinearLayout.LayoutParams(0, dp(act, 32), 1.15f));
 
-        TextView bDel = makeMinimalKeyBtn(act, "⌫", interp);
         bDel.setOnClickListener(v -> {
             if (query.length() > 0) {
                 query.deleteCharAt(query.length() - 1);
                 doSearch[0].run();
             }
         });
+        bDel.setOnKeyListener((v, keyCode, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { bSpace.requestFocus(); return true; }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) { bClr.requestFocus(); return true; }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) { keyBtns[32].requestFocus(); return true; }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true;
+            return false;
+        });
         LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(0, dp(act, 32), 0.85f);
         delLp.leftMargin = dp(act, 4);
-        bDel.setOnKeyListener((v, kc, ev) -> ev.getAction() == KeyEvent.ACTION_DOWN && kc == KeyEvent.KEYCODE_DPAD_DOWN);
         actRow.addView(bDel, delLp);
 
-        TextView bClr = makeMinimalKeyBtn(act, "Limpar", interp);
         bClr.setOnClickListener(v -> {
             query.setLength(0);
             doSearch[0].run();
         });
         bClr.setOnKeyListener((v, keyCode, ev) -> {
             if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (firstGridCardRef[0] != null) firstGridCardRef[0].requestFocus();
-                return true;
-            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { bDel.requestFocus(); return true; }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) { if (firstGridCardRef[0] != null) firstGridCardRef[0].requestFocus(); return true; }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) { keyBtns[34].requestFocus(); return true; }
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true;
             return false;
         });

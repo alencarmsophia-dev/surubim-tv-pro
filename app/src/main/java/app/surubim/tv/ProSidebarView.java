@@ -358,24 +358,23 @@ public class ProSidebarView extends FrameLayout {
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-            // Mantém o foco preso no menu ao apertar para a esquerda
             return true;
         }
-        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            boolean hasProfile = profileRow != null && profileRow.getVisibility() == View.VISIBLE;
-            View firstNav = !navItems.isEmpty() ? navItems.get(0) : null;
-            View topMost = hasProfile ? profileRow : firstNav;
-            if (v == topMost) return true;
-            if (hasProfile && v == firstNav) {
-                profileRow.requestFocus();
-                return true;
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            List<View> ordered = new ArrayList<>();
+            if (profileRow != null && profileRow.getVisibility() == View.VISIBLE) ordered.add(profileRow);
+            for (View item : navItems) {
+                if (item != null && item.getVisibility() == View.VISIBLE) ordered.add(item);
             }
-            return false;
-        }
-        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-            View bottomMost = !navItems.isEmpty() ? navItems.get(navItems.size() - 1) : null;
-            if (v == bottomMost) return true;
-            return false;
+            int idx = ordered.indexOf(v);
+            if (idx < 0) return true;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                if (idx > 0) ordered.get(idx - 1).requestFocus();
+                return true; // 100% determinístico — nunca escapa para o teclado ou conteúdo!
+            } else {
+                if (idx < ordered.size() - 1) ordered.get(idx + 1).requestFocus();
+                return true; // 100% determinístico — nunca escapa para o teclado ou conteúdo!
+            }
         }
         return false;
     }
