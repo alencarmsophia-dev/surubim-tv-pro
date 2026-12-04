@@ -217,6 +217,19 @@ public class HomeActivity extends AppCompatActivity {
             @Override public void onOpenContinueItem(CatalogDb.Item it) { openContinueItem(it); }
             @Override public void onOpenDetails(CatalogDb.Item it) { openContentDetails(it); }
             @Override public void onShowContinueOptions(CatalogDb.Item it) { showContinueOptionsDialog(it); }
+            @Override public void onSyncLockChanged(boolean locked) {
+                if (proSidebar != null) {
+                    if (locked) {
+                        proSidebar.setExpanded(false);
+                        proSidebar.setVisibility(View.GONE);
+                    } else if (proSidebar.getVisibility() != View.VISIBLE) {
+                        proSidebar.setAlpha(0f);
+                        proSidebar.setVisibility(View.VISIBLE);
+                        proSidebar.animate().alpha(1f).setDuration(320L).start();
+                    }
+                }
+                if (tvClock != null) tvClock.setVisibility(locked ? View.GONE : View.VISIBLE);
+            }
         });
         FrameLayout cinemaStage = proHome.buildStage();
         root.addView(cinemaStage, new LinearLayout.LayoutParams(

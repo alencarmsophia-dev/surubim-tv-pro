@@ -808,4 +808,60 @@ public class TmdbClient {
         });
     }
 
+
+    public interface BackdropUrlCallback {
+        void onUrl(String hdUrl);
+    }
+
+    public static void fetchFirstTrendingBackdropUrl(final Context ctx, final BackdropUrlCallback cb) {
+        if (ctx == null || cb == null) return;
+        final android.content.SharedPreferences sp = ApiClient.prefs(ctx);
+        String cached = sp.getString("tmdb_onb_bg", "");
+        long ts = sp.getLong("tmdb_onb_bg_ts", 0L);
+        if (!cached.isEmpty() && (System.currentTimeMillis() - ts) < 6L * 3600L * 1000L) {
+            MAIN.post(() -> cb.onUrl(cached));
+            return;
+        }
+        EXEC.execute(() -> {
+            String found = "";
+            HttpURLConnection c = null;
+            try {
+                List<String> keys = getKeys(ctx);
+                if (!keys.isEmpty()) {
+                    String url = "https://api.themoviedb.org/3/trending/all/week?api_key=" + keys.get(0) + "&language=pt-BR";
+                    c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(5000);
+                    c.setReadTimeout(5000);
+                    if (c.getResponseCode() == 200) {
+                        StringBuilder sb = new StringBuilder();
+                        try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = br.readLine()) != null) sb.append(line);
+                        }
+                        JSONArray arr = new JSONObject(sb.toString()).optJSONArray("results");
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length(); i++) {
+                                JSONObject o = arr.optJSONObject(i);
+                                if (o == null) continue;
+                                String bp = o.optString("backdrop_path", "");
+                                if (bp != null && bp.startsWith("/")) {
+                                    found = "https://image.tmdb.org/t/p/w1280" + bp;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+            }
+            if (!found.isEmpty()) {
+                sp.edit().putString("tmdb_onb_bg", found).putLong("tmdb_onb_bg_ts", System.currentTimeMillis()).apply();
+            }
+            final String res = found;
+            MAIN.post(() -> cb.onUrl(res));
+        });
+    }
+
 }

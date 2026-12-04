@@ -266,6 +266,132 @@ public class CatalogDb extends SQLiteOpenHelper {
         return count;
     }
 
+
+    public interface SinglePassProgress {
+        void onProgress(int moviesCount, int seriesCount, int liveCount, int percent, String stage);
+    }
+
+    /**
+     * Importação em PASSAGEM ÚNICA (3x mais rápida no 1º acesso):
+     * Baixa e descompacta catalog.ndjson.gz UMA única vez gravando Filmes, Séries e Canais juntos.
+     */
+    public int[] importAllInSinglePass(String catalogUrl, long expectedBytes, SinglePassProgress cb) throws Exception {
+        SQLiteDatabase db = getWritableDatabase();
+        try { db.execSQL("PRAGMA synchronous = OFF"); } catch (Exception ignored) {}
+        try { db.execSQL("PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
+        db.delete("items", null, null);
+
+        HttpURLConnection conn = (HttpURLConnection) new URL(catalogUrl).openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(60000);
+        if (conn.getResponseCode() != 200) {
+            conn.disconnect();
+            throw new Exception("Erro ao baixar catálogo (HTTP " + conn.getResponseCode() + ")");
+        }
+
+        int liveCnt = 0;
+        int movieCnt = 0;
+        int seriesCnt = 0;
+        int totalCnt = 0;
+        int scanned = 0;
+        Map<String, Boolean> grpBlockedCache = new HashMap<>();
+        long totalLen = expectedBytes > 0 ? expectedBytes : conn.getContentLengthLong();
+        final long[] bytesRead = {0};
+        long lastProgressMs = 0;
+
+        InputStream raw = new BufferedInputStream(conn.getInputStream(), 65536) {
+            @Override
+            public int read(byte[] b, int off, int len) throws java.io.IOException {
+                int r = super.read(b, off, len);
+                if (r > 0) bytesRead[0] += r;
+                return r;
+            }
+        };
+
+        SQLiteStatement stmt = db.compileStatement(
+                "INSERT INTO items(type,name,url,logo,grp,series_name,season,episode) VALUES(?,?,?,?,?,?,?,?)");
+
+        db.beginTransactionNonExclusive();
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new GZIPInputStream(raw, 65536), StandardCharsets.UTF_8), 65536)) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                int len = line.length();
+                if (len < 6 || line.charAt(0) != '[') continue;
+                scanned++;
+                if ((scanned & 2047) == 0 && cb != null) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastProgressMs >= 140) {
+                        lastProgressMs = now;
+                        int pct = totalLen > 0 ? (int) Math.min(88, (bytesRead[0] * 88L) / totalLen) : 45;
+                        String st = (pct < 30) ? "Baixando filmes e lançamentos..."
+                                : (pct < 68) ? "Organizando filmes, séries e canais..."
+                                : "Finalizando leitura do catálogo...";
+                        cb.onProgress(movieCnt, seriesCnt, liveCnt, Math.max(4, pct), st);
+                    }
+                }
+                char tc = line.charAt(1);
+                if (tc != '0' && tc != '1' && tc != '2') continue;
+                try {
+                    JSONArray a = new JSONArray(line);
+                    int type = a.optInt(0, 1);
+                    if (type < 0 || type > 2) continue;
+                    String name = (type == 0) ? a.optString(1, "") : stripYear2000(a.optString(1, ""));
+                    String url = a.optString(2, "");
+                    if (name.isEmpty() || url.isEmpty()) continue;
+                    String logo = a.optString(3, "");
+                    String grp = a.optString(4, "Geral");
+                    if (grp.isEmpty()) grp = "Geral";
+                    String sName = a.optString(5, "");
+                    if (type == 2 && sName.isEmpty()) sName = name;
+                    Boolean gb = grpBlockedCache.get(grp);
+                    if (gb == null) {
+                        gb = ContentFilter.isGroupBlocked(grp);
+                        grpBlockedCache.put(grp, gb);
+                    }
+                    if (gb || ContentFilter.isItemTextBlocked(name, sName)) continue;
+                    int season = a.optInt(6, 0);
+                    int episode = a.optInt(7, 0);
+
+                    stmt.clearBindings();
+                    stmt.bindLong(1, type);
+                    stmt.bindString(2, name);
+                    stmt.bindString(3, url);
+                    stmt.bindString(4, logo);
+                    stmt.bindString(5, grp);
+                    stmt.bindString(6, sName);
+                    stmt.bindLong(7, season);
+                    stmt.bindLong(8, episode);
+                    stmt.executeInsert();
+
+                    if (type == 0) liveCnt++;
+                    else if (type == 1) movieCnt++;
+                    else seriesCnt++;
+                    totalCnt++;
+
+                    if (totalCnt % 25000 == 0) {
+                        db.setTransactionSuccessful();
+                        invalidateGroupsCache();
+                        db.endTransaction();
+                        db.beginTransactionNonExclusive();
+                    }
+                } catch (Exception ignored) {}
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+            stmt.close();
+            conn.disconnect();
+            try { db.execSQL("PRAGMA synchronous = NORMAL"); } catch (Exception ignored) {}
+        }
+
+        invalidateGroupsCache();
+        if (cb != null) cb.onProgress(movieCnt, seriesCnt, liveCnt, 92, "Indexando temporadas e episódios das séries...");
+        rebuildSeriesIndex(db);
+        if (cb != null) cb.onProgress(movieCnt, seriesCnt, liveCnt, 100, "Biblioteca completa organizada!");
+        return new int[]{ liveCnt, movieCnt, seriesCnt };
+    }
+
     public int countByType(int type) {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM items WHERE type=?", new String[]{String.valueOf(type)})) {
             return c.moveToFirst() ? c.getInt(0) : 0;

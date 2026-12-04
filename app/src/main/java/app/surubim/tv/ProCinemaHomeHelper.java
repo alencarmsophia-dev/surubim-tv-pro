@@ -68,6 +68,7 @@ public class ProCinemaHomeHelper {
         void onOpenContinueItem(CatalogDb.Item it);
         void onOpenDetails(CatalogDb.Item it);
         void onShowContinueOptions(CatalogDb.Item it);
+        void onSyncLockChanged(boolean locked);
     }
 
     private final Activity act;
@@ -119,14 +120,36 @@ public class ProCinemaHomeHelper {
 
     // Overlay dedicado de 1º Download da lista
     private FrameLayout syncOverlay;
+    private ImageView ivSyncBackdrop;
+    private TextView tvSyncProfileBadge;
     private TextView tvSyncTitle;
     private TextView tvSyncSub;
+    private TextView tvSyncPct;
     private View syncBarFill;
-    private TextView tvStepMovies;
-    private TextView tvStepSeries;
-    private TextView tvStepLive;
-    private TextView btnExploreMoviesNow;
-    private volatile boolean userDismissedSyncOverlay = false;
+    private TextView tvCountMovies;
+    private TextView tvCountSeries;
+    private TextView tvCountLive;
+    private TextView tvSyncTip;
+    private int tipIdx = 0;
+    private final String[] syncTips = {
+        "Dica: na tela inicial, pressione a seta esquerda em qualquer fileira para abrir Busca e Categorias.",
+        "Dica: no Top 10 em Alta, pare em cima de um título para ver a prévia expandida em HD.",
+        "Dica: acompanhe os Jogos de Hoje ao vivo direto pela tela inicial ou pela aba Esportes.",
+        "Dica: sua biblioteca fica salva localmente — a partir da próxima entrada, tudo abre instantaneamente."
+    };
+    private final Runnable syncTipTick = new Runnable() {
+        @Override public void run() {
+            if (act.isFinishing() || act.isDestroyed() || syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE) return;
+            tipIdx = (tipIdx + 1) % syncTips.length;
+            if (tvSyncTip != null) {
+                tvSyncTip.animate().alpha(0f).setDuration(220L).withEndAction(() -> {
+                    tvSyncTip.setText(syncTips[tipIdx]);
+                    tvSyncTip.animate().alpha(1f).setDuration(280L).start();
+                }).start();
+            }
+            handler.postDelayed(this, 4800L);
+        }
+    };
     private volatile boolean autoImportRunning = false;
 
     private final List<CatalogDb.Item> heroItems = new ArrayList<>();
@@ -430,46 +453,97 @@ public class ProCinemaHomeHelper {
 
     private FrameLayout buildFirstSyncOverlay() {
         FrameLayout ov = new FrameLayout(act);
-        ov.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{ Color.parseColor("#0D121E"), Color.parseColor("#070A12"), Color.parseColor("#05070C") }
-        ));
+        ov.setBackgroundColor(Color.parseColor("#05070C"));
         ov.setClickable(true);
-        ov.setFocusable(false);
+        ov.setFocusable(true);
+
+        // Fundo cinematográfico HD ao vivo (backdrop TMDB + vinheta obsidian luxuosa)
+        ivSyncBackdrop = new ImageView(act);
+        ivSyncBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ivSyncBackdrop.setAlpha(0f);
+        ov.addView(ivSyncBackdrop, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View scrim = new View(act);
+        scrim.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ Color.parseColor("#D805070C"), Color.parseColor("#E605070C"), Color.parseColor("#FA05070C") }
+        ));
+        ov.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout center = new LinearLayout(act);
         center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
-        center.setPadding(dp(44), dp(36), dp(44), dp(36));
+        center.setPadding(dp(48), dp(36), dp(48), dp(34));
 
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(Color.parseColor("#CC0C111C"));
-        cardBg.setCornerRadius(dp(20));
-        cardBg.setStroke(dp(1), Color.parseColor("#28FFFFFF"));
+        cardBg.setColor(Color.parseColor("#CC0A0F1A"));
+        cardBg.setCornerRadius(dp(22));
+        cardBg.setStroke(dp(1), Color.parseColor("#33E8BC66"));
         center.setBackground(cardBg);
 
         TextView brand = new TextView(act);
         brand.setText("SURUBIM TV PRO");
         brand.setTextColor(Color.parseColor("#E8BC66"));
-        brand.setTextSize(12.5f);
-        brand.setLetterSpacing(0.24f);
+        brand.setTextSize(13f);
+        brand.setLetterSpacing(0.28f);
         brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         center.addView(brand);
 
+        tvSyncProfileBadge = new TextView(act);
+        tvSyncProfileBadge.setText("Perfil conectado  ·  Organização única inicial");
+        tvSyncProfileBadge.setTextColor(Color.parseColor("#CBD5E1"));
+        tvSyncProfileBadge.setTextSize(12f);
+        tvSyncProfileBadge.setPadding(dp(14), dp(5), dp(14), dp(5));
+        GradientDrawable pbBg = new GradientDrawable();
+        pbBg.setColor(Color.parseColor("#18FFFFFF"));
+        pbBg.setCornerRadius(dp(99));
+        pbBg.setStroke(dp(1), Color.parseColor("#24FFFFFF"));
+        tvSyncProfileBadge.setBackground(pbBg);
+        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pblp.topMargin = dp(12);
+        center.addView(tvSyncProfileBadge, pblp);
+
         tvSyncTitle = new TextView(act);
-        tvSyncTitle.setText("Preparando sua biblioteca");
+        tvSyncTitle.setText("Preparando sua experiência");
         tvSyncTitle.setTextColor(Color.parseColor("#F8FAFC"));
-        tvSyncTitle.setTextSize(26f);
+        tvSyncTitle.setTextSize(28f);
         tvSyncTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvSyncTitle.setPadding(0, dp(10), 0, dp(6));
+        tvSyncTitle.setPadding(0, dp(16), 0, dp(6));
         center.addView(tvSyncTitle);
 
         tvSyncSub = new TextView(act);
-        tvSyncSub.setText("Organizando filmes, séries e canais em alta qualidade...");
+        tvSyncSub.setText("Este carregamento acontece apenas na primeira vez. Nas próximas entradas, tudo abre na hora.");
         tvSyncSub.setTextColor(Color.parseColor("#94A3B8"));
-        tvSyncSub.setTextSize(14f);
+        tvSyncSub.setTextSize(13.5f);
         tvSyncSub.setGravity(Gravity.CENTER);
+        tvSyncSub.setLineSpacing(dp(2), 1f);
         center.addView(tvSyncSub);
+
+        // Barra de progresso + porcentagem ao vivo
+        LinearLayout barHeader = new LinearLayout(act);
+        barHeader.setOrientation(LinearLayout.HORIZONTAL);
+        barHeader.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView barNote = new TextView(act);
+        barNote.setText("Download em passagem única (3x mais rápido)");
+        barNote.setTextColor(Color.parseColor("#94A3B8"));
+        barNote.setTextSize(11.5f);
+        barHeader.addView(barNote, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        tvSyncPct = new TextView(act);
+        tvSyncPct.setText("5%");
+        tvSyncPct.setTextColor(Color.parseColor("#E8BC66"));
+        tvSyncPct.setTextSize(13f);
+        tvSyncPct.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        barHeader.addView(tvSyncPct);
+
+        LinearLayout.LayoutParams bhlp = new LinearLayout.LayoutParams(dp(500), ViewGroup.LayoutParams.WRAP_CONTENT);
+        bhlp.topMargin = dp(22);
+        bhlp.bottomMargin = dp(8);
+        center.addView(barHeader, bhlp);
 
         FrameLayout barTrack = new FrameLayout(act);
         GradientDrawable trBg = new GradientDrawable();
@@ -480,96 +554,91 @@ public class ProCinemaHomeHelper {
         syncBarFill = new View(act);
         GradientDrawable fillBg = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{ Color.parseColor("#D9A441"), Color.parseColor("#F2CA74") }
+                new int[]{ Color.parseColor("#D9A441"), Color.parseColor("#F5D380") }
         );
         fillBg.setCornerRadius(dp(99));
         syncBarFill.setBackground(fillBg);
-        barTrack.addView(syncBarFill, new FrameLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.MATCH_PARENT));
+        barTrack.addView(syncBarFill, new FrameLayout.LayoutParams(dp(26), ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(440), dp(7));
-        barLp.topMargin = dp(24);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(500), dp(8));
         barLp.bottomMargin = dp(22);
         center.addView(barTrack, barLp);
 
-        LinearLayout stepsRow = new LinearLayout(act);
-        stepsRow.setOrientation(LinearLayout.HORIZONTAL);
-        stepsRow.setGravity(Gravity.CENTER);
+        // 3 cartões de contagem ao vivo (Filmes · Séries · Canais ao Vivo)
+        LinearLayout countersRow = new LinearLayout(act);
+        countersRow.setOrientation(LinearLayout.HORIZONTAL);
+        countersRow.setGravity(Gravity.CENTER);
 
-        tvStepMovies = makeSyncStepChip("Filmes · Aguardando");
-        tvStepSeries = makeSyncStepChip("Séries · Aguardando");
-        tvStepLive = makeSyncStepChip("Canais · Aguardando");
+        tvCountMovies = makeCounterCard(countersRow, "FILMES", false);
+        tvCountSeries = makeCounterCard(countersRow, "SÉRIES", true);
+        tvCountLive = makeCounterCard(countersRow, "CANAIS AO VIVO", true);
+        center.addView(countersRow);
 
-        stepsRow.addView(tvStepMovies);
-        LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        s2.leftMargin = dp(10);
-        stepsRow.addView(tvStepSeries, s2);
-        LinearLayout.LayoutParams s3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        s3.leftMargin = dp(10);
-        stepsRow.addView(tvStepLive, s3);
-        center.addView(stepsRow);
-
-        btnExploreMoviesNow = makeHeroActionBtn("Explorar Filmes agora", true);
-        btnExploreMoviesNow.setVisibility(View.GONE);
-        btnExploreMoviesNow.setOnClickListener(v -> dismissSyncOverlayToBrowse());
-
-        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
-        btnLp.topMargin = dp(24);
-        center.addView(btnExploreMoviesNow, btnLp);
+        // Carrossel de dicas suaves enquanto organiza
+        tvSyncTip = new TextView(act);
+        tvSyncTip.setText(syncTips[0]);
+        tvSyncTip.setTextColor(Color.parseColor("#CBD5E1"));
+        tvSyncTip.setTextSize(12.5f);
+        tvSyncTip.setGravity(Gravity.CENTER);
+        tvSyncTip.setPadding(dp(18), dp(10), dp(18), dp(10));
+        GradientDrawable tipBg = new GradientDrawable();
+        tipBg.setColor(Color.parseColor("#14FFFFFF"));
+        tipBg.setCornerRadius(dp(10));
+        tvSyncTip.setBackground(tipBg);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(500), ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(22);
+        center.addView(tvSyncTip, tlp);
 
         ov.addView(center, new FrameLayout.LayoutParams(
-                dp(580), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+                dp(620), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         return ov;
     }
 
-    private TextView makeSyncStepChip(String label) {
-        TextView tv = new TextView(act);
-        tv.setText(label);
-        tv.setTextColor(Color.parseColor("#94A3B8"));
-        tv.setTextSize(12f);
-        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
-        styleSyncStepChip(tv, 0);
-        return tv;
+    private TextView makeCounterCard(LinearLayout parent, String label, boolean addMargin) {
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#16FFFFFF"));
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), Color.parseColor("#24FFFFFF"));
+        box.setBackground(bg);
+
+        TextView num = new TextView(act);
+        num.setText("0");
+        num.setTextColor(Color.parseColor("#F8FAFC"));
+        num.setTextSize(20f);
+        num.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        box.addView(num);
+
+        TextView lbl = new TextView(act);
+        lbl.setText(label);
+        lbl.setTextColor(Color.parseColor("#94A3B8"));
+        lbl.setTextSize(10.5f);
+        lbl.setLetterSpacing(0.10f);
+        lbl.setPadding(0, dp(3), 0, 0);
+        box.addView(lbl);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(156), ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (addMargin) lp.leftMargin = dp(14);
+        parent.addView(box, lp);
+        return num;
     }
 
-    private void styleSyncStepChip(TextView tv, int state) {
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(99));
-        if (state == 2) {
-            g.setColor(Color.parseColor("#2422C55E"));
-            g.setStroke(dp(1), Color.parseColor("#6622C55E"));
-            tv.setTextColor(Color.parseColor("#86EFAC"));
-        } else if (state == 1) {
-            g.setColor(Color.parseColor("#28D9A441"));
-            g.setStroke(dp(1), Color.parseColor("#88E8BC66"));
-            tv.setTextColor(Color.parseColor("#F2CA74"));
-        } else {
-            g.setColor(Color.parseColor("#14FFFFFF"));
-            g.setStroke(dp(1), Color.parseColor("#22FFFFFF"));
-            tv.setTextColor(Color.parseColor("#94A3B8"));
-        }
-        tv.setBackground(g);
-    }
-
-    private void dismissSyncOverlayToBrowse() {
-        userDismissedSyncOverlay = true;
+    private void finishOnboardingToHome() {
+        handler.removeCallbacks(syncTipTick);
+        if (cb != null) cb.onSyncLockChanged(false);
         if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
-            syncOverlay.animate().alpha(0f).setDuration(260L).withEndAction(() -> {
+            syncOverlay.animate().alpha(0f).setDuration(420L).setInterpolator(smoothInterp).withEndAction(() -> {
                 syncOverlay.setVisibility(View.GONE);
                 syncOverlay.setAlpha(1f);
                 if (btnHeroPlay != null) btnHeroPlay.requestFocus();
             }).start();
         }
-        if (autoImportRunning && tvBgSyncPill != null) {
-            tvBgSyncPill.setVisibility(View.VISIBLE);
-        }
     }
 
     public View getPrimaryFocusTarget() {
-        if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE
-                && btnExploreMoviesNow != null && btnExploreMoviesNow.getVisibility() == View.VISIBLE) {
-            return btnExploreMoviesNow;
-        }
         return btnHeroPlay;
     }
 
@@ -1301,23 +1370,37 @@ public class ProCinemaHomeHelper {
 
     private void autoImportAllMissingAsync(final boolean needMovies, final boolean needSeries, final boolean needLive, final boolean showFullOverlay) {
         autoImportRunning = true;
-        userDismissedSyncOverlay = !showFullOverlay;
+        final boolean fullLock = showFullOverlay || (needMovies && needSeries);
 
         handler.post(() -> {
             if (act.isFinishing() || act.isDestroyed()) return;
-            if (showFullOverlay && syncOverlay != null) {
+            if (fullLock && syncOverlay != null) {
+                if (cb != null) cb.onSyncLockChanged(true);
                 syncOverlay.setAlpha(1f);
                 syncOverlay.setVisibility(View.VISIBLE);
-                btnExploreMoviesNow.setVisibility(View.GONE);
-                tvSyncTitle.setText("Preparando sua biblioteca");
-                tvSyncSub.setText("Baixando catálogo pela primeira vez. Assim que os filmes terminarem, você já poderá navegar.");
-                updateSyncBar(6);
-                styleSyncStepChip(tvStepMovies, needMovies ? 1 : 2);
-                tvStepMovies.setText(needMovies ? "Filmes · Iniciando..." : "Filmes · Pronto");
-                styleSyncStepChip(tvStepSeries, needSeries ? 0 : 2);
-                tvStepSeries.setText(needSeries ? "Séries · Aguardando" : "Séries · Pronto");
-                styleSyncStepChip(tvStepLive, needLive ? 0 : 2);
-                tvStepLive.setText(needLive ? "Canais · Aguardando" : "Canais · Pronto");
+
+                ProfileManager.Profile ap = ProfileManager.getActive(act);
+                String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "Principal";
+                tvSyncProfileBadge.setText("Perfil: " + pName + "  ·  Preparo único do 1º acesso");
+                tvSyncTitle.setText("Preparando sua experiência");
+                tvSyncSub.setText("Este carregamento acontece apenas na primeira vez. Nas próximas entradas, tudo abre instantaneamente.");
+                updateSyncBar(5);
+                tvCountMovies.setText("0");
+                tvCountSeries.setText("0");
+                tvCountLive.setText("0");
+
+                // Carrega backdrop HD cinematográfico ao fundo com Ken Burns bem suave
+                TmdbClient.fetchFirstTrendingBackdropUrl(act, hdUrl -> {
+                    if (hdUrl != null && !hdUrl.isEmpty() && syncOverlay.getVisibility() == View.VISIBLE) {
+                        loadHdBackdrop(hdUrl, ivSyncBackdrop, true, () -> {
+                            ivSyncBackdrop.setAlpha(0.38f);
+                            ivSyncBackdrop.animate().scaleX(1.07f).scaleY(1.07f).setDuration(18000L).start();
+                        });
+                    }
+                });
+
+                handler.removeCallbacks(syncTipTick);
+                handler.postDelayed(syncTipTick, 4800L);
             } else if (tvBgSyncPill != null) {
                 tvBgSyncPill.setText("Atualizando catálogo em segundo plano...");
                 tvBgSyncPill.setVisibility(View.VISIBLE);
@@ -1338,87 +1421,63 @@ public class ProCinemaHomeHelper {
                 int ver = res.json.optInt("version", sp.getInt("version", 1));
                 CatalogDb db = CatalogDb.get(act);
 
-                int[] order = { 1, 2, 0 };
-                String[] names = { "Filmes", "Séries", "Canais" };
-                boolean[] flags = { needMovies, needSeries, needLive };
-
-                for (int i = 0; i < order.length; i++) {
-                    if (!flags[i] || act.isFinishing() || act.isDestroyed()) continue;
-                    final int stepIdx = i;
-                    final String nm = names[i];
-                    final int t = order[i];
-
-                    db.importOnlyType(url, t, sz, (n, pct) -> handler.post(() -> {
+                if (fullLock) {
+                    // PASSAGEM ÚNICA 3x MAIS RÁPIDA: Filmes + Séries + Canais em 1 único download!
+                    db.importAllInSinglePass(url, sz, (mCnt, sCnt, lCnt, pct, stage) -> handler.post(() -> {
                         if (act.isFinishing() || act.isDestroyed()) return;
-                        int p = Math.max(5, Math.min(99, pct));
-                        int globalPct = (stepIdx * 33) + Math.round(p * 0.33f);
-                        updateSyncBar(globalPct);
-                        if (stepIdx == 0) {
-                            styleSyncStepChip(tvStepMovies, 1);
-                            tvStepMovies.setText("Filmes · " + p + "%");
-                        } else if (stepIdx == 1) {
-                            styleSyncStepChip(tvStepSeries, 1);
-                            tvStepSeries.setText("Séries · " + p + "%");
-                        } else {
-                            styleSyncStepChip(tvStepLive, 1);
-                            tvStepLive.setText("Canais · " + p + "%");
-                        }
-                        if (tvBgSyncPill != null && userDismissedSyncOverlay) {
-                            tvBgSyncPill.setText("Baixando " + nm + " em segundo plano... " + p + "%");
-                            tvBgSyncPill.setVisibility(View.VISIBLE);
-                        }
+                        tvSyncTitle.setText(stage);
+                        updateSyncBar(pct);
+                        tvCountMovies.setText(String.format(Locale.getDefault(), "%,d", mCnt).replace(',', '.'));
+                        tvCountSeries.setText(String.format(Locale.getDefault(), "%,d", sCnt).replace(',', '.'));
+                        tvCountLive.setText(String.format(Locale.getDefault(), "%,d", lCnt).replace(',', '.'));
                     }));
-
-                    sp.edit().putBoolean("loaded_" + t, true).putInt("version", ver).apply();
-
-                    handler.post(() -> {
-                        if (act.isFinishing() || act.isDestroyed()) return;
-                        if (stepIdx == 0) {
-                            styleSyncStepChip(tvStepMovies, 2);
-                            tvStepMovies.setText("Filmes · Pronto");
-                            updateSyncBar(34);
-                            if (!userDismissedSyncOverlay && syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
-                                tvSyncTitle.setText("Filmes prontos para assistir");
-                                tvSyncSub.setText("Você já pode explorar os filmes agora enquanto terminamos de baixar séries e canais.");
-                                btnExploreMoviesNow.setVisibility(View.VISIBLE);
-                                btnExploreMoviesNow.setAlpha(0f);
-                                btnExploreMoviesNow.animate().alpha(1f).setDuration(260L).start();
-                                btnExploreMoviesNow.requestFocus();
+                    sp.edit()
+                            .putBoolean("loaded_0", true)
+                            .putBoolean("loaded_1", true)
+                            .putBoolean("loaded_2", true)
+                            .putInt("version", ver)
+                            .apply();
+                } else {
+                    int[] order = { 1, 2, 0 };
+                    String[] names = { "Filmes", "Séries", "Canais" };
+                    boolean[] flags = { needMovies, needSeries, needLive };
+                    for (int i = 0; i < order.length; i++) {
+                        if (!flags[i] || act.isFinishing() || act.isDestroyed()) continue;
+                        final String nm = names[i];
+                        final int t = order[i];
+                        db.importOnlyType(url, t, sz, (n, pct) -> handler.post(() -> {
+                            if (tvBgSyncPill != null) {
+                                tvBgSyncPill.setText("Organizando " + nm + "... " + Math.max(5, pct) + "%");
                             }
-                        } else if (stepIdx == 1) {
-                            styleSyncStepChip(tvStepSeries, 2);
-                            tvStepSeries.setText("Séries · Pronto");
-                            updateSyncBar(68);
-                        } else {
-                            styleSyncStepChip(tvStepLive, 2);
-                            tvStepLive.setText("Canais · Pronto");
-                            updateSyncBar(100);
-                        }
-                    });
-
-                    loadRowsAsync();
+                        }));
+                        sp.edit().putBoolean("loaded_" + t, true).putInt("version", ver).apply();
+                    }
                 }
+
+                // Carrega toda a Home completa (Hero HD + Top 10 + Serviços + Filmes + Séries + Jogos) ANTES de abrir!
+                loadRowsAsync();
+                try { Thread.sleep(900L); } catch (InterruptedException ignored) {}
             } catch (Exception ignored) {
             } finally {
                 autoImportRunning = false;
                 handler.post(() -> {
                     if (act.isFinishing() || act.isDestroyed()) return;
                     if (tvBgSyncPill != null) tvBgSyncPill.setVisibility(View.GONE);
-                    if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
-                        dismissSyncOverlayToBrowse();
-                    }
+                    finishOnboardingToHome();
                 });
             }
         });
     }
 
     private void updateSyncBar(int pct) {
-        if (syncBarFill == null) return;
         int clamped = Math.max(4, Math.min(100, pct));
-        ViewGroup.LayoutParams lp = syncBarFill.getLayoutParams();
-        if (lp != null) {
-            lp.width = Math.round(dp(440) * (clamped / 100f));
-            syncBarFill.setLayoutParams(lp);
+        if (tvSyncPct != null) tvSyncPct.setText(clamped + "%");
+        if (syncBarFill != null) {
+            ViewGroup.LayoutParams lp = syncBarFill.getLayoutParams();
+            if (lp != null) {
+                lp.width = Math.round(dp(500) * (clamped / 100f));
+                syncBarFill.setLayoutParams(lp);
+            }
         }
     }
 
