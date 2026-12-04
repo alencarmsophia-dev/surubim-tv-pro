@@ -668,6 +668,84 @@ public class ProCinemaHomeHelper {
         loadRowsAsync();
     }
 
+
+    /**
+     * Loader HD 1280x720 (ARGB_8888) compartilhado por Home, Detalhes de Filmes e Séries (ZERO borrão!).
+     */
+    public static void loadHdBackdropStatic(final Activity act, final String rawUrl, final ImageView target,
+                                            final boolean animate, final Runnable onLoaded) {
+        if (act == null || rawUrl == null || rawUrl.isEmpty() || target == null) {
+            if (onLoaded != null) onLoaded.run();
+            return;
+        }
+        final Handler mainH = new Handler(Looper.getMainLooper());
+        final DecelerateInterpolator interp = new DecelerateInterpolator(1.8f);
+        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
+        target.setTag(hdUrl);
+
+        Bitmap cached = HD_CACHE.get(hdUrl);
+        if (cached != null && !cached.isRecycled()) {
+            target.animate().cancel();
+            target.setImageBitmap(cached);
+            if (animate) {
+                target.setAlpha(0.20f);
+                target.animate().alpha(0.92f).setDuration(480L).setInterpolator(interp).start();
+            } else {
+                target.setAlpha(0.92f);
+            }
+            if (onLoaded != null) onLoaded.run();
+            return;
+        }
+
+        AppExecutors.io(() -> {
+            Bitmap bmp = null;
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(hdUrl).openConnection();
+                c.setConnectTimeout(7000);
+                c.setReadTimeout(7000);
+                c.setInstanceFollowRedirects(true);
+                if (c.getResponseCode() == 200) {
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    try (InputStream is = c.getInputStream()) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+                    }
+                    byte[] data = baos.toByteArray();
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                    int inSample = 1;
+                    while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
+                    BitmapFactory.Options o2 = new BitmapFactory.Options();
+                    o2.inSampleSize = inSample;
+                    o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o2);
+                    if (bmp != null) HD_CACHE.put(hdUrl, bmp);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+            }
+            final Bitmap finalBmp = bmp;
+            mainH.post(() -> {
+                if (act.isFinishing() || act.isDestroyed()) return;
+                if (finalBmp != null && !finalBmp.isRecycled() && hdUrl.equals(target.getTag())) {
+                    target.animate().cancel();
+                    target.setImageBitmap(finalBmp);
+                    if (animate) {
+                        target.setAlpha(0.20f);
+                        target.animate().alpha(0.92f).setDuration(480L).setInterpolator(interp).start();
+                    } else {
+                        target.setAlpha(0.92f);
+                    }
+                }
+                if (onLoaded != null) onLoaded.run();
+            });
+        });
+    }
+
     // ==================== LOADER HD NATIVO 1280x720 (ZERO BORRÃO!) ====================
     private void loadHdBackdrop(final String rawUrl, final ImageView target, final boolean animate, final Runnable onLoaded) {
         if (rawUrl == null || rawUrl.isEmpty() || target == null) {
@@ -1425,7 +1503,7 @@ public class ProCinemaHomeHelper {
             try {
                 SharedPreferences sp = ApiClient.prefs(act);
                 String tok = sp.getString("token", "");
-                if (tok == null || tok.isEmpty()) throw new Exception("Sessão expirada. Faça login novamente.");
+                if (tok == null || tok.isEmpty()) { lastErr = new Exception("Sessão expirada. Faça login novamente."); return; }
 
                 for (int attempt = 1; attempt <= 2 && !ok; attempt++) {
                     try {
@@ -1568,6 +1646,17 @@ public class ProCinemaHomeHelper {
                 HorizontalScrollView hsv = (HorizontalScrollView) parent;
                 int targetX = Math.max(0, focusedView.getLeft() - dp(56));
                 hsv.smoothScrollTo(targetX, 0);
+                // Também desliza verticalmente com suavidade para enquadrar a fileira sem pulo brusco
+                if (rowsScroll != null && hsv.getParent() instanceof View) {
+                    View sec = (View) hsv.getParent();
+                    int[] loc = new int[2];
+                    sec.getLocationOnScreen(loc);
+                    int screenH = act.getResources().getDisplayMetrics().heightPixels;
+                    if (loc[1] < dp(72) || loc[1] + sec.getHeight() > screenH - dp(24)) {
+                        int desiredY = Math.max(0, rowsScroll.getScrollY() + loc[1] - dp(110));
+                        rowsScroll.smoothScrollTo(0, desiredY);
+                    }
+                }
                 return;
             }
             cur = parent;

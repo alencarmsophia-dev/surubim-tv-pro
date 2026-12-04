@@ -131,7 +131,7 @@ public class SeriesActivity extends AppCompatActivity {
 
         tvMeta = new TextView(this);
         tvMeta.setText("Série");
-        tvMeta.setTextColor(Color.parseColor("#E8BC66"));
+        tvMeta.setTextColor(Color.parseColor("#F1F5F9"));
         tvMeta.setTextSize(13.5f);
         tvMeta.setLetterSpacing(0.04f);
         tvMeta.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -191,11 +191,11 @@ public class SeriesActivity extends AppCompatActivity {
     }
 
     private void loadTmdbDetails() {
-        if (!seriesLogo.isEmpty()) ImageLoader.get(this).load(seriesLogo, ivBackdrop);
+        ivBackdrop.setAlpha(0f);
         TmdbClient.fetchDetails(this, 2, seriesName, entry -> {
             if (isFinishing() || isDestroyed() || entry == null) return;
             if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                ImageLoader.get(this).load(entry.backdrop, ivBackdrop);
+                ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, true, null);
             }
             StringBuilder meta = new StringBuilder("Série");
             if (entry.year != null && !entry.year.isEmpty()) meta.append("  ·  ").append(entry.year);
@@ -322,7 +322,7 @@ public class SeriesActivity extends AppCompatActivity {
 
                 TextView num = new TextView(this);
                 num.setText(String.format(Locale.US, "T%02d · E%02d", s, Math.max(1, ep.episode)));
-                num.setTextColor(Color.parseColor("#E8BC66"));
+                num.setTextColor(Color.parseColor("#F1F5F9"));
                 num.setTextSize(13f);
                 num.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 row.addView(num, new LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -339,7 +339,7 @@ public class SeriesActivity extends AppCompatActivity {
                 if (saved != null && saved > 15000L) {
                     TextView pTag = new TextView(this);
                     pTag.setText("Em andamento");
-                    pTag.setTextColor(Color.parseColor("#E8BC66"));
+                    pTag.setTextColor(Color.parseColor("#F1F5F9"));
                     pTag.setTextSize(11.5f);
                     row.addView(pTag);
                 }
@@ -427,66 +427,37 @@ public class SeriesActivity extends AppCompatActivity {
         final TextView tv = new TextView(this);
         tv.setText(text);
         tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        tv.setPadding(dp(20), 0, dp(20), 0);
-        tv.setTextSize(12.5f);
-        tv.setLetterSpacing(0.08f);
+        tv.setPadding(dp(22), 0, dp(22), 0);
+        tv.setTextSize(13f);
+        tv.setLetterSpacing(0.06f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setFocusable(true);
         tv.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
 
+        final android.view.animation.DecelerateInterpolator interp = new android.view.animation.DecelerateInterpolator(1.8f);
         final Runnable paint = () -> {
             boolean f = tv.hasFocus();
             GradientDrawable gd = new GradientDrawable();
-            gd.setCornerRadius(dp(10));
-            if (f) {
-                gd.setColor(Color.parseColor(primary ? "#38D9A441" : "#26FFFFFF"));
-                gd.setStroke(dp(2), Color.parseColor("#E8BC66"));
-                tv.setTextColor(Color.parseColor(primary ? "#F5D487" : "#FFFFFF"));
+            gd.setCornerRadius(dp(11));
+            if (primary) {
+                gd.setColor(Color.parseColor(f ? "#FFFFFF" : "#D9E2EC"));
+                tv.setTextColor(Color.parseColor("#05070C"));
             } else {
-                gd.setColor(Color.parseColor(primary ? "#1ED9A441" : "#14FFFFFF"));
-                gd.setStroke(dp(1), Color.parseColor(primary ? "#66E8BC66" : "#28FFFFFF"));
-                tv.setTextColor(Color.parseColor(primary ? "#E8BC66" : "#CBD5E1"));
+                gd.setColor(Color.parseColor(f ? "#38FFFFFF" : "#18FFFFFF"));
+                gd.setStroke(dp(1), Color.parseColor(f ? "#D8FFFFFF" : "#2AFFFFFF"));
+                tv.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#CBD5E1"));
             }
             tv.setBackground(gd);
         };
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
-            tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f).setDuration(130L).start();
+            tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
+                    .setDuration(200L).setInterpolator(interp).start();
+            if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 8f : 1f);
         });
         return tv;
-    }
-
-    private void styleSeasonPill(TextView tv, boolean selected, boolean focused) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(dp(99));
-        if (focused) {
-            gd.setColor(Color.parseColor("#30D9A441"));
-            gd.setStroke(dp(2), Color.parseColor("#E8BC66"));
-            tv.setTextColor(Color.WHITE);
-        } else if (selected) {
-            gd.setColor(Color.parseColor("#1ED9A441"));
-            gd.setStroke(dp(1), Color.parseColor("#66E8BC66"));
-            tv.setTextColor(Color.parseColor("#E8BC66"));
-        } else {
-            gd.setColor(Color.parseColor("#14FFFFFF"));
-            tv.setTextColor(Color.parseColor("#CBD5E1"));
-        }
-        tv.setBackground(gd);
-    }
-
-    private void styleEpRow(LinearLayout row, boolean focused) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(dp(10));
-        if (focused) {
-            gd.setColor(Color.parseColor("#26D9A441"));
-            gd.setStroke(dp(2), Color.parseColor("#E8BC66"));
-        } else {
-            gd.setColor(Color.parseColor("#12FFFFFF"));
-            gd.setStroke(dp(1), Color.parseColor("#18FFFFFF"));
-        }
-        row.setBackground(gd);
     }
 
     private int dp(int v) {

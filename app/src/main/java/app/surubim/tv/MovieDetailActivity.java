@@ -184,11 +184,11 @@ public class MovieDetailActivity extends AppCompatActivity {
     }
 
     private void loadDetails() {
-        if (!movieLogo.isEmpty()) ImageLoader.get(this).load(movieLogo, ivBackdrop);
+        ivBackdrop.setAlpha(0f);
         TmdbClient.fetchDetails(this, 1, movieTitle, movieGroup, entry -> {
             if (isFinishing() || isDestroyed() || entry == null) return;
             if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                ImageLoader.get(this).load(entry.backdrop, ivBackdrop);
+                ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, true, null);
             }
             StringBuilder meta = new StringBuilder("Filme");
             if (!movieGroup.isEmpty()) meta.append("  ·  ").append(movieGroup);
@@ -262,33 +262,35 @@ public class MovieDetailActivity extends AppCompatActivity {
         final TextView tv = new TextView(this);
         tv.setText(text);
         tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        tv.setPadding(dp(20), 0, dp(20), 0);
-        tv.setTextSize(12.5f);
-        tv.setLetterSpacing(0.08f);
+        tv.setPadding(dp(22), 0, dp(22), 0);
+        tv.setTextSize(13f);
+        tv.setLetterSpacing(0.06f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setFocusable(true);
         tv.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
 
+        final android.view.animation.DecelerateInterpolator interp = new android.view.animation.DecelerateInterpolator(1.8f);
         final Runnable paint = () -> {
             boolean f = tv.hasFocus();
             GradientDrawable gd = new GradientDrawable();
-            gd.setCornerRadius(dp(10));
-            if (f) {
-                gd.setColor(Color.parseColor(primary ? "#38D9A441" : "#26FFFFFF"));
-                gd.setStroke(dp(2), Color.parseColor("#E8BC66"));
-                tv.setTextColor(Color.parseColor(primary ? "#F5D487" : "#FFFFFF"));
+            gd.setCornerRadius(dp(11));
+            if (primary) {
+                gd.setColor(Color.parseColor(f ? "#FFFFFF" : "#D9E2EC"));
+                tv.setTextColor(Color.parseColor("#05070C"));
             } else {
-                gd.setColor(Color.parseColor(primary ? "#1ED9A441" : "#14FFFFFF"));
-                gd.setStroke(dp(1), Color.parseColor(primary ? "#66E8BC66" : "#28FFFFFF"));
-                tv.setTextColor(Color.parseColor(primary ? "#E8BC66" : "#CBD5E1"));
+                gd.setColor(Color.parseColor(f ? "#38FFFFFF" : "#18FFFFFF"));
+                gd.setStroke(dp(1), Color.parseColor(f ? "#D8FFFFFF" : "#2AFFFFFF"));
+                tv.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#CBD5E1"));
             }
             tv.setBackground(gd);
         };
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
-            tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f).setDuration(130L).start();
+            tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
+                    .setDuration(200L).setInterpolator(interp).start();
+            if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 8f : 1f);
         });
         return tv;
     }

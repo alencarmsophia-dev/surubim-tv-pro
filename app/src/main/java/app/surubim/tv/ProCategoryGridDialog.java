@@ -81,7 +81,7 @@ public class ProCategoryGridDialog {
         final TextView btnMore = new TextView(act);
         btnMore.setText("Carregar mais");
         btnMore.setGravity(Gravity.CENTER);
-        btnMore.setTextColor(Color.parseColor("#E8BC66"));
+        btnMore.setTextColor(Color.parseColor("#F1F5F9"));
         btnMore.setTextSize(13.5f);
         btnMore.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         btnMore.setPadding(dp(act, 28), dp(act, 10), dp(act, 28), dp(act, 10));
@@ -263,7 +263,7 @@ public class ProCategoryGridDialog {
         GradientDrawable gd = new GradientDrawable();
         gd.setCornerRadius(dp(act, 99));
         gd.setColor(Color.parseColor(focused ? "#30D9A441" : "#18D9A441"));
-        gd.setStroke(dp(act, focused ? 2 : 1), Color.parseColor("#E8BC66"));
+        gd.setStroke(dp(act, focused ? 2 : 1), Color.parseColor("#F1F5F9"));
         tv.setBackground(gd);
     }
 

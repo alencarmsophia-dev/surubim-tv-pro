@@ -316,7 +316,7 @@ public class ProSearchDialog {
         GradientDrawable gd = new GradientDrawable();
         gd.setCornerRadius(dp(act, 7));
         if (focused) {
-            gd.setColor(Color.parseColor("#E8BC66"));
+            gd.setColor(Color.parseColor("#F1F5F9"));
             tv.setTextColor(Color.parseColor("#0A0D14"));
         } else {
             gd.setColor(Color.parseColor("#161D2E"));
@@ -331,12 +331,12 @@ public class ProSearchDialog {
         gd.setCornerRadius(dp(act, 8));
         if (focused) {
             gd.setColor(Color.parseColor("#2AD9A441"));
-            gd.setStroke(dp(act, 1), Color.parseColor("#E8BC66"));
+            gd.setStroke(dp(act, 1), Color.parseColor("#F1F5F9"));
             tv.setTextColor(Color.WHITE);
         } else if (selected) {
             gd.setColor(Color.parseColor("#1ED9A441"));
             gd.setStroke(dp(act, 1), Color.parseColor("#66E8BC66"));
-            tv.setTextColor(Color.parseColor("#E8BC66"));
+            tv.setTextColor(Color.parseColor("#F1F5F9"));
         } else {
             gd.setColor(Color.parseColor("#111726"));
             tv.setTextColor(Color.parseColor("#CBD5E1"));
