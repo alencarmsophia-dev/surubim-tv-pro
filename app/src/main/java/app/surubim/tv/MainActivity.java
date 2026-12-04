@@ -95,6 +95,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         searchHandler.removeCallbacksAndMessages(null);

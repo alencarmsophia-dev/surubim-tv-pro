@@ -2091,7 +2091,13 @@ public class ProCinemaHomeHelper {
                     tvHeroOverview.setText(entry.overview);
                 }
                 if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                    loadHdBackdrop(entry.backdrop, ivHeroBg, animate, onReady);
+                    loadHdBackdrop(entry.backdrop, ivHeroBg, animate, () -> {
+                        // Ken Burns sutil estilo Apple TV+ (zoom bem lento 1.00x -> 1.045x em 14s)
+                        ivHeroBg.setScaleX(1.0f);
+                        ivHeroBg.setScaleY(1.0f);
+                        ivHeroBg.animate().scaleX(1.045f).scaleY(1.045f).setDuration(14000L).start();
+                        if (onReady != null) onReady.run();
+                    });
                     return;
                 }
             }

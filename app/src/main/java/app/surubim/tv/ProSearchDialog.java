@@ -20,6 +20,7 @@ import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -106,6 +107,16 @@ public class ProSearchDialog {
         tvStatus.setTextSize(12.5f);
         tvStatus.setPadding(dp(act, 4), 0, 0, dp(act, 10));
         rightCol.addView(tvStatus);
+
+        // Histórico das últimas 6 buscas recentes (pílulas clicáveis rápidas)
+        final HorizontalScrollView histScroll = new HorizontalScrollView(act);
+        histScroll.setHorizontalScrollBarEnabled(false);
+        final LinearLayout histRow = new LinearLayout(act);
+        histRow.setOrientation(LinearLayout.HORIZONTAL);
+        histRow.setPadding(dp(act, 2), 0, dp(act, 8), dp(act, 10));
+        histScroll.addView(histRow);
+        histScroll.setVisibility(View.GONE);
+        rightCol.addView(histScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView gridScroll = new ScrollView(act);
         gridScroll.setVerticalScrollBarEnabled(false);
@@ -223,6 +234,7 @@ public class ProSearchDialog {
                             });
                         }
                         card.setOnClickListener(v -> {
+                            saveRecentSearch(act, query.toString().trim());
                             dlg.dismiss();
                             if (onPick != null) onPick.onPick(it);
                         });
@@ -359,6 +371,7 @@ public class ProSearchDialog {
         dlg.setOnDismissListener(d -> h.removeCallbacksAndMessages(null));
         dlg.setContentView(root);
         dlg.show();
+        renderRecentChips(act, histScroll, histRow, query, doSearch[0]);
         if (firstKeyRef[0] != null) firstKeyRef[0].requestFocus();
         doSearch[0].run();
     }
@@ -417,6 +430,72 @@ public class ProSearchDialog {
         card.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
                 .setDuration(180L).setInterpolator(interp).start();
         if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 8f : 1f);
+    }
+
+
+    private static void saveRecentSearch(Activity act, String q) {
+        if (q == null || q.length() < 2) return;
+        android.content.SharedPreferences sp = ApiClient.prefs(act);
+        String raw = sp.getString("pro_recent_searches", "");
+        List<String> list = new ArrayList<>();
+        list.add(q);
+        if (raw != null && !raw.isEmpty()) {
+            for (String s : raw.split("\\|")) {
+                String t = s.trim();
+                if (!t.isEmpty() && !t.equalsIgnoreCase(q) && list.size() < 6) list.add(t);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) sb.append("|");
+            sb.append(list.get(i));
+        }
+        sp.edit().putString("pro_recent_searches", sb.toString()).apply();
+    }
+
+    private static void renderRecentChips(final Activity act, HorizontalScrollView scroll, LinearLayout row,
+                                          final StringBuilder query, final Runnable onRun) {
+        row.removeAllViews();
+        String raw = ApiClient.prefs(act).getString("pro_recent_searches", "");
+        if (raw == null || raw.trim().isEmpty()) {
+            scroll.setVisibility(View.GONE);
+            return;
+        }
+        String[] parts = raw.split("\\|");
+        int added = 0;
+        for (String p : parts) {
+            final String term = p.trim();
+            if (term.isEmpty()) continue;
+            final TextView chip = new TextView(act);
+            chip.setText("↺  " + term);
+            chip.setTextSize(12f);
+            chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            chip.setPadding(dp(act, 12), dp(act, 6), dp(act, 12), dp(act, 6));
+            chip.setFocusable(true);
+            chip.setClickable(true);
+            if (Build.VERSION.SDK_INT >= 26) chip.setDefaultFocusHighlightEnabled(false);
+            final Runnable paint = () -> {
+                boolean f = chip.hasFocus();
+                GradientDrawable g = new GradientDrawable();
+                g.setCornerRadius(dp(act, 99));
+                g.setColor(Color.parseColor(f ? "#FFFFFF" : "#16FFFFFF"));
+                g.setStroke(dp(act, 1), Color.parseColor(f ? "#FFFFFF" : "#26FFFFFF"));
+                chip.setTextColor(Color.parseColor(f ? "#05070C" : "#CBD5E1"));
+                chip.setBackground(g);
+            };
+            paint.run();
+            chip.setOnFocusChangeListener((v, has) -> paint.run());
+            chip.setOnClickListener(v -> {
+                query.setLength(0);
+                query.append(term);
+                if (onRun != null) onRun.run();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (added > 0) lp.leftMargin = dp(act, 8);
+            row.addView(chip, lp);
+            added++;
+        }
+        scroll.setVisibility(added > 0 ? View.VISIBLE : View.GONE);
     }
 
     private static int dp(Activity act, int v) {

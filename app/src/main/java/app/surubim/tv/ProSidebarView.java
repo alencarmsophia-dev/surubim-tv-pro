@@ -349,9 +349,30 @@ public class ProSidebarView extends FrameLayout {
     }
 
     private boolean handleSideKey(View v, int keyCode, KeyEvent ev) {
-        if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+        if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
             if (listener != null) listener.onExitRight();
             return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+            // Mantém o foco preso no menu ao apertar para a esquerda
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            boolean hasProfile = profileRow != null && profileRow.getVisibility() == View.VISIBLE;
+            View firstNav = !navItems.isEmpty() ? navItems.get(0) : null;
+            View topMost = hasProfile ? profileRow : firstNav;
+            if (v == topMost) return true;
+            if (hasProfile && v == firstNav) {
+                profileRow.requestFocus();
+                return true;
+            }
+            return false;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            View bottomMost = !navItems.isEmpty() ? navItems.get(navItems.size() - 1) : null;
+            if (v == bottomMost) return true;
+            return false;
         }
         return false;
     }

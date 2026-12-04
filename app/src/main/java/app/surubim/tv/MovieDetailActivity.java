@@ -17,11 +17,15 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Tela de Detalhes de Filme — SURUBIM TV Pro (v1.2.3):
@@ -51,6 +55,8 @@ public class MovieDetailActivity extends AppCompatActivity {
     private TextView btnPlay;
     private TextView btnFav;
     private TextView btnClearProg;
+    private LinearLayout similarSection;
+    private LinearLayout similarRow;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -197,8 +203,41 @@ public class MovieDetailActivity extends AppCompatActivity {
         b3Lp.topMargin = dp(10);
         col.addView(btnClearProg, b3Lp);
 
-        root.addView(col, new FrameLayout.LayoutParams(
-                Math.round(sw * 0.58f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+        similarSection = new LinearLayout(this);
+        similarSection.setOrientation(LinearLayout.VERTICAL);
+        similarSection.setPadding(0, dp(36), 0, dp(16));
+        similarSection.setVisibility(View.GONE);
+        similarSection.setClipChildren(false);
+        similarSection.setClipToPadding(false);
+
+        TextView simHdr = new TextView(this);
+        simHdr.setText("Você também pode gostar");
+        simHdr.setTextColor(Color.parseColor("#F1F5F9"));
+        simHdr.setTextSize(16f);
+        simHdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        simHdr.setPadding(dp(2), 0, 0, dp(12));
+        similarSection.addView(simHdr);
+
+        HorizontalScrollView simScroll = new HorizontalScrollView(this);
+        simScroll.setHorizontalScrollBarEnabled(false);
+        simScroll.setClipChildren(false);
+        simScroll.setClipToPadding(false);
+        similarRow = new LinearLayout(this);
+        similarRow.setOrientation(LinearLayout.HORIZONTAL);
+        similarRow.setClipChildren(false);
+        similarRow.setClipToPadding(false);
+        similarRow.setPadding(dp(2), dp(8), dp(40), dp(12));
+        simScroll.addView(similarRow);
+        similarSection.addView(simScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        col.addView(similarSection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView detailScroll = new ScrollView(this);
+        detailScroll.setVerticalScrollBarEnabled(false);
+        detailScroll.setClipChildren(false);
+        detailScroll.setClipToPadding(false);
+        detailScroll.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(detailScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Overlay de carregamento paciente (~3s) para entrada cinematográfica já 100% pronta
         loaderOverlay = buildPatientOverlay("Carregando filme...");
@@ -285,6 +324,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         // Trava paciente máxima de 3,0 segundos para nunca travar em redes lentas
         handler.postDelayed(this::revealSmooth, 3000L);
 
+        loadSimilarMoviesAsync();
         TmdbClient.fetchDetails(this, 1, movieTitle, movieGroup, entry -> {
             if (isFinishing() || isDestroyed()) return;
             if (entry != null) {
@@ -357,6 +397,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         i.putExtra("group", movieGroup);
         i.putExtra("logo", movieLogo);
         startActivity(i);
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
     private TextView makeStackBtn(String text, final boolean primary) {
@@ -394,6 +435,84 @@ public class MovieDetailActivity extends AppCompatActivity {
             if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 8f : 1f);
         });
         return tv;
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    }
+
+    private void loadSimilarMoviesAsync() {
+        AppExecutors.io(() -> {
+            CatalogDb db = CatalogDb.get(this);
+            List<CatalogDb.Item> raw = !movieGroup.isEmpty() ? db.queryPage(1, movieGroup, 16, 0) : db.queryPage(1, null, 16, 0);
+            final List<CatalogDb.Item> sim = new ArrayList<>();
+            if (raw != null) {
+                for (CatalogDb.Item it : raw) {
+                    if (it == null || it.name == null) continue;
+                    if (CatalogDb.stripYear2000(it.name).equalsIgnoreCase(movieTitle)) continue;
+                    sim.add(it);
+                    if (sim.size() >= 10) break;
+                }
+            }
+            handler.post(() -> {
+                if (isFinishing() || isDestroyed() || sim.isEmpty()) return;
+                similarRow.removeAllViews();
+                similarSection.setVisibility(View.VISIBLE);
+                for (int i = 0; i < sim.size(); i++) {
+                    final CatalogDb.Item it = sim.get(i);
+                    final boolean isLast = (i == sim.size() - 1);
+                    final FrameLayout card = new FrameLayout(this);
+                    card.setFocusable(true);
+                    card.setClickable(true);
+                    card.setBackgroundColor(Color.parseColor("#111726"));
+                    if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
+                    if (Build.VERSION.SDK_INT >= 21) {
+                        card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                            @Override public void getOutline(View v, android.graphics.Outline o) {
+                                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(10));
+                            }
+                        });
+                        card.setClipToOutline(true);
+                    }
+                    ImageView iv = new ImageView(this);
+                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    card.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    TmdbClient.loadProPoster(this, 1, it.name, it.grp, it.logo, iv);
+
+                    final Runnable paint = () -> {
+                        boolean f = card.hasFocus();
+                        GradientDrawable g = new GradientDrawable();
+                        g.setColor(Color.TRANSPARENT);
+                        g.setCornerRadius(dp(10));
+                        g.setStroke(dp(f ? 3 : 1), Color.parseColor(f ? "#F8FAFC" : "#1EFFFFFF"));
+                        if (Build.VERSION.SDK_INT >= 23) card.setForeground(g);
+                    };
+                    paint.run();
+                    card.setOnFocusChangeListener((v, has) -> {
+                        paint.run();
+                        v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
+                    });
+                    if (isLast) {
+                        card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
+                    }
+                    card.setOnClickListener(v -> {
+                        Intent ni = new Intent(this, MovieDetailActivity.class);
+                        ni.putExtra("title", it.name);
+                        ni.putExtra("url", it.url);
+                        ni.putExtra("logo", it.logo);
+                        ni.putExtra("group", it.grp);
+                        startActivity(ni);
+                        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+                        finish();
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(136), dp(202));
+                    if (i > 0) lp.leftMargin = dp(14);
+                    similarRow.addView(card, lp);
+                }
+            });
+        });
     }
 
     private String fmtTime(long ms) {
