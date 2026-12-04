@@ -63,8 +63,8 @@ public class ProCategoryGridDialog {
 
         ScrollView scroll = new ScrollView(act);
         scroll.setVerticalScrollBarEnabled(false);
-        scroll.setClipChildren(false);
-        scroll.setClipToPadding(false);
+        scroll.setClipChildren(true);
+        scroll.setClipToPadding(true);
         // Evita recorte da borda dourada no foco 1.06x
         LinearLayout inner = new LinearLayout(act);
         inner.setOrientation(LinearLayout.VERTICAL);
@@ -128,7 +128,6 @@ public class ProCategoryGridDialog {
 
                     card.setOnFocusChangeListener((v, has) -> styleCard(act, card, has));
                     card.setOnClickListener(v -> {
-                        dlg.dismiss();
                         if (onPick != null) onPick.onPick(it);
                     });
 
@@ -180,8 +179,8 @@ public class ProCategoryGridDialog {
 
         ScrollView scroll = new ScrollView(act);
         scroll.setVerticalScrollBarEnabled(false);
-        scroll.setClipChildren(false);
-        scroll.setClipToPadding(false);
+        scroll.setClipChildren(true);
+        scroll.setClipToPadding(true);
 
         GridLayout grid = new GridLayout(act);
         grid.setColumnCount(5);
@@ -225,7 +224,6 @@ public class ProCategoryGridDialog {
                 if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 12f : 0f);
             });
             card.setOnClickListener(v -> {
-                dlg.dismiss();
                 if (onPick != null) onPick.onPick(it);
             });
 
@@ -251,13 +249,30 @@ public class ProCategoryGridDialog {
     }
 
     private static void styleCard(Activity act, FrameLayout card, boolean focused) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(Color.parseColor("#111726"));
-        gd.setCornerRadius(dp(act, 7));
-        gd.setStroke(dp(act, focused ? 2 : 1), Color.parseColor(focused ? "#E8BC66" : "#1EFFFFFF"));
-        card.setBackground(gd);
-        card.animate().scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f).setDuration(130L).start();
-        if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 8f : 1f);
+        int rad = dp(act, 10);
+        if (Build.VERSION.SDK_INT >= 23) {
+            if (focused) {
+                GradientDrawable innerGap = new GradientDrawable();
+                innerGap.setColor(Color.TRANSPARENT);
+                innerGap.setCornerRadius(rad);
+                innerGap.setStroke(dp(act, 4), Color.parseColor("#E605070C"));
+
+                GradientDrawable outerRing = new GradientDrawable();
+                outerRing.setColor(Color.TRANSPARENT);
+                outerRing.setCornerRadius(rad);
+                outerRing.setStroke(Math.max(2, Math.round(2.5f * act.getResources().getDisplayMetrics().density)), Color.parseColor("#FFFFFF"));
+
+                card.setForeground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ innerGap, outerRing }));
+            } else {
+                GradientDrawable idle = new GradientDrawable();
+                idle.setColor(Color.TRANSPARENT);
+                idle.setCornerRadius(rad);
+                idle.setStroke(dp(act, 1), Color.parseColor("#18FFFFFF"));
+                card.setForeground(idle);
+            }
+        }
+        card.animate().scaleX(focused ? 1.05f : 1f).scaleY(focused ? 1.05f : 1f).setDuration(160L).start();
+        if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 14f : 1f);
     }
 
     private static void styleMore(Activity act, TextView tv, boolean focused) {

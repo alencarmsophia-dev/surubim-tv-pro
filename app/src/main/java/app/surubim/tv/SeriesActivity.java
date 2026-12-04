@@ -431,7 +431,6 @@ public class SeriesActivity extends AppCompatActivity {
                         ni.putExtra("logo", it.logo);
                         startActivity(ni);
                         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
-                        finish();
                     });
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(136), dp(202));
                     if (i > 0) lp.leftMargin = dp(14);
