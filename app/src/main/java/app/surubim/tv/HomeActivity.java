@@ -513,14 +513,15 @@ public class HomeActivity extends AppCompatActivity {
                 .putLong("tv_upd_until", System.currentTimeMillis() + 24L * 3600L * 1000L).apply();
         ProCinemaDialog.showConfirm(
                 this,
+                "ATUALIZAÇÃO",
                 "Atualização disponível",
                 "Nova versão do Surubim TV Pro" + (name.isEmpty() ? "" : " (" + name + ")") + " pronta para instalar direto pelo app.",
                 "Baixar e instalar",
-                "Depois",
                 () -> {
                     snooze.run();
                     AppUpdater.downloadAndInstall(this, url, name);
                 },
+                "Depois",
                 snooze
         );
     }

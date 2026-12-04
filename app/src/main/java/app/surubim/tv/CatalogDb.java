@@ -35,11 +35,39 @@ public class CatalogDb extends SQLiteOpenHelper {
         return instance;
     }
 
+    private final Context appCtx;
     private volatile boolean seriesIndexReady = false;
+    private final java.util.concurrent.atomic.AtomicBoolean episodesImporting = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final Object stageFileLock = new Object();
 
     private CatalogDb(Context ctx) {
         super(ctx, DB_NAME, null, DB_VER);
+        this.appCtx = ctx.getApplicationContext();
         try { setWriteAheadLoggingEnabled(true); } catch (Exception ignored) {}
+    }
+
+    private java.io.File getEpisodesStageFile() {
+        return new java.io.File(appCtx.getCacheDir(), "catalog_episodes_stage.ndjson.gz");
+    }
+
+    private static long fnv64(String s) {
+        long h = 0xcbf29ce484222325L;
+        if (s == null) return h;
+        for (int i = 0; i < s.length(); i++) {
+            h ^= s.charAt(i);
+            h *= 0x100000001b3L;
+        }
+        return h;
+    }
+
+    private static long episodeDedupKey(String sName, int season, int episode, String url) {
+        if (sName != null && !sName.isEmpty() && season > 0 && episode > 0) {
+            long h = fnv64(sName.toLowerCase(Locale.ROOT));
+            h ^= ((long) season * 0x9e3779b97f4a7c15L);
+            h ^= ((long) episode * 0xbf58476d1ce4e5b9L);
+            return h;
+        }
+        return fnv64(url);
     }
 
     @Override
@@ -54,9 +82,9 @@ public class CatalogDb extends SQLiteOpenHelper {
                 "series_name TEXT," +
                 "season INTEGER DEFAULT 0," +
                 "episode INTEGER DEFAULT 0)");
-        db.execSQL("CREATE INDEX idx_type_grp ON items(type, grp)");
-        db.execSQL("CREATE INDEX idx_type_series ON items(type, series_name)");
-        db.execSQL("CREATE INDEX idx_name ON items(name)");
+        db.execSQL("CREATE INDEX idx_type_grp ON items(type, grp) WHERE type IN (0, 1)");
+        db.execSQL("CREATE INDEX idx_type_series ON items(series_name) WHERE type = 2");
+        db.execSQL("CREATE INDEX idx_name ON items(name) WHERE type IN (0, 1)");
 
         db.execSQL("CREATE TABLE favorites (" +
                 "item_key TEXT PRIMARY KEY," +
@@ -395,14 +423,32 @@ public class CatalogDb extends SQLiteOpenHelper {
     }
 
     private int[] importStreamIntoTables(String catalogUrl, long expectedBytes, boolean shadowMode, SinglePassProgress cb) throws Exception {
+        if (!shadowMode) {
+            return importFirstLoginTwoPhase(catalogUrl, expectedBytes, cb);
+        }
+        return importShadowDeduplicated(catalogUrl, expectedBytes, cb);
+    }
+
+    /**
+     * ESTRATÉGIA 2 FASES (1º ACESSO EM ~5-8 SEGUNDOS):
+     * - Fase 1 (imediata): baixa o .gz local, grava Canais + Filmes (deduplicados) e monta a tabela
+     *   series_index (~8 mil séries únicas) SEM travar a tela gravando 360 mil episódios!
+     * - Fase 2 (invisível em background): importa episódios deduplicados do arquivo local em lotes suaves
+     *   e cria o índice parcial só de séries. Se o usuário abrir uma série antes da Fase 2 acabar,
+     *   getEpisodes() lê os episódios daquela série direto do arquivo local instantaneamente!
+     */
+    private int[] importFirstLoginTwoPhase(String catalogUrl, long expectedBytes, SinglePassProgress cb) throws Exception {
         SQLiteDatabase db = getWritableDatabase();
         if (cb != null) cb.onProgress(0, 0, 0, 4, "Conectando ao servidor do catálogo...");
+
+        java.io.File stageFile = getEpisodesStageFile();
+        java.io.File tmpFile = new java.io.File(appCtx.getCacheDir(), "catalog_episodes_stage.tmp");
 
         HttpURLConnection conn = (HttpURLConnection) new URL(catalogUrl).openConnection();
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(90000);
         conn.setInstanceFollowRedirects(true);
-        conn.setRequestProperty("User-Agent", "SurubimTVPro/1.2.9");
+        conn.setRequestProperty("User-Agent", "SurubimTVPro/1.5.1");
         conn.setRequestProperty("Accept-Encoding", "identity");
         int code = conn.getResponseCode();
         if (code != 200) {
@@ -412,50 +458,64 @@ public class CatalogDb extends SQLiteOpenHelper {
 
         long httpLen = conn.getContentLengthLong();
         long totalLen = httpLen > 0 ? httpLen : (expectedBytes > 0 ? expectedBytes : 0L);
+        long downloaded = 0L;
+        long lastProgressMs = 0L;
 
-        final String itemsTbl = shadowMode ? "items_next" : "items";
-        final String sidxTbl = shadowMode ? "series_index_next" : "series_index";
-
-        if (!shadowMode) {
-            try { db.execSQL("PRAGMA synchronous = OFF"); } catch (Exception ignored) {}
-            try { db.execSQL("PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
-            try { db.execSQL("PRAGMA cache_size = -24000"); } catch (Exception ignored) {}
-            try { db.execSQL("DROP INDEX IF EXISTS idx_type_grp"); } catch (Exception ignored) {}
-            try { db.execSQL("DROP INDEX IF EXISTS idx_type_series"); } catch (Exception ignored) {}
-            try { db.execSQL("DROP INDEX IF EXISTS idx_name"); } catch (Exception ignored) {}
-            db.delete("items", null, null);
-        } else {
-            db.execSQL("DROP TABLE IF EXISTS items_next");
-            db.execSQL("DROP TABLE IF EXISTS series_index_next");
-            db.execSQL("CREATE TABLE items_next (" +
-                    "id INTEGER PRIMARY KEY AUTOINCREMENT," +
-                    "type INTEGER NOT NULL," +
-                    "name TEXT NOT NULL," +
-                    "url TEXT NOT NULL," +
-                    "logo TEXT," +
-                    "grp TEXT," +
-                    "series_name TEXT," +
-                    "season INTEGER DEFAULT 0," +
-                    "episode INTEGER DEFAULT 0)");
-            db.execSQL("CREATE TABLE series_index_next (" +
-                    "series_name TEXT PRIMARY KEY," +
-                    "grp TEXT," +
-                    "logo TEXT," +
-                    "sample_url TEXT)");
+        // FASE 1A: Baixa o arquivo compactado uma única vez para o cache local (5% -> 42%)
+        try (InputStream is = new BufferedInputStream(conn.getInputStream(), 65536);
+             java.io.FileOutputStream fos = new java.io.FileOutputStream(tmpFile)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = is.read(buf)) > 0) {
+                fos.write(buf, 0, n);
+                downloaded += n;
+                long now = System.currentTimeMillis();
+                if (cb != null && now - lastProgressMs >= 160) {
+                    lastProgressMs = now;
+                    int pct = totalLen > 0
+                            ? (int) Math.min(42, Math.max(6, 5 + (downloaded * 37L) / totalLen))
+                            : (int) Math.min(40, 8 + (downloaded / (512L * 1024L)));
+                    cb.onProgress(0, 0, 0, pct, "Baixando catálogo compactado...");
+                }
+            }
+            fos.flush();
+        } finally {
+            conn.disconnect();
         }
+
+        synchronized (stageFileLock) {
+            if (stageFile.exists()) stageFile.delete();
+            if (!tmpFile.renameTo(stageFile)) {
+                throw new Exception("Falha ao preparar arquivo local do catálogo");
+            }
+        }
+
+        if (cb != null) cb.onProgress(0, 0, 0, 44, "Organizando filmes, canais e séries...");
+
+        try { db.execSQL("PRAGMA synchronous = OFF"); } catch (Exception ignored) {}
+        try { db.execSQL("PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
+        try { db.execSQL("PRAGMA cache_size = -24000"); } catch (Exception ignored) {}
+        try { db.execSQL("DROP INDEX IF EXISTS idx_type_grp"); } catch (Exception ignored) {}
+        try { db.execSQL("DROP INDEX IF EXISTS idx_type_series"); } catch (Exception ignored) {}
+        try { db.execSQL("DROP INDEX IF EXISTS idx_name"); } catch (Exception ignored) {}
+        db.delete("items", null, null);
 
         int liveCnt = 0;
         int movieCnt = 0;
-        int seriesCnt = 0;
-        int totalCnt = 0;
         int scanned = 0;
         Map<String, Boolean> grpBlockedCache = new HashMap<>(256);
-        // Monta índice de séries em RAM durante a leitura (~3.000 séries = <1MB RAM, elimina GROUP BY de 150k linhas!)
-        Map<String, String[]> seriesIndexMem = new HashMap<>(4096);
-        final long[] bytesRead = {0};
-        long lastProgressMs = 0;
+        Map<String, String[]> seriesIndexMem = new HashMap<>(8192);
+        java.util.HashSet<Long> seenVodUrls = new java.util.HashSet<>(32768);
+        final long fileTotal = Math.max(1L, stageFile.length());
+        final long[] bytesRead = {0L};
 
-        InputStream raw = new BufferedInputStream(conn.getInputStream(), 65536) {
+        SQLiteStatement stmt = db.compileStatement(
+                "INSERT INTO items(type,name,url,logo,grp,series_name,season,episode) VALUES(?,?,?,?,?,?,?,?)");
+        String[] pStr = new String[5];
+        int[] pInt = new int[3];
+        boolean completed = false;
+
+        InputStream raw = new BufferedInputStream(new java.io.FileInputStream(stageFile), 65536) {
             @Override
             public int read(byte[] b, int off, int len) throws java.io.IOException {
                 int r = super.read(b, off, len);
@@ -464,16 +524,7 @@ public class CatalogDb extends SQLiteOpenHelper {
             }
         };
 
-        SQLiteStatement stmt = db.compileStatement(
-                "INSERT INTO " + itemsTbl + "(type,name,url,logo,grp,series_name,season,episode) VALUES(?,?,?,?,?,?,?,?)");
-
-        String[] pStr = new String[5];
-        int[] pInt = new int[3];
-        boolean completed = false;
-
-        if (shadowMode) db.beginTransactionNonExclusive();
-        else db.beginTransaction();
-
+        db.beginTransaction();
         try (BufferedReader br = new BufferedReader(
                 new InputStreamReader(new GZIPInputStream(raw, 65536), StandardCharsets.UTF_8), 65536)) {
             String line;
@@ -481,17 +532,12 @@ public class CatalogDb extends SQLiteOpenHelper {
                 int len = line.length();
                 if (len < 6 || line.charAt(0) != '[') continue;
                 scanned++;
-                if ((scanned & 2047) == 0 && cb != null) {
+                if ((scanned & 4095) == 0 && cb != null) {
                     long now = System.currentTimeMillis();
                     if (now - lastProgressMs >= 160) {
                         lastProgressMs = now;
-                        int pct = totalLen > 0
-                                ? (int) Math.min(86, Math.max(6, (bytesRead[0] * 86L) / totalLen))
-                                : Math.min(84, 8 + (totalCnt / 1800));
-                        String st = (pct < 30) ? "Baixando filmes e lançamentos..."
-                                : (pct < 70) ? "Organizando filmes, séries e canais..."
-                                : "Finalizando gravação rápida...";
-                        cb.onProgress(movieCnt, seriesCnt, liveCnt, pct, st);
+                        int pct = (int) Math.min(88, 44 + (bytesRead[0] * 44L) / fileTotal);
+                        cb.onProgress(movieCnt, seriesIndexMem.size(), liveCnt, pct, "Preparando filmes, canais e índice de séries...");
                     }
                 }
                 char tc = line.charAt(1);
@@ -499,7 +545,6 @@ public class CatalogDb extends SQLiteOpenHelper {
 
                 int type;
                 String rawName, url, logo, grp, sName;
-                int season, episode;
                 if (parseCatalogLineFast(line, pStr, pInt)) {
                     type = pInt[0];
                     rawName = pStr[0];
@@ -507,8 +552,6 @@ public class CatalogDb extends SQLiteOpenHelper {
                     logo = pStr[2];
                     grp = pStr[3];
                     sName = pStr[4];
-                    season = pInt[1];
-                    episode = pInt[2];
                 } else {
                     try {
                         JSONArray a = new JSONArray(line);
@@ -519,24 +562,39 @@ public class CatalogDb extends SQLiteOpenHelper {
                         logo = a.optString(3, "");
                         grp = a.optString(4, "Geral");
                         sName = a.optString(5, "");
-                        season = a.optInt(6, 0);
-                        episode = a.optInt(7, 0);
                     } catch (Exception ignored) {
                         continue;
                     }
                 }
 
-                String name = (type == 0) ? rawName : stripYear2000(rawName);
-                if (name.isEmpty() || url.isEmpty()) continue;
+                if (url == null || url.isEmpty()) continue;
                 if (grp == null || grp.isEmpty()) grp = "Geral";
-                if (type == 2 && (sName == null || sName.isEmpty())) sName = name;
 
                 Boolean gb = grpBlockedCache.get(grp);
                 if (gb == null) {
                     gb = ContentFilter.isGroupBlocked(grp);
                     grpBlockedCache.put(grp, gb);
                 }
-                if (gb || ContentFilter.isItemTextBlocked(name, sName)) continue;
+                if (gb) continue;
+
+                if (type == 2) {
+                    // FASE 1: Só cataloga a série única em RAM (zero escrita dos 360k episódios agora!)
+                    String sn = (sName != null && !sName.isEmpty()) ? sName : stripYear2000(rawName);
+                    if (sn.isEmpty()) continue;
+                    String[] ex = seriesIndexMem.get(sn);
+                    if (ex == null) {
+                        if (ContentFilter.isItemTextBlocked(sn, sn)) continue;
+                        seriesIndexMem.put(sn, new String[]{ grp, logo != null ? logo : "", url });
+                    } else if ((ex[1] == null || ex[1].isEmpty()) && logo != null && !logo.isEmpty()) {
+                        ex[1] = logo;
+                    }
+                    continue;
+                }
+
+                String name = (type == 0) ? rawName : stripYear2000(rawName);
+                if (name.isEmpty()) continue;
+                if (ContentFilter.isItemTextBlocked(name, sName)) continue;
+                if (!seenVodUrls.add(fnv64(url))) continue; // Deduplica filmes/canais repetidos
 
                 stmt.clearBindings();
                 stmt.bindLong(1, type);
@@ -544,63 +602,32 @@ public class CatalogDb extends SQLiteOpenHelper {
                 stmt.bindString(3, url);
                 stmt.bindString(4, logo != null ? logo : "");
                 stmt.bindString(5, grp);
-                stmt.bindString(6, sName != null ? sName : "");
-                stmt.bindLong(7, season);
-                stmt.bindLong(8, episode);
+                stmt.bindString(6, "");
+                stmt.bindLong(7, 0);
+                stmt.bindLong(8, 0);
                 stmt.executeInsert();
 
-                if (type == 0) {
-                    liveCnt++;
-                } else if (type == 1) {
-                    movieCnt++;
-                } else {
-                    seriesCnt++;
-                    if (sName != null && !sName.isEmpty()) {
-                        String[] ex = seriesIndexMem.get(sName);
-                        if (ex == null) {
-                            seriesIndexMem.put(sName, new String[]{ grp, logo != null ? logo : "", url });
-                        } else if ((ex[1] == null || ex[1].isEmpty()) && logo != null && !logo.isEmpty()) {
-                            ex[1] = logo;
-                        }
-                    }
-                }
-                totalCnt++;
-
-                if (shadowMode && totalCnt % 8000 == 0) {
-                    // Cede brevemente o lock em modo sombra para a navegação/player ficarem 100% lisos
-                    db.setTransactionSuccessful();
-                    db.endTransaction();
-                    try { Thread.sleep(15L); } catch (InterruptedException ignored) {}
-                    db.beginTransactionNonExclusive();
-                }
+                if (type == 0) liveCnt++;
+                else movieCnt++;
             }
             db.setTransactionSuccessful();
             completed = true;
         } finally {
             if (db.inTransaction()) db.endTransaction();
             stmt.close();
-            conn.disconnect();
-            if (!shadowMode) {
-                try { db.execSQL("PRAGMA synchronous = NORMAL"); } catch (Exception ignored) {}
-            }
+            try { db.execSQL("PRAGMA synchronous = NORMAL"); } catch (Exception ignored) {}
         }
 
-        if (!completed) {
-            if (shadowMode) {
-                try { db.execSQL("DROP TABLE IF EXISTS items_next"); } catch (Exception ignored) {}
-                try { db.execSQL("DROP TABLE IF EXISTS series_index_next"); } catch (Exception ignored) {}
-            }
-            throw new Exception("Download interrompido antes de concluir");
-        }
+        if (!completed) throw new Exception("Leitura do catálogo interrompida");
 
-        // Grava series_index direto da RAM (~40ms em vez de GROUP BY lento sobre 150k linhas!)
-        if (cb != null) cb.onProgress(movieCnt, seriesCnt, liveCnt, 90, "Organizando séries e temporadas...");
+        // Grava series_index direto da RAM (~40ms para ~8.000 séries únicas!)
+        if (cb != null) cb.onProgress(movieCnt, seriesIndexMem.size(), liveCnt, 92, "Finalizando catálogo de séries...");
         createSeriesIndexTable(db);
         SQLiteStatement sStmt = db.compileStatement(
-                "INSERT OR REPLACE INTO " + sidxTbl + "(series_name,grp,logo,sample_url) VALUES(?,?,?,?)");
+                "INSERT OR REPLACE INTO series_index(series_name,grp,logo,sample_url) VALUES(?,?,?,?)");
         db.beginTransaction();
         try {
-            if (!shadowMode) db.delete("series_index", null, null);
+            db.delete("series_index", null, null);
             for (Map.Entry<String, String[]> me : seriesIndexMem.entrySet()) {
                 String[] v = me.getValue();
                 sStmt.clearBindings();
@@ -616,40 +643,408 @@ public class CatalogDb extends SQLiteOpenHelper {
             sStmt.close();
         }
 
-        // Cria índices em bloco único
-        if (cb != null) cb.onProgress(movieCnt, seriesCnt, liveCnt, 95, "Otimizando busca instantânea...");
-        if (shadowMode) {
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_type_grp ON items_next(type, grp)");
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_type_series ON items_next(type, series_name)");
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_name ON items_next(name)");
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_sidx_grp ON series_index_next(grp)");
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_sidx_name ON series_index_next(series_name COLLATE NOCASE)");
+        // Índices parciais ultraleves apenas para canais/filmes (~0.3s!)
+        if (cb != null) cb.onProgress(movieCnt, seriesIndexMem.size(), liveCnt, 97, "Otimizando busca instantânea...");
+        try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_type_grp ON items(type, grp) WHERE type IN (0, 1)"); } catch (Exception ignored) {}
+        try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_name ON items(name) WHERE type IN (0, 1)"); } catch (Exception ignored) {}
 
-            // TROCA ATÔMICA INSTANTÂNEA (<50ms) — zero tela de espera!
-            db.beginTransaction();
+        seriesIndexReady = true;
+        invalidateGroupsCache();
+
+        // FASE 2: Dispara gravação silenciosa dos episódios deduplicados em segundo plano (zero bloqueio!)
+        startBackgroundEpisodesImportAsync();
+
+        if (cb != null) cb.onProgress(movieCnt, seriesIndexMem.size(), liveCnt, 100, "Biblioteca pronta!");
+        return new int[]{ liveCnt, movieCnt, seriesIndexMem.size() };
+    }
+
+    /**
+     * FASE 2 INVISÍVEL: Lê o arquivo .gz já baixado no cache, deduplica episódios repetidos
+     * (mesma série + temporada + episódio) e grava em lotes suaves sem travar a TV.
+     */
+    public void startBackgroundEpisodesImportAsync() {
+        final java.io.File stageFile = getEpisodesStageFile();
+        if (!stageFile.exists() || stageFile.length() < 32) return;
+        if (!episodesImporting.compareAndSet(false, true)) return;
+
+        Thread t = new Thread(() -> {
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
             try {
-                db.execSQL("DROP TABLE IF EXISTS items_old");
-                db.execSQL("DROP TABLE IF EXISTS series_index_old");
-                db.execSQL("ALTER TABLE items RENAME TO items_old");
-                db.execSQL("ALTER TABLE items_next RENAME TO items");
-                db.execSQL("ALTER TABLE series_index RENAME TO series_index_old");
-                db.execSQL("ALTER TABLE series_index_next RENAME TO series_index");
-                db.execSQL("DROP TABLE IF EXISTS items_old");
-                db.execSQL("DROP TABLE IF EXISTS series_index_old");
-                db.setTransactionSuccessful();
+                importEpisodesFromStageSync(stageFile);
+            } catch (Exception e) {
+                android.util.Log.w("SurubimTV", "BgEpisodes err: " + e.getMessage());
             } finally {
-                if (db.inTransaction()) db.endTransaction();
+                episodesImporting.set(false);
             }
-        } else {
-            try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_type_grp ON items(type, grp)"); } catch (Exception ignored) {}
-            try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_type_series ON items(type, series_name)"); } catch (Exception ignored) {}
-            try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_name ON items(name)"); } catch (Exception ignored) {}
+        }, "SurubimBgEpisodes");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void importEpisodesFromStageSync(java.io.File stageFile) throws Exception {
+        if (!stageFile.exists()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        try { db.execSQL("DROP INDEX IF EXISTS idx_type_series"); } catch (Exception ignored) {}
+        db.delete("items", "type=2", null);
+
+        Map<String, Boolean> grpBlockedCache = new HashMap<>(256);
+        java.util.HashSet<Long> seenEpKeys = new java.util.HashSet<>(65536);
+        String[] pStr = new String[5];
+        int[] pInt = new int[3];
+        int inserted = 0;
+
+        SQLiteStatement stmt = db.compileStatement(
+                "INSERT INTO items(type,name,url,logo,grp,series_name,season,episode) VALUES(?,?,?,?,?,?,?,?)");
+        boolean ok = false;
+        db.beginTransactionNonExclusive();
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new GZIPInputStream(new BufferedInputStream(new java.io.FileInputStream(stageFile), 65536), 65536), StandardCharsets.UTF_8), 65536)) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.length() < 6 || line.charAt(0) != '[' || line.charAt(1) != '2') continue;
+                String rawName, url, logo, grp, sName;
+                int season, episode;
+                if (parseCatalogLineFast(line, pStr, pInt)) {
+                    if (pInt[0] != 2) continue;
+                    rawName = pStr[0];
+                    url = pStr[1];
+                    logo = pStr[2];
+                    grp = pStr[3];
+                    sName = pStr[4];
+                    season = pInt[1];
+                    episode = pInt[2];
+                } else {
+                    try {
+                        JSONArray a = new JSONArray(line);
+                        if (a.optInt(0, -1) != 2) continue;
+                        rawName = a.optString(1, "");
+                        url = a.optString(2, "");
+                        logo = a.optString(3, "");
+                        grp = a.optString(4, "Geral");
+                        sName = a.optString(5, "");
+                        season = a.optInt(6, 0);
+                        episode = a.optInt(7, 0);
+                    } catch (Exception ignored) {
+                        continue;
+                    }
+                }
+                if (url == null || url.isEmpty()) continue;
+                String name = stripYear2000(rawName);
+                if (name.isEmpty()) continue;
+                if (grp == null || grp.isEmpty()) grp = "Geral";
+                if (sName == null || sName.isEmpty()) sName = name;
+
+                Boolean gb = grpBlockedCache.get(grp);
+                if (gb == null) {
+                    gb = ContentFilter.isGroupBlocked(grp);
+                    grpBlockedCache.put(grp, gb);
+                }
+                if (gb || ContentFilter.isItemTextBlocked(name, sName)) continue;
+
+                // Deduplica episódios repetidos (mesma série + T + E ou mesma URL)
+                long dedupKey = episodeDedupKey(sName, season, episode, url);
+                if (!seenEpKeys.add(dedupKey)) continue;
+
+                stmt.clearBindings();
+                stmt.bindLong(1, 2);
+                stmt.bindString(2, name);
+                stmt.bindString(3, url);
+                stmt.bindString(4, logo != null ? logo : "");
+                stmt.bindString(5, grp);
+                stmt.bindString(6, sName);
+                stmt.bindLong(7, season);
+                stmt.bindLong(8, episode);
+                stmt.executeInsert();
+                inserted++;
+
+                if (inserted % 3000 == 0) {
+                    db.setTransactionSuccessful();
+                    db.endTransaction();
+                    try { Thread.sleep(10L); } catch (InterruptedException ignored) {}
+                    db.beginTransactionNonExclusive();
+                }
+            }
+            db.setTransactionSuccessful();
+            ok = true;
+        } finally {
+            if (db.inTransaction()) db.endTransaction();
+            stmt.close();
+        }
+
+        if (ok) {
+            try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_type_series ON items(series_name) WHERE type = 2"); } catch (Exception ignored) {}
+            synchronized (stageFileLock) {
+                try { if (stageFile.exists()) stageFile.delete(); } catch (Exception ignored) {}
+            }
+            android.util.Log.i("SurubimTV", "BgEpisodes concluído: " + inserted + " episódios únicos indexados");
+        }
+    }
+
+    /**
+     * Fallback instantâneo: se o usuário abrir uma série antes da Fase 2 terminar de gravar os episódios
+     * no SQLite, lê os episódios daquela série direto do arquivo .gz local em ~1-2s!
+     */
+    private List<Item> scanEpisodesForSeriesFromStage(String targetSeriesName) {
+        List<Item> out = new ArrayList<>();
+        java.io.File stageFile = getEpisodesStageFile();
+        if (targetSeriesName == null || targetSeriesName.isEmpty() || !stageFile.exists()) return out;
+        java.util.HashSet<Long> seen = new java.util.HashSet<>(128);
+        String[] pStr = new String[5];
+        int[] pInt = new int[3];
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new GZIPInputStream(new BufferedInputStream(new java.io.FileInputStream(stageFile), 65536), 65536), StandardCharsets.UTF_8), 65536)) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.length() < 6 || line.charAt(0) != '[' || line.charAt(1) != '2') continue;
+                if (!line.contains(targetSeriesName)) continue;
+                String rawName, url, logo, grp, sName;
+                int season, episode;
+                if (parseCatalogLineFast(line, pStr, pInt)) {
+                    if (pInt[0] != 2) continue;
+                    rawName = pStr[0]; url = pStr[1]; logo = pStr[2]; grp = pStr[3]; sName = pStr[4];
+                    season = pInt[1]; episode = pInt[2];
+                } else {
+                    try {
+                        JSONArray a = new JSONArray(line);
+                        if (a.optInt(0, -1) != 2) continue;
+                        rawName = a.optString(1, ""); url = a.optString(2, ""); logo = a.optString(3, "");
+                        grp = a.optString(4, "Geral"); sName = a.optString(5, "");
+                        season = a.optInt(6, 0); episode = a.optInt(7, 0);
+                    } catch (Exception ignored) { continue; }
+                }
+                String name = stripYear2000(rawName);
+                if (sName == null || sName.isEmpty()) sName = name;
+                if (!targetSeriesName.equals(sName)) continue;
+                if (!seen.add(episodeDedupKey(sName, season, episode, url))) continue;
+                Item it = new Item();
+                it.type = 2;
+                it.name = name;
+                it.url = url;
+                it.logo = logo != null ? logo : "";
+                it.grp = (grp != null && !grp.isEmpty()) ? grp : "Geral";
+                it.seriesName = sName;
+                it.season = season;
+                it.episode = episode;
+                out.add(it);
+            }
+        } catch (Exception ignored) {}
+        java.util.Collections.sort(out, (a, b) -> {
+            if (a.season != b.season) return Integer.compare(a.season, b.season);
+            return Integer.compare(a.episode, b.episode);
+        });
+        return out;
+    }
+
+    /**
+     * Atualização silenciosa em tabelas sombra (shadowMode) com deduplicação e índices parciais.
+     */
+    private int[] importShadowDeduplicated(String catalogUrl, long expectedBytes, SinglePassProgress cb) throws Exception {
+        SQLiteDatabase db = getWritableDatabase();
+        if (cb != null) cb.onProgress(0, 0, 0, 4, "Conectando ao servidor do catálogo...");
+
+        HttpURLConnection conn = (HttpURLConnection) new URL(catalogUrl).openConnection();
+        conn.setConnectTimeout(20000);
+        conn.setReadTimeout(90000);
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("User-Agent", "SurubimTVPro/1.5.1");
+        conn.setRequestProperty("Accept-Encoding", "identity");
+        int code = conn.getResponseCode();
+        if (code != 200) {
+            conn.disconnect();
+            throw new Exception("Servidor respondeu HTTP " + code);
+        }
+
+        long httpLen = conn.getContentLengthLong();
+        long totalLen = httpLen > 0 ? httpLen : (expectedBytes > 0 ? expectedBytes : 0L);
+
+        db.execSQL("DROP TABLE IF EXISTS items_next");
+        db.execSQL("DROP TABLE IF EXISTS series_index_next");
+        db.execSQL("CREATE TABLE items_next (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "type INTEGER NOT NULL," +
+                "name TEXT NOT NULL," +
+                "url TEXT NOT NULL," +
+                "logo TEXT," +
+                "grp TEXT," +
+                "series_name TEXT," +
+                "season INTEGER DEFAULT 0," +
+                "episode INTEGER DEFAULT 0)");
+        db.execSQL("CREATE TABLE series_index_next (" +
+                "series_name TEXT PRIMARY KEY," +
+                "grp TEXT," +
+                "logo TEXT," +
+                "sample_url TEXT)");
+
+        int liveCnt = 0;
+        int movieCnt = 0;
+        int totalCnt = 0;
+        int scanned = 0;
+        Map<String, Boolean> grpBlockedCache = new HashMap<>(256);
+        Map<String, String[]> seriesIndexMem = new HashMap<>(8192);
+        java.util.HashSet<Long> seenKeys = new java.util.HashSet<>(65536);
+        final long[] bytesRead = {0};
+        long lastProgressMs = 0;
+
+        InputStream raw = new BufferedInputStream(conn.getInputStream(), 65536) {
+            @Override
+            public int read(byte[] b, int off, int len) throws java.io.IOException {
+                int r = super.read(b, off, len);
+                if (r > 0) bytesRead[0] += r;
+                return r;
+            }
+        };
+
+        SQLiteStatement stmt = db.compileStatement(
+                "INSERT INTO items_next(type,name,url,logo,grp,series_name,season,episode) VALUES(?,?,?,?,?,?,?,?)");
+        String[] pStr = new String[5];
+        int[] pInt = new int[3];
+        boolean completed = false;
+
+        db.beginTransactionNonExclusive();
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new GZIPInputStream(raw, 65536), StandardCharsets.UTF_8), 65536)) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                int len = line.length();
+                if (len < 6 || line.charAt(0) != '[') continue;
+                scanned++;
+                if ((scanned & 4095) == 0 && cb != null) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastProgressMs >= 200) {
+                        lastProgressMs = now;
+                        int pct = totalLen > 0
+                                ? (int) Math.min(86, Math.max(6, (bytesRead[0] * 86L) / totalLen))
+                                : Math.min(84, 8 + (totalCnt / 2500));
+                        cb.onProgress(movieCnt, seriesIndexMem.size(), liveCnt, pct, "Atualizando catálogo em segundo plano...");
+                    }
+                }
+                char tc = line.charAt(1);
+                if (tc != '0' && tc != '1' && tc != '2') continue;
+
+                int type;
+                String rawName, url, logo, grp, sName;
+                int season, episode;
+                if (parseCatalogLineFast(line, pStr, pInt)) {
+                    type = pInt[0]; rawName = pStr[0]; url = pStr[1]; logo = pStr[2]; grp = pStr[3]; sName = pStr[4];
+                    season = pInt[1]; episode = pInt[2];
+                } else {
+                    try {
+                        JSONArray a = new JSONArray(line);
+                        type = a.optInt(0, 1);
+                        if (type < 0 || type > 2) continue;
+                        rawName = a.optString(1, ""); url = a.optString(2, ""); logo = a.optString(3, "");
+                        grp = a.optString(4, "Geral"); sName = a.optString(5, "");
+                        season = a.optInt(6, 0); episode = a.optInt(7, 0);
+                    } catch (Exception ignored) { continue; }
+                }
+
+                String name = (type == 0) ? rawName : stripYear2000(rawName);
+                if (name.isEmpty() || url.isEmpty()) continue;
+                if (grp == null || grp.isEmpty()) grp = "Geral";
+                if (type == 2 && (sName == null || sName.isEmpty())) sName = name;
+
+                Boolean gb = grpBlockedCache.get(grp);
+                if (gb == null) {
+                    gb = ContentFilter.isGroupBlocked(grp);
+                    grpBlockedCache.put(grp, gb);
+                }
+                if (gb || ContentFilter.isItemTextBlocked(name, sName)) continue;
+
+                long dk = (type == 2) ? episodeDedupKey(sName, season, episode, url) : fnv64(url);
+                if (!seenKeys.add(dk)) continue;
+
+                stmt.clearBindings();
+                stmt.bindLong(1, type);
+                stmt.bindString(2, name);
+                stmt.bindString(3, url);
+                stmt.bindString(4, logo != null ? logo : "");
+                stmt.bindString(5, grp);
+                stmt.bindString(6, sName != null ? sName : "");
+                stmt.bindLong(7, season);
+                stmt.bindLong(8, episode);
+                stmt.executeInsert();
+
+                if (type == 0) liveCnt++;
+                else if (type == 1) movieCnt++;
+                else if (sName != null && !sName.isEmpty()) {
+                    String[] ex = seriesIndexMem.get(sName);
+                    if (ex == null) seriesIndexMem.put(sName, new String[]{ grp, logo != null ? logo : "", url });
+                    else if ((ex[1] == null || ex[1].isEmpty()) && logo != null && !logo.isEmpty()) ex[1] = logo;
+                }
+                totalCnt++;
+
+                if (totalCnt % 6000 == 0) {
+                    db.setTransactionSuccessful();
+                    db.endTransaction();
+                    try { Thread.sleep(15L); } catch (InterruptedException ignored) {}
+                    db.beginTransactionNonExclusive();
+                }
+            }
+            db.setTransactionSuccessful();
+            completed = true;
+        } finally {
+            if (db.inTransaction()) db.endTransaction();
+            stmt.close();
+            conn.disconnect();
+        }
+
+        if (!completed) {
+            try { db.execSQL("DROP TABLE IF EXISTS items_next"); } catch (Exception ignored) {}
+            try { db.execSQL("DROP TABLE IF EXISTS series_index_next"); } catch (Exception ignored) {}
+            throw new Exception("Download interrompido antes de concluir");
+        }
+
+        SQLiteStatement sStmt = db.compileStatement(
+                "INSERT OR REPLACE INTO series_index_next(series_name,grp,logo,sample_url) VALUES(?,?,?,?)");
+        db.beginTransaction();
+        try {
+            for (Map.Entry<String, String[]> me : seriesIndexMem.entrySet()) {
+                String[] v = me.getValue();
+                sStmt.clearBindings();
+                sStmt.bindString(1, me.getKey());
+                sStmt.bindString(2, v[0]);
+                sStmt.bindString(3, v[1]);
+                sStmt.bindString(4, v[2]);
+                sStmt.executeInsert();
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            if (db.inTransaction()) db.endTransaction();
+            sStmt.close();
+        }
+
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_type_grp ON items_next(type, grp) WHERE type IN (0, 1)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_type_series ON items_next(series_name) WHERE type = 2");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_name ON items_next(name) WHERE type IN (0, 1)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_sidx_grp ON series_index_next(grp)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_sidx_name ON series_index_next(series_name COLLATE NOCASE)");
+
+        db.beginTransaction();
+        try {
+            db.execSQL("DROP TABLE IF EXISTS items_old");
+            db.execSQL("DROP TABLE IF EXISTS series_index_old");
+            db.execSQL("ALTER TABLE items RENAME TO items_old");
+            db.execSQL("ALTER TABLE items_next RENAME TO items");
+            db.execSQL("ALTER TABLE series_index RENAME TO series_index_old");
+            db.execSQL("ALTER TABLE series_index_next RENAME TO series_index");
+            db.execSQL("DROP TABLE IF EXISTS items_old");
+            db.execSQL("DROP TABLE IF EXISTS series_index_old");
+            db.setTransactionSuccessful();
+        } finally {
+            if (db.inTransaction()) db.endTransaction();
+        }
+
+        synchronized (stageFileLock) {
+            try {
+                java.io.File sf = getEpisodesStageFile();
+                if (sf.exists()) sf.delete();
+            } catch (Exception ignored) {}
         }
 
         seriesIndexReady = true;
         invalidateGroupsCache();
-        if (cb != null) cb.onProgress(movieCnt, seriesCnt, liveCnt, 100, "Biblioteca completa pronta!");
-        return new int[]{ liveCnt, movieCnt, seriesCnt };
+        if (cb != null) cb.onProgress(movieCnt, seriesIndexMem.size(), liveCnt, 100, "Biblioteca completa pronta!");
+        return new int[]{ liveCnt, movieCnt, seriesIndexMem.size() };
     }
 
     public int countByType(int type) {
@@ -680,6 +1075,7 @@ public class CatalogDb extends SQLiteOpenHelper {
     }
 
     public void warmGroupsCacheAsync() {
+        startBackgroundEpisodesImportAsync();
         AppExecutors.io(() -> {
             try {
                 getGroups(1);
@@ -816,6 +1212,9 @@ public class CatalogDb extends SQLiteOpenHelper {
                 "FROM items WHERE type=2 AND series_name=? ORDER BY season, episode, id";
         try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{seriesName})) {
             while (c.moveToNext()) out.add(fromCursor(c));
+        }
+        if (out.isEmpty() && getEpisodesStageFile().exists()) {
+            out = scanEpisodesForSeriesFromStage(seriesName);
         }
         return out;
     }
@@ -986,6 +1385,7 @@ public class CatalogDb extends SQLiteOpenHelper {
         db.beginTransaction();
         try {
             db.execSQL("DELETE FROM items");
+            synchronized (stageFileLock) { try { java.io.File sf = getEpisodesStageFile(); if (sf.exists()) sf.delete(); } catch (Exception ignored) {} }
             try { db.execSQL("DELETE FROM series_index"); } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
             try { db.execSQL("DELETE FROM favorites"); } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
             try { db.execSQL("DELETE FROM live_recent"); } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
