@@ -356,8 +356,7 @@ public class ProCinemaHomeHelper {
                     stepHero(-1);
                     return true;
                 }
-                if (cb != null) cb.onRequestOpenSidebar();
-                return true;
+                return handleLeftToSidebar(v, keyCode, ev);
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && v == btnHeroPlay) {
                 focusFirstShelfCard();
