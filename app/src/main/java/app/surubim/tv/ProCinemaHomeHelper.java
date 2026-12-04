@@ -122,6 +122,7 @@ public class ProCinemaHomeHelper {
     private ValueAnimator stageHeightAnim;
     private Runnable pendingStagePreview;
     private CatalogDb.Item activeStagePreviewItem;
+    private View lastFocusedContentView = null;
 
     // Seções
     private LinearLayout cwSection;
@@ -424,7 +425,7 @@ public class ProCinemaHomeHelper {
         btnHeroDetails.setOnKeyListener(heroCarouselKeys);
         btnHeroDetails.setOnFocusChangeListener((v, has) -> {
             styleHeroAction(btnHeroDetails, false, has);
-            if (has) setStageCompact(false);
+            if (has) { lastFocusedContentView = btnHeroDetails; setStageCompact(false); }
         });
         btnHeroDetails.setOnClickListener(v -> {
             if (activeHeroItem != null) cb.onOpenDetails(activeHeroItem);
@@ -438,7 +439,7 @@ public class ProCinemaHomeHelper {
         btnHeroPlay.setOnKeyListener(heroCarouselKeys);
         btnHeroPlay.setOnFocusChangeListener((v, has) -> {
             styleHeroAction(btnHeroPlay, true, has);
-            if (has) setStageCompact(false);
+            if (has) { lastFocusedContentView = btnHeroPlay; setStageCompact(false); }
         });
         btnHeroPlay.setOnClickListener(v -> {
             if (activeHeroItem != null) cb.onOpenContinueItem(activeHeroItem);
@@ -766,6 +767,43 @@ public class ProCinemaHomeHelper {
             p = p.getParent();
         }
         return false;
+    }
+
+    private boolean isCardInBottomVisibleShelf(View v) {
+        if (v == null) return false;
+        View botSec = null;
+        if (sportsSection != null && sportsSection.getVisibility() == View.VISIBLE) {
+            botSec = sportsSection;
+        } else if (dynamicRowsBox != null && dynamicRowsBox.getChildCount() > 0) {
+            for (int k = dynamicRowsBox.getChildCount() - 1; k >= 0; k--) {
+                View ch = dynamicRowsBox.getChildAt(k);
+                if (ch != null && ch.getVisibility() == View.VISIBLE) { botSec = ch; break; }
+            }
+        }
+        if (botSec == null) {
+            LinearLayout[] secs = { seriesSection, moviesSection, streamingSection, top10Section, cwSection };
+            for (LinearLayout s : secs) {
+                if (s != null && s.getVisibility() == View.VISIBLE) { botSec = s; break; }
+            }
+        }
+        if (botSec == null) return false;
+        android.view.ViewParent p = v.getParent();
+        while (p != null) {
+            if (p == botSec) return true;
+            p = p.getParent();
+        }
+        return false;
+    }
+
+    public void restoreLastFocus() {
+        if (lastFocusedContentView != null && lastFocusedContentView.isShown()) {
+            if (lastFocusedContentView.requestFocus()) return;
+        }
+        if (btnHeroPlay != null && btnHeroPlay.getVisibility() == View.VISIBLE) {
+            btnHeroPlay.requestFocus();
+        } else {
+            focusFirstShelfCard();
+        }
     }
 
     private void previewItemOnStage(final CatalogDb.Item it, final List<CatalogDb.Item> rowItems, final int idx) {
@@ -1720,6 +1758,7 @@ public class ProCinemaHomeHelper {
                     sportsSection.setVisibility(View.GONE);
                 }
 
+                lastFocusedContentView = btnHeroPlay;
                 setStageCompact(false);
                 if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
 
@@ -2304,6 +2343,7 @@ public class ProCinemaHomeHelper {
 
     private void smoothCenterInRow(View focusedView) {
         if (focusedView == null) return;
+        lastFocusedContentView = focusedView;
         View cur = focusedView;
         while (cur != null && cur.getParent() instanceof View) {
             View parent = (View) cur.getParent();
@@ -2772,6 +2812,9 @@ public class ProCinemaHomeHelper {
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP && stageCompact && isCardInTopVisibleShelf(v)) {
                     expandHeroAndFocusPlay();
                     return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && isCardInBottomVisibleShelf(v)) {
+                    return true; // Trava na última fileira — nunca escapa para o menu lateral!
                 }
                 if (isFirst && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                     if (cb != null) cb.onFocusSidebar();

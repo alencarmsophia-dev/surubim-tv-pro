@@ -239,6 +239,8 @@ public class HomeActivity extends AppCompatActivity {
             public void onExitRight() {
                 if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE && proSearchCtrl != null) {
                     proSearchCtrl.focusInitial();
+                } else if (proHome != null) {
+                    proHome.restoreLastFocus();
                 } else if (firstTile != null) {
                     firstTile.requestFocus();
                 }

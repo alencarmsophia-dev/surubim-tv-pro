@@ -170,7 +170,8 @@ public class ProSearchDialog {
             final LinearLayout tab = new LinearLayout(act);
             tab.setOrientation(LinearLayout.VERTICAL);
             tab.setGravity(Gravity.CENTER);
-            tab.setPadding(dp(act, 18), dp(act, 6), dp(act, 18), dp(act, 6));
+            tab.setPadding(dp(act, 18), dp(act, 8), dp(act, 18), dp(act, 7));
+            tab.setMinimumHeight(dp(act, 38));
             tab.setFocusable(true);
             tab.setClickable(true);
             if (Build.VERSION.SDK_INT >= 26) tab.setDefaultFocusHighlightEnabled(false);
@@ -178,13 +179,14 @@ public class ProSearchDialog {
             final TextView lbl = new TextView(act);
             lbl.setText(fLabels[i]);
             lbl.setTextSize(13.5f);
+            lbl.setIncludeFontPadding(false);
             lbl.setSingleLine(true);
             lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             tab.addView(lbl);
 
             final View uline = new View(act);
             LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(act, 24), dp(act, 2));
-            ulp.topMargin = dp(act, 4);
+            ulp.topMargin = dp(act, 5);
             tab.addView(uline, ulp);
 
             tabWraps[i] = tab;
@@ -221,7 +223,7 @@ public class ProSearchDialog {
             });
             styleEditorialTab(act, tab, lbl, uline, filterType[0] == fVals[i], false);
 
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(act, 38));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (i > 0) tlp.leftMargin = dp(act, 14);
             tabsRow.addView(tab, tlp);
         }
@@ -361,6 +363,11 @@ public class ProSearchDialog {
                                 if (tabWraps[activeTabIdx] != null) tabWraps[activeTabIdx].requestFocus();
                                 return true;
                             }
+                            int totalShown = Math.min(finalRes.size(), 28);
+                            int lastRowStart = ((totalShown - 1) / 4) * 4;
+                            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && idx >= lastRowStart) {
+                                return true; // Trava na última linha da busca — nunca escapa para o menu!
+                            }
                             return false;
                         });
                         card.setOnClickListener(v -> {
@@ -431,10 +438,12 @@ public class ProSearchDialog {
             }
         });
         bSpace.setOnKeyListener((v, keyCode, ev) -> {
-            if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                 if (onOpenSidebar != null) onOpenSidebar.run();
                 return true;
             }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true;
             return false;
         });
         actRow.addView(bSpace, new LinearLayout.LayoutParams(0, dp(act, 32), 1.15f));
@@ -448,6 +457,7 @@ public class ProSearchDialog {
         });
         LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(0, dp(act, 32), 0.85f);
         delLp.leftMargin = dp(act, 4);
+        bDel.setOnKeyListener((v, kc, ev) -> ev.getAction() == KeyEvent.ACTION_DOWN && kc == KeyEvent.KEYCODE_DPAD_DOWN);
         actRow.addView(bDel, delLp);
 
         TextView bClr = makeMinimalKeyBtn(act, "Limpar", interp);
@@ -456,10 +466,12 @@ public class ProSearchDialog {
             doSearch[0].run();
         });
         bClr.setOnKeyListener((v, keyCode, ev) -> {
-            if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 if (firstGridCardRef[0] != null) firstGridCardRef[0].requestFocus();
                 return true;
             }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true;
             return false;
         });
         LinearLayout.LayoutParams clrLp = new LinearLayout.LayoutParams(0, dp(act, 32), 1f);
@@ -525,11 +537,12 @@ public class ProSearchDialog {
             bg.setColor(Color.parseColor("#FFFFFF"));
             lbl.setTextColor(Color.parseColor("#05070C"));
         } else if (selected) {
-            bg.setColor(Color.TRANSPARENT);
+            bg.setColor(Color.parseColor("#16FFFFFF"));
+            bg.setStroke(dp(act, 1), Color.parseColor("#28FFFFFF"));
             lbl.setTextColor(Color.parseColor("#FFFFFF"));
         } else {
             bg.setColor(Color.TRANSPARENT);
-            lbl.setTextColor(Color.parseColor("#7C8BA1"));
+            lbl.setTextColor(Color.parseColor("#8B9BB4"));
         }
         tab.setBackground(bg);
 
