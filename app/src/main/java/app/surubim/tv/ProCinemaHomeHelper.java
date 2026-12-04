@@ -8,6 +8,9 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -76,7 +79,7 @@ public class ProCinemaHomeHelper {
     private final Activity act;
     private final HostCallbacks cb;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final DecelerateInterpolator smoothInterp = new DecelerateInterpolator(1.8f);
+    private final Interpolator smoothInterp = (Build.VERSION.SDK_INT >= 21) ? new PathInterpolator(0.22f, 1f, 0.36f, 1f) : new DecelerateInterpolator(2.0f);
 
     // Cache em RAM dedicado para backdrops HD 1280x720 (sem downsampling de thumbnail!)
     private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<>(18);
@@ -319,6 +322,7 @@ public class ProCinemaHomeHelper {
         heroBtns.addView(btnHeroPrev, pAlp);
 
         btnHeroNext = makeHeroArrowBtn("›");
+        btnHeroNext.setOnKeyListener(makeRowEdgeKeyListener(false, true));
         btnHeroNext.setOnClickListener(v -> stepHero(1));
         LinearLayout.LayoutParams nAlp = new LinearLayout.LayoutParams(dp(42), dp(42));
         nAlp.leftMargin = dp(8);
@@ -973,6 +977,7 @@ public class ProCinemaHomeHelper {
             final int accent = Color.parseColor(services[i][3]);
             final String[] keys = services[i][4].split("\\|");
             final boolean isFirst = (i == 0);
+            final boolean isLast = (i == services.length - 1);
 
             FrameLayout card = new FrameLayout(act);
             card.setFocusable(true);
@@ -1007,14 +1012,7 @@ public class ProCinemaHomeHelper {
                 if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 8f : 0f);
                 if (has) smoothCenterInRow(v);
             });
-            card.setOnKeyListener((v, keyCode, ev) -> {
-                if (isFirst && ev.getAction() == KeyEvent.ACTION_DOWN
-                        && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                    if (cb != null) cb.onFocusSidebar();
-                    return true;
-                }
-                return false;
-            });
+            if (isFirst || isLast) card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> openStreamingService(label, keys));
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(192), dp(88));
@@ -1361,6 +1359,7 @@ public class ProCinemaHomeHelper {
         for (int i = 0; i < games.size(); i++) {
             final JSONObject m = games.get(i);
             final boolean isFirst = (i == 0);
+            final boolean isLast = (i == games.size() - 1);
             String league = m.optString("league", "Esportes");
             String home = m.optString("home", "");
             String away = m.optString("away", "");
@@ -1431,7 +1430,7 @@ public class ProCinemaHomeHelper {
                 applyCardFocus(card, has, dp(12));
                 if (has) smoothCenterInRow(card);
             });
-            if (isFirst) card.setOnKeyListener(this::handleLeftToSidebar);
+            if (isFirst || isLast) card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> cb.onOpenSports());
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(264), dp(124));
@@ -1511,9 +1510,12 @@ public class ProCinemaHomeHelper {
         final int expandedW = dp(324);
         final int cardH = dp(224);
 
+        // Espaço generoso à direita para o #10 expandir inteiro sem nunca cortar!
+        top10Row.setPadding(dp(6), dp(14), dp(210), dp(16));
         for (int i = 0; i < items.size(); i++) {
             final CatalogDb.Item it = items.get(i);
             final boolean isFirst = (i == 0);
+            final boolean isLast = (i == items.size() - 1);
             final int rank = i + 1;
             final String cleanName = CatalogDb.stripYear2000(
                     it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
@@ -1605,32 +1607,28 @@ public class ProCinemaHomeHelper {
                         if (runningAnim[0] != null) runningAnim[0].cancel();
                         ViewGroup.LayoutParams cLp1 = card.getLayoutParams(); if (cLp1 == null) return;
                         ValueAnimator va = ValueAnimator.ofInt(cLp1.width, expandedW);
-                        va.setDuration(360L);
+                        va.setDuration(380L);
                         va.setInterpolator(smoothInterp);
                         va.addUpdateListener(anim -> {
                             ViewGroup.LayoutParams lp = card.getLayoutParams();
+                            if (lp == null) return;
                             lp.width = (int) anim.getAnimatedValue();
                             card.setLayoutParams(lp);
+                            // Acompanha suavemente a borda direita enquanto #9/#10 expandem (nunca corta o #10!)
+                            View pRow = (View) slot.getParent();
+                            if (pRow != null && pRow.getParent() instanceof HorizontalScrollView) {
+                                HorizontalScrollView hsv = (HorizontalScrollView) pRow.getParent();
+                                int hsvW = hsv.getWidth();
+                                int curX = hsv.getScrollX();
+                                int margin = dp(32);
+                                int slotRight = slot.getLeft() + slot.getWidth();
+                                if (hsvW > 0 && slotRight > curX + hsvW - margin) {
+                                    hsv.scrollTo(Math.max(0, slotRight - hsvW + margin), 0);
+                                }
+                            }
                         });
                         runningAnim[0] = va;
                         va.start();
-                        // Ajuste único e suave apenas se a borda esquerda/direita for cortar o card expandido
-                        View pRow = (View) slot.getParent();
-                        if (pRow != null && pRow.getParent() instanceof HorizontalScrollView) {
-                            HorizontalScrollView hsv = (HorizontalScrollView) pRow.getParent();
-                            int hsvW = hsv.getWidth();
-                            int curX = hsv.getScrollX();
-                            int margin = dp(28);
-                            int slotLeft = slot.getLeft();
-                            int futureRight = slotLeft + (slot.getWidth() - collapsedW) + expandedW;
-                            if (hsvW > 0) {
-                                if (slotLeft < curX + margin) {
-                                    hsv.smoothScrollTo(Math.max(0, slotLeft - margin), 0);
-                                } else if (futureRight > curX + hsvW - margin) {
-                                    hsv.smoothScrollTo(Math.max(0, futureRight - hsvW + margin), 0);
-                                }
-                            }
-                        }
 
                         wideCaption.animate().alpha(1f).setDuration(320L).setInterpolator(smoothInterp).start();
                         CatalogDb.TmdbEntry pre = top10DetailsCache.get(tUid);
@@ -1682,7 +1680,7 @@ public class ProCinemaHomeHelper {
                 }
             });
 
-            if (isFirst) card.setOnKeyListener(this::handleLeftToSidebar);
+            if (isFirst || isLast) card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> cb.onOpenDetails(it));
 
             slot.addView(card, new LinearLayout.LayoutParams(collapsedW, cardH));
@@ -1919,6 +1917,7 @@ public class ProCinemaHomeHelper {
         for (int i = 0; i < items.size(); i++) {
             final CatalogDb.Item it = items.get(i);
             final boolean isFirst = (i == 0);
+            final boolean isLast = (i == items.size() - 1);
             final FrameLayout card = makeCleanCard(dp(248), dp(140), dp(10));
 
             ImageView img = new ImageView(act);
@@ -1979,7 +1978,7 @@ public class ProCinemaHomeHelper {
                 applyCardFocus(card, has, dp(10));
                 if (has) smoothCenterInRow(card);
             });
-            if (isFirst) card.setOnKeyListener(this::handleLeftToSidebar);
+            if (isFirst || isLast) card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> cb.onOpenContinueItem(it));
             card.setOnLongClickListener(v -> { cb.onShowContinueOptions(it); return true; });
 
@@ -2057,6 +2056,7 @@ public class ProCinemaHomeHelper {
             applyCardFocus(moreCard, has, dp(10));
             if (has) smoothCenterInRow(moreCard);
         });
+        moreCard.setOnKeyListener(makeRowEdgeKeyListener(false, true));
         moreCard.setOnClickListener(v -> ProCategoryGridDialog.show(act, secTitle, type, grpFilter, it -> cb.onOpenDetails(it)));
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(156), dp(232));
         mlp.leftMargin = dp(16);
@@ -2167,7 +2167,7 @@ public class ProCinemaHomeHelper {
         FrameLayout card = new FrameLayout(act);
         card.setFocusable(true);
         card.setClickable(true);
-        card.setPadding(dp(2), dp(2), dp(2), dp(2));
+        card.setBackgroundColor(Color.parseColor("#111726"));
         if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
         if (Build.VERSION.SDK_INT >= 21) {
             card.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -2181,19 +2181,52 @@ public class ProCinemaHomeHelper {
         return card;
     }
 
+    /**
+     * Moldura cinema refinada em camada superior (foreground):
+     * - Focado: aro externo branco luminoso (2.5dp) + filete interno escuro (1.5dp) para separação nítida nível Apple TV/Netflix!
+     * - Desfocado: contorno hairline translúcido sutil (1dp) sem cortar cantos.
+     */
     private void styleCleanBorder(FrameLayout card, boolean focused, int radius) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(Color.parseColor("#111726"));
-        gd.setCornerRadius(radius);
-        gd.setStroke(dp(focused ? 2 : 1), Color.parseColor(focused ? "#F1F5F9" : "#1AFFFFFF"));
-        card.setBackground(gd);
+        if (focused) {
+            GradientDrawable innerDark = new GradientDrawable();
+            innerDark.setColor(Color.TRANSPARENT);
+            innerDark.setCornerRadius(Math.max(0, radius - dp(2)));
+            innerDark.setStroke(dp(2), Color.parseColor("#D905070C"));
+
+            GradientDrawable outerWhite = new GradientDrawable();
+            outerWhite.setColor(Color.TRANSPARENT);
+            outerWhite.setCornerRadius(radius);
+            outerWhite.setStroke(dp(3), Color.parseColor("#F8FAFC"));
+
+            LayerDrawable ld = new LayerDrawable(new android.graphics.drawable.Drawable[]{ innerDark, outerWhite });
+            ld.setLayerInset(0, dp(2), dp(2), dp(2), dp(2));
+            ld.setLayerInset(1, 0, 0, 0, 0);
+            if (Build.VERSION.SDK_INT >= 23) {
+                card.setForeground(ld);
+            } else {
+                card.setBackground(outerWhite);
+            }
+        } else {
+            GradientDrawable idle = new GradientDrawable();
+            idle.setColor(Color.TRANSPARENT);
+            idle.setCornerRadius(radius);
+            idle.setStroke(dp(1), Color.parseColor("#1EFFFFFF"));
+            if (Build.VERSION.SDK_INT >= 23) {
+                card.setForeground(idle);
+            } else {
+                card.setBackground(idle);
+            }
+        }
     }
 
     private void applyCardFocus(FrameLayout card, boolean focused, int radius) {
         styleCleanBorder(card, focused, radius);
-        card.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
-                .setDuration(220L).setInterpolator(smoothInterp).start();
-        if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 8f : 1f);
+        card.animate().scaleX(focused ? 1.045f : 1f).scaleY(focused ? 1.045f : 1f)
+                .setDuration(240L).setInterpolator(smoothInterp).start();
+        if (Build.VERSION.SDK_INT >= 21) {
+            card.setElevation(focused ? dp(14) : dp(2));
+            card.setZ(focused ? 10f : 1f);
+        }
     }
 
     private boolean handleLeftToSidebar(View v, int keyCode, KeyEvent ev) {
@@ -2202,6 +2235,22 @@ public class ProCinemaHomeHelper {
             return true;
         }
         return false;
+    }
+
+    private View.OnKeyListener makeRowEdgeKeyListener(final boolean isFirst, final boolean isLast) {
+        return (v, keyCode, ev) -> {
+            if (ev.getAction() == KeyEvent.ACTION_DOWN) {
+                if (isFirst && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (cb != null) cb.onFocusSidebar();
+                    return true;
+                }
+                if (isLast && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    // Trava no último item da fileira — NUNCA pula nem sobe para a fileira de cima!
+                    return true;
+                }
+            }
+            return false;
+        };
     }
 
     private int dp(int v) {
