@@ -1527,8 +1527,14 @@ public class ProCinemaHomeHelper {
                             lp.width = (int) anim.getAnimatedValue();
                             card.setLayoutParams(lp);
                         });
+                        va.addListener(new android.animation.AnimatorListenerAdapter() {
+                            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                                if (card.hasFocus()) smoothCenterInRow(slot);
+                            }
+                        });
                         runningAnim[0] = va;
                         va.start();
+                        slot.post(() -> { if (card.hasFocus()) smoothCenterInRow(slot); });
 
                         wideCaption.animate().alpha(1f).setDuration(320L).setInterpolator(smoothInterp).start();
                         CatalogDb.TmdbEntry pre = top10DetailsCache.get(tUid);
@@ -1778,7 +1784,14 @@ public class ProCinemaHomeHelper {
             View parent = (View) cur.getParent();
             if (parent instanceof HorizontalScrollView) {
                 HorizontalScrollView hsv = (HorizontalScrollView) parent;
-                int targetX = Math.max(0, focusedView.getLeft() - dp(56));
+                int hsvW = hsv.getWidth();
+                int targetX;
+                if (hsvW > 0 && focusedView.getWidth() > 0) {
+                    int center = focusedView.getLeft() + (focusedView.getWidth() / 2);
+                    targetX = Math.max(0, center - (hsvW / 2));
+                } else {
+                    targetX = Math.max(0, focusedView.getLeft() - dp(64));
+                }
                 hsv.smoothScrollTo(targetX, 0);
                 // Também desliza verticalmente com suavidade para enquadrar a fileira sem pulo brusco
                 if (rowsScroll != null && hsv.getParent() instanceof View) {
