@@ -1391,7 +1391,7 @@ public class ProCinemaHomeHelper {
                 syncOverlay.setAlpha(1f);
                 syncOverlay.setVisibility(View.VISIBLE);
 
-                ProfileManager.Profile ap = ProfileManager.getActive(act);
+                ProfileManager.Profile ap = ProfileManager.getActiveProfile(act);
                 String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "Principal";
                 tvSyncProfileBadge.setText("Perfil: " + pName + "  ·  Preparo único do 1º acesso");
                 tvSyncTitle.setText("Preparando sua experiência");
