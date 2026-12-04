@@ -8,6 +8,10 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.ProgressBar;
+import android.view.animation.DecelerateInterpolator;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -44,6 +48,10 @@ public class SeriesActivity extends AppCompatActivity {
     private Map<String, Long> progressMap;
     private CatalogDb.Item resumeEpisode = null;
 
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final DecelerateInterpolator smoothInterp = new DecelerateInterpolator(1.8f);
+    private FrameLayout loaderOverlay;
+    private boolean revealed = false;
     private ImageView ivBackdrop;
     private ImageView ivTitleLogo;
     private TextView tvTitle;
@@ -186,22 +194,66 @@ public class SeriesActivity extends AppCompatActivity {
         root.addView(col, new FrameLayout.LayoutParams(
                 Math.round(sw * 0.56f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
+        loaderOverlay = new FrameLayout(this);
+        loaderOverlay.setBackgroundColor(Color.parseColor("#05070C"));
+        LinearLayout lBox = new LinearLayout(this);
+        lBox.setOrientation(LinearLayout.VERTICAL);
+        lBox.setGravity(Gravity.CENTER);
+        ProgressBar lPb = new ProgressBar(this);
+        lPb.setIndeterminate(true);
+        if (Build.VERSION.SDK_INT >= 21) {
+            lPb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#F1F5F9")));
+        }
+        lBox.addView(lPb, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        TextView lTxt = new TextView(this);
+        lTxt.setText("Carregando série...");
+        lTxt.setTextColor(Color.parseColor("#94A3B8"));
+        lTxt.setTextSize(13.5f);
+        lTxt.setPadding(0, dp(14), 0, 0);
+        lBox.addView(lTxt);
+        loaderOverlay.addView(lBox, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        root.addView(loaderOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         setContentView(root);
-        btnResume.requestFocus();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    private void revealSeriesSmooth() {
+        if (revealed || isFinishing() || isDestroyed()) return;
+        revealed = true;
+        if (loaderOverlay != null && loaderOverlay.getVisibility() == View.VISIBLE) {
+            loaderOverlay.animate().alpha(0f).setDuration(360L).setInterpolator(smoothInterp).withEndAction(() -> {
+                loaderOverlay.setVisibility(View.GONE);
+                if (btnResume != null) btnResume.requestFocus();
+            }).start();
+        }
     }
 
     private void loadTmdbDetails() {
+        handler.postDelayed(this::revealSeriesSmooth, 3000L);
         ivBackdrop.setAlpha(0f);
         TmdbClient.fetchDetails(this, 2, seriesName, entry -> {
-            if (isFinishing() || isDestroyed() || entry == null) return;
-            if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, true, null);
+            if (isFinishing() || isDestroyed()) return;
+            if (entry != null) {
+                StringBuilder meta = new StringBuilder("Série");
+                if (entry.year != null && !entry.year.isEmpty()) meta.append("  ·  ").append(entry.year);
+                if (entry.rating != null && !entry.rating.isEmpty()) meta.append("  ·  ★ ").append(entry.rating);
+                tvMeta.setText(meta.toString());
+                if (entry.overview != null && !entry.overview.isEmpty()) tvOverview.setText(entry.overview);
+                if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                    ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () ->
+                            handler.postDelayed(this::revealSeriesSmooth, 450L));
+                    return;
+                }
             }
-            StringBuilder meta = new StringBuilder("Série");
-            if (entry.year != null && !entry.year.isEmpty()) meta.append("  ·  ").append(entry.year);
-            if (entry.rating != null && !entry.rating.isEmpty()) meta.append("  ·  ★ ").append(entry.rating);
-            tvMeta.setText(meta.toString());
-            if (entry.overview != null && !entry.overview.isEmpty()) tvOverview.setText(entry.overview);
+            handler.postDelayed(this::revealSeriesSmooth, 500L);
         });
         TmdbClient.fetchTitleLogoAsync(this, 2, seriesName, "", bmp -> {
             if (isFinishing() || isDestroyed()) return;
