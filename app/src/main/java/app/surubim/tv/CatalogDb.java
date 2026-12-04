@@ -1048,6 +1048,11 @@ public class CatalogDb extends SQLiteOpenHelper {
     }
 
     public int countByType(int type) {
+        if (type == 2) {
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM series_index", null)) {
+                if (c.moveToFirst() && c.getInt(0) > 0) return c.getInt(0);
+            } catch (Exception ignored) {}
+        }
         try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM items WHERE type=?", new String[]{String.valueOf(type)})) {
             return c.moveToFirst() ? c.getInt(0) : 0;
         }
