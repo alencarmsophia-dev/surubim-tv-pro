@@ -491,7 +491,7 @@ public class HomeActivity extends AppCompatActivity {
                 .putLong("tv_upd_until", System.currentTimeMillis() + 24L * 3600L * 1000L).apply();
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Atualização disponível")
-                .setMessage("Nova versão do Surubim TV" + (name.isEmpty() ? "" : " (" + name + ")") + " pronta para instalar direto pelo app.")
+                .setMessage("Nova versão do Surubim TV Pro" + (name.isEmpty() ? "" : " (" + name + ")") + " pronta para instalar direto pelo app.")
                 .setPositiveButton("Baixar e instalar", (d, w) -> {
                     snooze.run();
                     AppUpdater.downloadAndInstall(this, url, name);

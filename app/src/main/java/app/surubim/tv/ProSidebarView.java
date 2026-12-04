@@ -102,7 +102,7 @@ public class ProSidebarView extends FrameLayout {
     public ProSidebarView(Context ctx, OnNavListener listener) {
         super(ctx);
         this.listener = listener;
-        this.collapsedPx = dp(54);
+        this.collapsedPx = dp(56);
         this.expandedPx = dp(206);
 
         setClipChildren(false);
@@ -113,7 +113,7 @@ public class ProSidebarView extends FrameLayout {
 
         railCol = new LinearLayout(ctx);
         railCol.setOrientation(LinearLayout.VERTICAL);
-        railCol.setPadding(dp(6), dp(14), dp(6), dp(14));
+        railCol.setPadding(dp(6), dp(10), dp(6), dp(10));
         railCol.setClipChildren(false);
         railCol.setClipToPadding(false);
         addView(railCol, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -124,8 +124,8 @@ public class ProSidebarView extends FrameLayout {
         View div = new View(ctx);
         div.setBackgroundColor(Color.parseColor("#16FFFFFF"));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        dlp.topMargin = dp(10);
-        dlp.bottomMargin = dp(12);
+        dlp.topMargin = dp(6);
+        dlp.bottomMargin = dp(6);
         railCol.addView(div, dlp);
 
         addNavItem(ctx, "search", 0, "Buscar");
@@ -136,7 +136,7 @@ public class ProSidebarView extends FrameLayout {
         addNavItem(ctx, "sports", R.drawable.ic_top_sports, "Esportes");
 
         View spacer = new View(ctx);
-        railCol.addView(spacer, new LinearLayout.LayoutParams(1, dp(10)));
+        railCol.addView(spacer, new LinearLayout.LayoutParams(1, dp(6)));
 
         addNavItem(ctx, "pair", R.drawable.ic_top_phone, "Conectar");
         addNavItem(ctx, "settings", R.drawable.ic_top_settings, "Ajustes");
@@ -152,11 +152,11 @@ public class ProSidebarView extends FrameLayout {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(9), 0, dp(4), dp(18));
+        row.setPadding(dp(8), dp(2), dp(4), dp(8));
 
         ImageView mark = new ImageView(ctx);
         mark.setImageResource(R.drawable.ic_brand_s_gold);
-        row.addView(mark, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        row.addView(mark, new LinearLayout.LayoutParams(dp(28), dp(28)));
 
         brandTitle = new TextView(ctx);
         brandTitle.setText("SURUBIM");
@@ -194,13 +194,13 @@ public class ProSidebarView extends FrameLayout {
         profileRow = new LinearLayout(ctx);
         profileRow.setOrientation(LinearLayout.HORIZONTAL);
         profileRow.setGravity(Gravity.CENTER_VERTICAL);
-        profileRow.setPadding(dp(7), dp(6), dp(10), dp(6));
+        profileRow.setPadding(dp(8), dp(4), dp(8), dp(4));
         profileRow.setFocusable(true);
         profileRow.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) profileRow.setDefaultFocusHighlightEnabled(false);
 
         profileAvatar = new ProfilePickerHelper.AvatarCrestView(ctx, "gold", "P");
-        profileRow.addView(profileAvatar, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        profileRow.addView(profileAvatar, new LinearLayout.LayoutParams(dp(28), dp(28)));
 
         profileNameTv = new TextView(ctx);
         profileNameTv.setText("Perfil");
@@ -222,7 +222,7 @@ public class ProSidebarView extends FrameLayout {
             if (listener != null) listener.onNavSelected("profile");
         });
         profileRow.setVisibility(View.GONE);
-        railCol.addView(profileRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        railCol.addView(profileRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
     }
 
     public void updateProfile(ProfileManager.Profile ap) {
@@ -253,7 +253,7 @@ public class ProSidebarView extends FrameLayout {
         LinearLayout inner = new LinearLayout(ctx);
         inner.setOrientation(LinearLayout.HORIZONTAL);
         inner.setGravity(Gravity.CENTER_VERTICAL);
-        inner.setPadding(dp(13), 0, dp(10), 0);
+        inner.setPadding(dp(12), 0, dp(10), 0);
 
         final View ic;
         if (iconRes == 0) {
@@ -266,7 +266,7 @@ public class ProSidebarView extends FrameLayout {
             ic = iv;
         }
         ic.setAlpha(0.86f);
-        inner.addView(ic, new LinearLayout.LayoutParams(dp(21), dp(21)));
+        inner.addView(ic, new LinearLayout.LayoutParams(dp(19), dp(19)));
 
         TextView tv = new TextView(ctx);
         tv.setText(label);
@@ -292,8 +292,8 @@ public class ProSidebarView extends FrameLayout {
             if (listener != null) listener.onNavSelected(key);
         });
 
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        lp.topMargin = dp(4);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        lp.topMargin = dp(2);
         railCol.addView(wrap, lp);
 
         navItems.add(wrap);
@@ -333,7 +333,7 @@ public class ProSidebarView extends FrameLayout {
             GradientDrawable gd = new GradientDrawable();
             gd.setColor(Color.parseColor("#2AD9A441"));
             gd.setCornerRadius(dp(12));
-            gd.setStroke(dp(1), Color.parseColor("#80E8BC66"));
+            gd.setStroke(dp(1), Color.parseColor("#AAFFFFFF"));
             v.setBackground(gd);
         } else if (isActive) {
             GradientDrawable gd = new GradientDrawable();

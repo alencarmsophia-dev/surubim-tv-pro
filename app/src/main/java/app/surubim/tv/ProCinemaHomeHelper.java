@@ -79,7 +79,7 @@ public class ProCinemaHomeHelper {
     private final DecelerateInterpolator smoothInterp = new DecelerateInterpolator(1.8f);
 
     // Cache em RAM dedicado para backdrops HD 1280x720 (sem downsampling de thumbnail!)
-    private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<>(8);
+    private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<>(18);
 
     private int currentMode = MODE_HOME;
 
@@ -792,7 +792,7 @@ public class ProCinemaHomeHelper {
                     while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
                     BitmapFactory.Options o2 = new BitmapFactory.Options();
                     o2.inSampleSize = inSample;
-                    o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    o2.inPreferredConfig = Bitmap.Config.RGB_565;
                     bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o2);
                     if (bmp != null) HD_CACHE.put(hdUrl, bmp);
                 }
@@ -860,7 +860,7 @@ public class ProCinemaHomeHelper {
                     }
                     BitmapFactory.Options o2 = new BitmapFactory.Options();
                     o2.inSampleSize = inSample;
-                    o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    o2.inPreferredConfig = Bitmap.Config.RGB_565;
                     bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o2);
                     if (bmp != null) HD_CACHE.put(hdUrl, bmp);
                 }
@@ -918,7 +918,7 @@ public class ProCinemaHomeHelper {
                     while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
                     BitmapFactory.Options o2 = new BitmapFactory.Options();
                     o2.inSampleSize = inSample;
-                    o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    o2.inPreferredConfig = Bitmap.Config.RGB_565;
                     Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o2);
                     if (bmp != null) HD_CACHE.put(hdUrl, bmp);
                 }
@@ -1233,7 +1233,7 @@ public class ProCinemaHomeHelper {
                 }
 
                 if (!movies.isEmpty() || !series.isEmpty()) {
-                    loadTop10TmdbAsync(modeSnap, movies, series);
+                    loadTop10TmdbAsync(modeSnap, myEpoch, movies, series);
                 } else {
                     top10Section.setVisibility(View.GONE);
                 }
@@ -1394,7 +1394,7 @@ public class ProCinemaHomeHelper {
     }
 
     // ==================== TOP 10 ESTILO NETFLIX (EXPANSÃO RETANGULAR SUAVE) ====================
-    private void loadTop10TmdbAsync(final int modeSnap, final List<CatalogDb.Item> fallbackMovies, final List<CatalogDb.Item> fallbackSeries) {
+    private void loadTop10TmdbAsync(final int modeSnap, final int myEpoch, final List<CatalogDb.Item> fallbackMovies, final List<CatalogDb.Item> fallbackSeries) {
         TmdbClient.fetchTrendingTitles(act, modeSnap, titles -> {
             if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
             AppExecutors.io(() -> {
@@ -1445,7 +1445,7 @@ public class ProCinemaHomeHelper {
                 handler.post(() -> {
                     if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
                     renderTop10Row(finalTop10);
-                    handler.postDelayed(this::revealInitialStageSmooth, 2200L);
+                    handler.postDelayed(() -> { if (loadEpoch == myEpoch) revealInitialStageSmooth(); }, 2200L);
                 });
             });
         });

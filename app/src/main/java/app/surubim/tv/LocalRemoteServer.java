@@ -230,7 +230,7 @@ public final class LocalRemoteServer {
             if (reqPin == null || !reqPin.equals(this.pin)) {
                 if ("/".equals(path)) {
                     sendResponse(out, 403, "text/html; charset=utf-8",
-                            ("<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Surubim TV</title>" +
+                            ("<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Surubim TV Pro</title>" +
                              "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070C;color:#F4F6FA;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif;padding:24px;text-align:center}" +
                              ".box{max-width:340px;background:#0C1220;border:1px solid #2A354B;border-radius:16px;padding:24px}h1{font-size:18px;color:#E8BC66;margin:0 0 8px}p{font-size:14px;color:#9BA5B8;margin:0;line-height:1.5}</style></head>" +
                              "<body><div class=\"box\"><h1>Sessão expirada</h1><p>Escaneie novamente o QR Code em <b>Conectar Celular</b> na sua Fire TV.</p></div></body></html>").getBytes(StandardCharsets.UTF_8));

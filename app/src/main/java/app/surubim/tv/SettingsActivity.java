@@ -38,7 +38,7 @@ public class SettingsActivity extends AppCompatActivity {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#080A0F"));
+        root.setBackgroundColor(Color.parseColor("#05070C"));
         root.setPadding(dp(44), dp(26), dp(44), dp(26));
 
         // Cabeçalho
