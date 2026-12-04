@@ -205,6 +205,12 @@ public class SettingsActivity extends AppCompatActivity {
             right.addView(btnSwitchProf, splp);
         }
 
+        TextView btnAbout = makeRightButton("Sobre nós", false);
+        btnAbout.setOnClickListener(v -> showAboutDialog());
+        LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        ablp.bottomMargin = dp(10);
+        right.addView(btnAbout, ablp);
+
         TextView btnUpd = makeRightButton("Verificar atualização do app", true);
         btnUpd.setOnClickListener(v -> ProUpdaterHelper.checkManual(this));
         right.addView(btnUpd, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
@@ -587,4 +593,107 @@ public class SettingsActivity extends AppCompatActivity {
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
+
+    private void showAboutDialog() {
+        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.parseColor("#E605070C")));
+        }
+
+        FrameLayout root = new FrameLayout(this);
+        root.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(34), dp(30), dp(34), dp(30));
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setColor(Color.parseColor("#0D1320"));
+        cbg.setCornerRadius(dp(20));
+        cbg.setStroke(dp(1), Color.parseColor("#38E8BC66"));
+        card.setBackground(cbg);
+
+        // Esquerda: texto editorial
+        LinearLayout infoCol = new LinearLayout(this);
+        infoCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView eye = new TextView(this);
+        eye.setText("SOBRE O SISTEMA SURUBIM");
+        eye.setTextColor(Color.parseColor("#E8BC66"));
+        eye.setTextSize(10.5f);
+        eye.setTypeface(Typeface.DEFAULT_BOLD);
+        eye.setLetterSpacing(0.14f);
+        infoCol.addView(eye);
+
+        TextView title = new TextView(this);
+        title.setText("Conheça quem faz o seu cinema");
+        title.setTextColor(Color.parseColor("#F8FAFC"));
+        title.setTextSize(21f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(0, dp(8), 0, dp(10));
+        infoCol.addView(title);
+
+        TextView desc = new TextView(this);
+        desc.setText("Aponte a câmera do celular para o código ao lado para conhecer nossa história, novidades e canais oficiais.");
+        desc.setTextColor(Color.parseColor("#94A3B8"));
+        desc.setTextSize(13.5f);
+        desc.setLineSpacing(dp(3), 1f);
+        infoCol.addView(desc);
+
+        TextView ver = new TextView(this);
+        ver.setText("SURUBIM TV Pro · v" + AppUpdater.installedVersionName(this));
+        ver.setTextColor(Color.parseColor("#CBD5E1"));
+        ver.setTextSize(11.5f);
+        ver.setTypeface(Typeface.DEFAULT_BOLD);
+        ver.setPadding(0, dp(14), 0, dp(18));
+        infoCol.addView(ver);
+
+        TextView btnClose = makeRightButton("Fechar", true);
+        btnClose.setOnClickListener(v -> dlg.dismiss());
+        infoCol.addView(btnClose, new LinearLayout.LayoutParams(dp(148), dp(40)));
+
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        ilp.rightMargin = dp(28);
+        card.addView(infoCol, ilp);
+
+        // Direita: mini QR Code estilizado com moldura dourada
+        LinearLayout qrCol = new LinearLayout(this);
+        qrCol.setOrientation(LinearLayout.VERTICAL);
+        qrCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        qrCol.setPadding(dp(14), dp(14), dp(14), dp(12));
+        GradientDrawable qbg = new GradientDrawable();
+        qbg.setColor(Color.parseColor("#14E8BC66"));
+        qbg.setCornerRadius(dp(16));
+        qbg.setStroke(dp(1), Color.parseColor("#44E8BC66"));
+        qrCol.setBackground(qbg);
+
+        ImageView qrImg = new ImageView(this);
+        qrImg.setImageResource(R.drawable.qr_sobre_surubim);
+        qrImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        qrCol.addView(qrImg, new LinearLayout.LayoutParams(dp(156), dp(156)));
+
+        TextView qrCap = new TextView(this);
+        qrCap.setText("Aponte a câmera");
+        qrCap.setTextColor(Color.parseColor("#F6DA93"));
+        qrCap.setTextSize(11.5f);
+        qrCap.setTypeface(Typeface.DEFAULT_BOLD);
+        qrCap.setGravity(Gravity.CENTER);
+        qrCap.setPadding(0, dp(9), 0, 0);
+        qrCol.addView(qrCap);
+
+        TextView qrUrl = new TextView(this);
+        qrUrl.setText("surubim-online.vercel.app");
+        qrUrl.setTextColor(Color.parseColor("#7C8BA1"));
+        qrUrl.setTextSize(9.5f);
+        qrUrl.setGravity(Gravity.CENTER);
+        qrUrl.setPadding(0, dp(2), 0, 0);
+        qrCol.addView(qrUrl);
+
+        card.addView(qrCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(card, new FrameLayout.LayoutParams(dp(610), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        dlg.setContentView(root);
+        dlg.show();
+        btnClose.requestFocus();
+    }
+
 }
