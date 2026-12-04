@@ -1827,9 +1827,22 @@ public class ProCinemaHomeHelper {
             img.setBackgroundColor(Color.parseColor("#111723"));
             card.addView(img, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            TmdbClient.loadProPoster(act, it.type,
-                    it.type == 2 && it.seriesName != null ? it.seriesName : it.name,
-                    it.grp, it.logo, img);
+            final String cwTitle = CatalogDb.stripYear2000(
+                    it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
+            if (it.type == 0) {
+                img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                if (it.logo != null && !it.logo.isEmpty()) ImageLoader.get(act).load(it.logo, img);
+            } else {
+                // Carrega o BACKDROP horizontal 16:9 oficial da TMDB (nunca corta pôster vertical 2:3!)
+                TmdbClient.fetchDetails(act, it.type, cwTitle, it.grp, entry -> {
+                    if (act.isFinishing() || act.isDestroyed()) return;
+                    if (entry != null && entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                        loadHdBackdropStatic(act, entry.backdrop, img, true, null);
+                    } else {
+                        TmdbClient.loadProPoster(act, it.type, cwTitle, it.grp, it.logo, img);
+                    }
+                });
+            }
 
             View scrim = new View(act);
             scrim.setBackground(new GradientDrawable(
