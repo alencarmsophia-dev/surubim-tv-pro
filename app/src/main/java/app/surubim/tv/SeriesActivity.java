@@ -752,6 +752,26 @@ public class SeriesActivity extends AppCompatActivity {
         return n.isEmpty() ? ("Episódio " + Math.max(1, ep.episode)) : n;
     }
 
+    private void playEpisode(CatalogDb.Item ep) {
+        if (ep == null || ep.url == null || ep.url.isEmpty()) return;
+        String prefix = (ep.season > 0 && ep.episode > 0)
+                ? String.format(Locale.US, "T%02d · E%02d — ", ep.season, ep.episode) : "";
+        String epTitle = (ep.name != null && !ep.name.trim().isEmpty()) ? ep.name.trim() : seriesName;
+        Intent i = new Intent(SeriesActivity.this, PlayerActivity.class);
+        i.putExtra("title", prefix + epTitle);
+        i.putExtra("url", ep.url);
+        i.putExtra("type", 2);
+        i.putExtra("group", ep.groupName != null ? ep.groupName : "");
+        i.putExtra("logo", (ep.logo != null && !ep.logo.isEmpty()) ? ep.logo : seriesLogo);
+        i.putExtra("series_name", seriesName);
+        if (progressMap != null && progressMap.containsKey(ep.url)) {
+            Long pos = progressMap.get(ep.url);
+            if (pos != null && pos > 5000L) i.putExtra("start_ms", pos.longValue());
+        }
+        startActivity(i);
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    }
+
     private CatalogDb.Item buildFavItem(List<CatalogDb.Item> eps) {
         CatalogDb.Item tmp = new CatalogDb.Item();
         tmp.type = 2;
