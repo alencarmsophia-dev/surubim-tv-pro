@@ -238,10 +238,8 @@ public class ProCinemaHomeHelper {
         heroCompactH = Math.max(dp(240), Math.round(screenH * 0.47f));
 
         heroStage = new FrameLayout(act);
-        heroStage.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{ Color.parseColor("#0D1320"), Color.parseColor("#070A12"), Color.parseColor("#05070C") }
-        ));
+        // Fundo sólido idêntico ao das fileiras (#05070C) para fusão 100% invisível sem retângulo visível
+        heroStage.setBackgroundColor(Color.parseColor("#05070C"));
         heroStage.setClipChildren(true);
         heroStage.setClipToPadding(true);
         if (Build.VERSION.SDK_INT >= 21) {
@@ -249,7 +247,7 @@ public class ProCinemaHomeHelper {
             heroStage.setClipToOutline(true);
         }
 
-        // Container com recorte por hardware + 2 ImageViews para crossfade cinematográfico sem piscar preto
+        // Container com recorte por hardware + camada interna de imagens + degradês de fusão por cima!
         heroImgClip = new FrameLayout(act);
         heroImgClip.setClipChildren(true);
         heroImgClip.setClipToPadding(true);
@@ -257,17 +255,68 @@ public class ProCinemaHomeHelper {
             heroImgClip.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
             heroImgClip.setClipToOutline(true);
         }
+
+        // Camada exclusiva das 2 imagens de crossfade (bringToFront nunca cobre os degradês acima)
+        FrameLayout heroImgLayer = new FrameLayout(act);
+        heroImgLayer.setClipChildren(true);
+        heroImgLayer.setClipToPadding(true);
+
         ivHeroBg = new ImageView(act);
         ivHeroBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ivHeroBg.setAlpha(0f);
-        heroImgClip.addView(ivHeroBg, new FrameLayout.LayoutParams(
+        heroImgLayer.addView(ivHeroBg, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         ivHeroBgB = new ImageView(act);
         ivHeroBgB.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ivHeroBgB.setAlpha(0f);
-        heroImgClip.addView(ivHeroBgB, new FrameLayout.LayoutParams(
+        heroImgLayer.addView(ivHeroBgB, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        heroImgClip.addView(heroImgLayer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Degradê esquerdo acoplado à própria borda da imagem: dissolve 100% a emenda no modo compacto!
+        View imgLeftFeather = new View(act);
+        imgLeftFeather.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#F505070C"),
+                        Color.parseColor("#C805070C"),
+                        Color.parseColor("#7805070C"),
+                        Color.parseColor("#2A05070C"),
+                        Color.parseColor("#0005070C")
+                }
+        ));
+        heroImgClip.addView(imgLeftFeather, new FrameLayout.LayoutParams(
+                Math.round((screenWidthPx - dp(68)) * 0.34f),
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+
+        // Degradê inferior acoplado à própria imagem: funde suavemente na base com as fileiras
+        View imgBotFeather = new View(act);
+        imgBotFeather.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#F205070C"),
+                        Color.parseColor("#A605070C"),
+                        Color.parseColor("#3805070C"),
+                        Color.parseColor("#0005070C")
+                }
+        ));
+        heroImgClip.addView(imgBotFeather, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.round(heroCompactH * 0.50f), Gravity.BOTTOM));
+
+        // Sombra bem sutil no topo para acabamento cinematográfico
+        View imgTopFeather = new View(act);
+        imgTopFeather.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ Color.parseColor("#6605070C"), Color.parseColor("#0005070C") }
+        ));
+        heroImgClip.addView(imgTopFeather, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42), Gravity.TOP));
 
         heroStage.addView(heroImgClip, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -617,7 +666,7 @@ public class ProCinemaHomeHelper {
             }
             if (heroImgClip != null && heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) heroImgClip.getLayoutParams();
-                clp.width = Math.round((screenWidthPx - dp(68)) * 0.68f);
+                clp.width = Math.round((screenWidthPx - dp(68)) * 0.74f);
                 clp.gravity = Gravity.END;
                 heroImgClip.setLayoutParams(clp);
             }
