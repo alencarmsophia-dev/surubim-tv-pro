@@ -55,7 +55,10 @@ public class SeriesActivity extends AppCompatActivity {
     private ImageView ivBackdrop;
     private ImageView ivTitleLogo;
     private TextView tvTitle;
-    private TextView tvMeta;
+    private LinearLayout metaPillsRow;
+    private String lastYear = "";
+    private String lastRating = "";
+    private int totalSeasons = 0;
     private TextView tvOverview;
     private TextView btnResume;
     private TextView btnEpisodes;
@@ -137,14 +140,12 @@ public class SeriesActivity extends AppCompatActivity {
         tvTitle.setShadowLayer(12f, 0f, 3f, Color.parseColor("#CC000000"));
         col.addView(tvTitle, new LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        tvMeta = new TextView(this);
-        tvMeta.setText("Série");
-        tvMeta.setTextColor(Color.parseColor("#F1F5F9"));
-        tvMeta.setTextSize(13.5f);
-        tvMeta.setLetterSpacing(0.04f);
-        tvMeta.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvMeta.setPadding(0, dp(12), 0, dp(12));
-        col.addView(tvMeta);
+        metaPillsRow = new LinearLayout(this);
+        metaPillsRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaPillsRow.setGravity(Gravity.CENTER_VERTICAL);
+        metaPillsRow.setPadding(0, dp(14), 0, dp(14));
+        col.addView(metaPillsRow);
+        renderSeriesMetaPills();
 
         tvOverview = new TextView(this);
         tvOverview.setText("");
@@ -152,8 +153,16 @@ public class SeriesActivity extends AppCompatActivity {
         tvOverview.setTextSize(14f);
         tvOverview.setMaxLines(4);
         tvOverview.setEllipsize(TextUtils.TruncateAt.END);
-        tvOverview.setLineSpacing(dp(3), 1f);
-        col.addView(tvOverview, new LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT));
+        tvOverview.setLineSpacing(dp(4), 1f);
+        tvOverview.setFocusable(true);
+        tvOverview.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) tvOverview.setDefaultFocusHighlightEnabled(false);
+        tvOverview.setOnFocusChangeListener((v, has) -> tvOverview.setTextColor(Color.parseColor(has ? "#FFFFFF" : "#DCE3F0")));
+        tvOverview.setOnClickListener(v -> {
+            String full = tvOverview.getText() != null ? tvOverview.getText().toString() : "";
+            if (!full.isEmpty()) ProCinemaDialog.showInfo(this, "SINOPSE COMPLETA", CatalogDb.stripYear2000(seriesName), full);
+        });
+        col.addView(tvOverview, new LinearLayout.LayoutParams(dp(480), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         btnResume = makeStackBtn("▶  ASSISTIR", true);
         btnResume.setOnClickListener(v -> {
@@ -242,10 +251,9 @@ public class SeriesActivity extends AppCompatActivity {
         TmdbClient.fetchDetails(this, 2, seriesName, entry -> {
             if (isFinishing() || isDestroyed()) return;
             if (entry != null) {
-                StringBuilder meta = new StringBuilder("Série");
-                if (entry.year != null && !entry.year.isEmpty()) meta.append("  ·  ").append(entry.year);
-                if (entry.rating != null && !entry.rating.isEmpty()) meta.append("  ·  ★ ").append(entry.rating);
-                tvMeta.setText(meta.toString());
+                if (entry.year != null) lastYear = entry.year;
+                if (entry.rating != null) lastRating = entry.rating;
+                renderSeriesMetaPills();
                 if (entry.overview != null && !entry.overview.isEmpty()) tvOverview.setText(entry.overview);
                 if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
                     ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () ->
@@ -290,6 +298,10 @@ public class SeriesActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed()) return;
                 allEpisodes.clear();
                 if (eps != null) allEpisodes.addAll(eps);
+                Set<Integer> sCnt = new LinkedHashSet<>();
+                for (CatalogDb.Item ep : allEpisodes) sCnt.add(ep.season > 0 ? ep.season : 1);
+                totalSeasons = sCnt.size();
+                renderSeriesMetaPills();
                 progressMap = prog;
                 resumeEpisode = chosen;
 
@@ -541,6 +553,33 @@ public class SeriesActivity extends AppCompatActivity {
             g.setStroke(dp(1), Color.parseColor("#1EFFFFFF"));
         }
         row.setBackground(g);
+    }
+
+    private void renderSeriesMetaPills() {
+        if (metaPillsRow == null) return;
+        metaPillsRow.removeAllViews();
+        addSeriesPill("Série", false);
+        if (lastYear != null && !lastYear.isEmpty()) addSeriesPill(lastYear, false);
+        if (lastRating != null && !lastRating.isEmpty()) addSeriesPill("★ " + lastRating, true);
+        if (totalSeasons > 0) addSeriesPill(totalSeasons + (totalSeasons == 1 ? " temporada" : " temporadas"), false);
+    }
+
+    private void addSeriesPill(String text, boolean highlight) {
+        TextView p = new TextView(this);
+        p.setText(text);
+        p.setTextColor(Color.parseColor(highlight ? "#F8FAFC" : "#CBD5E1"));
+        p.setTextSize(12f);
+        p.setTypeface(Typeface.create("sans-serif-medium", highlight ? Typeface.BOLD : Typeface.NORMAL));
+        p.setPadding(dp(11), dp(4), dp(11), dp(4));
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(99));
+        g.setColor(Color.parseColor(highlight ? "#2CFFFFFF" : "#16FFFFFF"));
+        g.setStroke(dp(1), Color.parseColor(highlight ? "#55FFFFFF" : "#22FFFFFF"));
+        p.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (metaPillsRow.getChildCount() > 0) lp.leftMargin = dp(8);
+        metaPillsRow.addView(p, lp);
     }
 
     private int dp(int v) {

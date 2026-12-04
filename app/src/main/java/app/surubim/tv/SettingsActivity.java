@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -47,13 +49,23 @@ public class SettingsActivity extends AppCompatActivity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(0, 0, 0, dp(20));
 
-        ImageButton btnBack = new ImageButton(this);
+        final ImageButton btnBack = new ImageButton(this);
         btnBack.setImageResource(R.drawable.ic_back);
-        btnBack.setBackgroundResource(R.drawable.bg_card);
         btnBack.setScaleType(ImageView.ScaleType.CENTER);
         btnBack.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnBack.setDefaultFocusHighlightEnabled(false);
+        final Runnable paintBack = () -> {
+            boolean f = btnBack.hasFocus();
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(99));
+            g.setColor(Color.parseColor(f ? "#38FFFFFF" : "#16FFFFFF"));
+            g.setStroke(dp(1), Color.parseColor(f ? "#F1F5F9" : "#26FFFFFF"));
+            btnBack.setBackground(g);
+        };
+        paintBack.run();
+        btnBack.setOnFocusChangeListener((v, has) -> paintBack.run());
         btnBack.setOnClickListener(v -> finish());
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(44), dp(40));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(42));
         blp.rightMargin = dp(16);
         top.addView(btnBack, blp);
 
@@ -159,13 +171,13 @@ public class SettingsActivity extends AppCompatActivity {
         // Coluna direita: Conta & Aplicativo
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
-        right.setBackgroundResource(R.drawable.bg_home_tile);
+        GradientDrawable rPanelBg = new GradientDrawable(); rPanelBg.setColor(Color.parseColor("#0D1320")); rPanelBg.setCornerRadius(dp(16)); rPanelBg.setStroke(dp(1), Color.parseColor("#20FFFFFF")); right.setBackground(rPanelBg);
         right.setPadding(dp(24), dp(22), dp(24), dp(22));
         cols.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
 
         TextView accHead = new TextView(this);
         accHead.setText("CONTA E SISTEMA");
-        accHead.setTextColor(Color.parseColor("#D9A441"));
+        accHead.setTextColor(Color.parseColor("#E2E8F0"));
         accHead.setTextSize(11);
         accHead.setLetterSpacing(0.15f);
         accHead.setTypeface(Typeface.DEFAULT_BOLD);
@@ -215,7 +227,7 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView makeSectionTitle(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(Color.parseColor("#D9A441"));
+        tv.setTextColor(Color.parseColor("#E2E8F0"));
         tv.setTextSize(11);
         tv.setLetterSpacing(0.15f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
@@ -228,13 +240,23 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private View addActionRow(LinearLayout parent, String title, String sub, String rightText, View.OnClickListener click) {
-        LinearLayout row = new LinearLayout(this);
+        final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackgroundResource(R.drawable.bg_card);
         row.setPadding(dp(18), dp(14), dp(18), dp(14));
         row.setFocusable(true);
         row.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
+        final Runnable paintRow = () -> {
+            boolean f = row.hasFocus();
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(12));
+            g.setColor(Color.parseColor(f ? "#24FFFFFF" : "#101624"));
+            g.setStroke(dp(f ? 2 : 1), Color.parseColor(f ? "#F1F5F9" : "#1CFFFFFF"));
+            row.setBackground(g);
+        };
+        paintRow.run();
+        row.setOnFocusChangeListener((v, has) -> paintRow.run());
         row.setOnClickListener(click);
 
         LinearLayout texts = new LinearLayout(this);
@@ -258,7 +280,7 @@ public class SettingsActivity extends AppCompatActivity {
 
         TextView tvVal = new TextView(this);
         tvVal.setText(rightText);
-        tvVal.setTextColor(Color.parseColor("#D9A441"));
+        tvVal.setTextColor(Color.parseColor("#E2E8F0"));
         tvVal.setTextSize(13);
         tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvVal.setPadding(dp(12), 0, 0, 0);
@@ -292,16 +314,31 @@ public class SettingsActivity extends AppCompatActivity {
         parent.addView(row);
     }
 
-    private TextView makeRightButton(String label, boolean primary) {
-        TextView btn = new TextView(this);
+    private TextView makeRightButton(String label, final boolean primary) {
+        final TextView btn = new TextView(this);
         btn.setText(label);
         btn.setGravity(Gravity.CENTER);
-        btn.setTextSize(13);
+        btn.setTextSize(13.5f);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        btn.setTextColor(primary ? Color.parseColor("#14110A") : Color.parseColor("#E07A7A"));
-        btn.setBackgroundResource(primary ? R.drawable.bg_btn : R.drawable.bg_card);
         btn.setFocusable(true);
         btn.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) btn.setDefaultFocusHighlightEnabled(false);
+        final Runnable paintBtn = () -> {
+            boolean f = btn.hasFocus();
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(10));
+            if (primary) {
+                g.setColor(Color.parseColor(f ? "#FFFFFF" : "#D9E2EC"));
+                btn.setTextColor(Color.parseColor("#05070C"));
+            } else {
+                g.setColor(Color.parseColor(f ? "#34EF4444" : "#18FFFFFF"));
+                g.setStroke(dp(1), Color.parseColor(f ? "#FCA5A5" : "#26FFFFFF"));
+                btn.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#FCA5A5"));
+            }
+            btn.setBackground(g);
+        };
+        paintBtn.run();
+        btn.setOnFocusChangeListener((v, has) -> paintBtn.run());
         return btn;
     }
 
@@ -404,9 +441,8 @@ public class SettingsActivity extends AppCompatActivity {
                     }
                     ApiClient.prefs(this).edit().putString("pref_parental_pin", val).apply();
                     if (onDone != null) onDone.run();
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
+                }
+        );
     }
 
     private void promptVerifyPin(String title, final Runnable onSuccess) {
@@ -423,9 +459,8 @@ public class SettingsActivity extends AppCompatActivity {
                     } else {
                         Toast.makeText(this, "PIN incorreto.", Toast.LENGTH_SHORT).show();
                     }
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
+                }
+        );
     }
 
     private void clearImageCache() {
@@ -443,10 +478,15 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void confirmLogout() {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Sair da conta")
-                .setMessage("Deseja desconectar este aparelho?")
-                .setPositiveButton("Sair", (d, w) -> {
+        ProCinemaDialog.showConfirm(
+                this,
+                "CONTA",
+                "Sair da conta?",
+                "Deseja desconectar este aparelho e limpar o catálogo local?",
+                "Cancelar",
+                null,
+                "Sair da conta",
+                () -> {
                     Toast.makeText(this, "Saindo da conta…", Toast.LENGTH_SHORT).show();
                     ApiClient.prefs(this).edit()
                             .remove("token")
@@ -468,9 +508,8 @@ public class SettingsActivity extends AppCompatActivity {
                         startActivity(i);
                         finish();
                     });
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
+                }
+        );
     }
 
     private String formatExpiry(String iso) {

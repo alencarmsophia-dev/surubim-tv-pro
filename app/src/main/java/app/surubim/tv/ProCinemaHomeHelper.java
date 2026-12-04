@@ -820,64 +820,7 @@ public class ProCinemaHomeHelper {
 
     // ==================== LOADER HD NATIVO 1280x720 (ZERO BORRÃO!) ====================
     private void loadHdBackdrop(final String rawUrl, final ImageView target, final boolean animate, final Runnable onLoaded) {
-        if (rawUrl == null || rawUrl.isEmpty() || target == null) {
-            if (onLoaded != null) onLoaded.run();
-            return;
-        }
-        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
-        target.setTag(hdUrl);
-
-        Bitmap cached = HD_CACHE.get(hdUrl);
-        if (cached != null && !cached.isRecycled()) {
-            applyHdBitmap(target, cached, animate);
-            if (onLoaded != null) onLoaded.run();
-            return;
-        }
-
-        AppExecutors.io(() -> {
-            Bitmap bmp = null;
-            HttpURLConnection c = null;
-            try {
-                c = (HttpURLConnection) new URL(hdUrl).openConnection();
-                c.setConnectTimeout(7000);
-                c.setReadTimeout(7000);
-                c.setInstanceFollowRedirects(true);
-                if (c.getResponseCode() == 200) {
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    try (InputStream is = c.getInputStream()) {
-                        byte[] buf = new byte[16384];
-                        int n;
-                        while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
-                    }
-                    byte[] data = baos.toByteArray();
-                    BitmapFactory.Options o = new BitmapFactory.Options();
-                    o.inJustDecodeBounds = true;
-                    BitmapFactory.decodeByteArray(data, 0, data.length, o);
-
-                    int inSample = 1;
-                    while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) {
-                        inSample *= 2;
-                    }
-                    BitmapFactory.Options o2 = new BitmapFactory.Options();
-                    o2.inSampleSize = inSample;
-                    o2.inPreferredConfig = Bitmap.Config.RGB_565;
-                    bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o2);
-                    if (bmp != null) HD_CACHE.put(hdUrl, bmp);
-                }
-            } catch (Exception ignored) {
-            } finally {
-                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
-            }
-
-            final Bitmap finalBmp = bmp;
-            handler.post(() -> {
-                if (act.isFinishing() || act.isDestroyed()) return;
-                if (finalBmp != null && !finalBmp.isRecycled() && hdUrl.equals(target.getTag())) {
-                    applyHdBitmap(target, finalBmp, animate);
-                }
-                if (onLoaded != null) onLoaded.run();
-            });
-        });
+        loadHdBackdropStatic(act, rawUrl, target, animate, onLoaded);
     }
 
     private void applyHdBitmap(ImageView iv, Bitmap bmp, boolean animate) {

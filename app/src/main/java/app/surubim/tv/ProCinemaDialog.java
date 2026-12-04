@@ -14,6 +14,7 @@ import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
@@ -98,6 +99,71 @@ public class ProCinemaDialog {
         dlg.setContentView(root);
         dlg.show();
         btnPri.post(btnPri::requestFocus);
+    }
+
+
+    public static void showInfo(final Activity act, String eyebrow, String title, String message) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (message == null || message.trim().isEmpty()) return;
+
+        final Dialog dlg = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#C805070C")));
+        }
+
+        FrameLayout root = new FrameLayout(act);
+        root.setBackgroundColor(Color.parseColor("#C805070C"));
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(act, 38), dp(act, 30), dp(act, 38), dp(act, 26));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.parseColor("#F50B101C"));
+        cardBg.setCornerRadius(dp(act, 20));
+        cardBg.setStroke(dp(act, 1), Color.parseColor("#30FFFFFF"));
+        card.setBackground(cardBg);
+
+        if (eyebrow != null && !eyebrow.isEmpty()) {
+            TextView eb = new TextView(act);
+            eb.setText(eyebrow);
+            eb.setTextColor(Color.parseColor("#E8BC66"));
+            eb.setTextSize(11f);
+            eb.setLetterSpacing(0.22f);
+            eb.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            card.addView(eb);
+        }
+
+        TextView tvTitle = new TextView(act);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(Color.parseColor("#F8FAFC"));
+        tvTitle.setTextSize(22f);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvTitle.setPadding(0, dp(act, 8), 0, dp(act, 14));
+        card.addView(tvTitle);
+
+        ScrollView sv = new ScrollView(act);
+        sv.setVerticalScrollBarEnabled(false);
+        TextView tvMsg = new TextView(act);
+        tvMsg.setText(message);
+        tvMsg.setTextColor(Color.parseColor("#DCE3F0"));
+        tvMsg.setTextSize(15f);
+        tvMsg.setLineSpacing(dp(act, 4), 1f);
+        sv.addView(tvMsg);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 210));
+        svLp.bottomMargin = dp(act, 20);
+        card.addView(sv, svLp);
+
+        final TextView btnClose = makeBtn(act, "Fechar", true);
+        btnClose.setOnClickListener(v -> dlg.dismiss());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(act, 42));
+        clp.gravity = Gravity.END;
+        card.addView(btnClose, clp);
+
+        root.addView(card, new FrameLayout.LayoutParams(dp(act, 560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        dlg.setContentView(root);
+        dlg.show();
+        btnClose.post(btnClose::requestFocus);
     }
 
     private static TextView makeBtn(final Activity act, String label, final boolean primary) {

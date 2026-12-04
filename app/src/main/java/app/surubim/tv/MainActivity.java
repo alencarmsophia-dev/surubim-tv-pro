@@ -122,13 +122,23 @@ public class MainActivity extends AppCompatActivity {
         topRow.setGravity(Gravity.CENTER_VERTICAL);
         topRow.setPadding(0, 0, 0, dp(14));
 
-        ImageButton btnBack = new ImageButton(this);
+        final ImageButton btnBack = new ImageButton(this);
         btnBack.setImageResource(R.drawable.ic_back);
-        btnBack.setBackgroundResource(R.drawable.bg_card);
         btnBack.setScaleType(ImageView.ScaleType.CENTER);
         btnBack.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnBack.setDefaultFocusHighlightEnabled(false);
+        final Runnable paintBack = () -> {
+            boolean f = btnBack.hasFocus();
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(99));
+            g.setColor(Color.parseColor(f ? "#38FFFFFF" : "#16FFFFFF"));
+            g.setStroke(dp(1), Color.parseColor(f ? "#F1F5F9" : "#26FFFFFF"));
+            btnBack.setBackground(g);
+        };
+        paintBack.run();
+        btnBack.setOnFocusChangeListener((v, has) -> paintBack.run());
         btnBack.setOnClickListener(v -> finish());
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(44), dp(40));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(42));
         blp.rightMargin = dp(14);
         topRow.addView(btnBack, blp);
 
@@ -1026,7 +1036,8 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 h.epg.setVisibility(View.GONE);
                 String tmdbTitle = (it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
-                TmdbClient.loadCardPoster(MainActivity.this, it.type, tmdbTitle, it.grp, it.logo, h.img, h.loader);
+                TmdbClient.loadProPoster(MainActivity.this, it.type, tmdbTitle, it.grp, it.logo, h.img);
+                h.loader.setVisibility(View.GONE);
             }
             h.box.setOnClickListener(v -> openItem(it));
             h.box.setOnLongClickListener(v -> {

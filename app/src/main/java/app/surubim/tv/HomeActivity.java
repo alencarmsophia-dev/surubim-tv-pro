@@ -185,6 +185,22 @@ public class HomeActivity extends AppCompatActivity {
                     if (proHome != null) proHome.setMode(ProCinemaHomeHelper.MODE_SERIES);
                     if (proSidebar != null) { proSidebar.setActiveKey("series"); proSidebar.setExpanded(false); }
                     if (firstTile != null) firstTile.requestFocus();
+                } else if ("mylist".equals(key)) {
+                    if (proSidebar != null) proSidebar.setExpanded(false);
+                    AppExecutors.io(() -> {
+                        final java.util.List<CatalogDb.Item> favs = CatalogDb.get(HomeActivity.this).getFavorites();
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (favs == null || favs.isEmpty()) {
+                                Toast.makeText(HomeActivity.this, "Sua lista ainda está vazia. Salve filmes ou séries nos detalhes.", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            ProCategoryGridDialog.showList(HomeActivity.this, "Minha Lista", favs, it -> {
+                                if (it.type == 0) openContinueItem(it);
+                                else openContentDetails(it);
+                            });
+                        });
+                    });
                 } else if ("sports".equals(key)) {
                     TvSportsHubHelper.open(HomeActivity.this);
                 } else if ("pair".equals(key)) {

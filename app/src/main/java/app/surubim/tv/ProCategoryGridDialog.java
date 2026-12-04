@@ -72,7 +72,7 @@ public class ProCategoryGridDialog {
         inner.setClipToPadding(false);
 
         final GridLayout grid = new GridLayout(act);
-        grid.setColumnCount(6);
+        grid.setColumnCount(5);
         grid.setClipChildren(false);
         grid.setClipToPadding(false);
         grid.setPadding(dp(act, 4), dp(act, 6), dp(act, 4), dp(act, 16));
@@ -124,7 +124,7 @@ public class ProCategoryGridDialog {
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
                     String cleanName = (type == 2 && it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
-                    TmdbClient.loadCardPoster(act, type, cleanName, it.grp, it.logo, poster, null);
+                    TmdbClient.loadProPoster(act, type, cleanName, it.grp, it.logo, poster);
 
                     card.setOnFocusChangeListener((v, has) -> styleCard(act, card, has));
                     card.setOnClickListener(v -> {
@@ -133,8 +133,8 @@ public class ProCategoryGridDialog {
                     });
 
                     GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
-                    glp.width = dp(act, 134);
-                    glp.height = dp(act, 198);
+                    glp.width = dp(act, 152);
+                    glp.height = dp(act, 224);
                     glp.setMargins(dp(act, 6), dp(act, 6), dp(act, 6), dp(act, 6));
                     grid.addView(card, glp);
                     if (firstAdded == null) firstAdded = card;
@@ -184,7 +184,7 @@ public class ProCategoryGridDialog {
         scroll.setClipToPadding(false);
 
         GridLayout grid = new GridLayout(act);
-        grid.setColumnCount(6);
+        grid.setColumnCount(5);
         grid.setClipChildren(false);
         grid.setClipToPadding(false);
         grid.setPadding(dp(act, 6), dp(act, 8), dp(act, 6), dp(act, 24));
@@ -206,7 +206,8 @@ public class ProCategoryGridDialog {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             if (it.logo != null && !it.logo.isEmpty()) {
-                ImageLoader.get(act).load(it.logo, iv);
+                String cn = (it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
+                if (it.type == 0) ImageLoader.get(act).load(it.logo, iv); else TmdbClient.loadProPoster(act, it.type, cn, it.grp, it.logo, iv);
             }
 
             if (Build.VERSION.SDK_INT >= 21) {
@@ -229,8 +230,8 @@ public class ProCategoryGridDialog {
             });
 
             GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
-            glp.width = dp(act, 134);
-            glp.height = dp(act, 198);
+            glp.width = dp(act, 152);
+            glp.height = dp(act, 224);
             glp.setMargins(dp(act, 7), dp(act, 7), dp(act, 7), dp(act, 7));
             grid.addView(card, glp);
             if (firstFocus == null) firstFocus = card;

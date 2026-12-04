@@ -99,6 +99,31 @@ public class ProSidebarView extends FrameLayout {
         }
     }
 
+
+    private static class BookmarkIconView extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+        BookmarkIconView(Context c) {
+            super(c);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            p.setColor(Color.parseColor("#E2E8F0"));
+        }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight();
+            p.setStrokeWidth(Math.max(2f, w * 0.095f));
+            path.reset();
+            path.moveTo(w * 0.24f, h * 0.16f);
+            path.lineTo(w * 0.76f, h * 0.16f);
+            path.lineTo(w * 0.76f, h * 0.86f);
+            path.lineTo(w * 0.50f, h * 0.68f);
+            path.lineTo(w * 0.24f, h * 0.86f);
+            path.close();
+            c.drawPath(path, p);
+        }
+    }
+
     public ProSidebarView(Context ctx, OnNavListener listener) {
         super(ctx);
         this.listener = listener;
@@ -133,6 +158,7 @@ public class ProSidebarView extends FrameLayout {
         addNavItem(ctx, "live", R.drawable.ic_home_live, "Ao Vivo");
         addNavItem(ctx, "movies", R.drawable.ic_home_movies, "Filmes");
         addNavItem(ctx, "series", R.drawable.ic_home_series, "Séries");
+        addNavItem(ctx, "mylist", -2, "Minha Lista");
         addNavItem(ctx, "sports", R.drawable.ic_top_sports, "Esportes");
 
         View spacer = new View(ctx);
@@ -260,6 +286,8 @@ public class ProSidebarView extends FrameLayout {
             ic = new SearchIconView(ctx);
         } else if (iconRes == -1) {
             ic = new HomeIconView(ctx);
+        } else if (iconRes == -2) {
+            ic = new BookmarkIconView(ctx);
         } else {
             ImageView iv = new ImageView(ctx);
             iv.setImageResource(iconRes);

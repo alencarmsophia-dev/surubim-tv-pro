@@ -153,6 +153,14 @@ public class MovieDetailActivity extends AppCompatActivity {
         tvOverview.setMaxLines(4);
         tvOverview.setEllipsize(TextUtils.TruncateAt.END);
         tvOverview.setLineSpacing(dp(4), 1f);
+        tvOverview.setFocusable(true);
+        tvOverview.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) tvOverview.setDefaultFocusHighlightEnabled(false);
+        tvOverview.setOnFocusChangeListener((v, has) -> tvOverview.setTextColor(Color.parseColor(has ? "#FFFFFF" : "#DCE3F0")));
+        tvOverview.setOnClickListener(v -> {
+            String full = tvOverview.getText() != null ? tvOverview.getText().toString() : "";
+            if (!full.isEmpty()) ProCinemaDialog.showInfo(this, "SINOPSE COMPLETA", movieTitle, full);
+        });
         col.addView(tvOverview, new LinearLayout.LayoutParams(dp(480), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         tvCast = new TextView(this);
