@@ -169,21 +169,22 @@ public class ProSearchDialog {
             final int idx = i;
             final LinearLayout tab = new LinearLayout(act);
             tab.setOrientation(LinearLayout.VERTICAL);
-            tab.setGravity(Gravity.CENTER_HORIZONTAL);
-            tab.setPadding(dp(act, 16), dp(act, 7), dp(act, 16), dp(act, 7));
+            tab.setGravity(Gravity.CENTER);
+            tab.setPadding(dp(act, 18), dp(act, 6), dp(act, 18), dp(act, 6));
             tab.setFocusable(true);
             tab.setClickable(true);
             if (Build.VERSION.SDK_INT >= 26) tab.setDefaultFocusHighlightEnabled(false);
 
             final TextView lbl = new TextView(act);
             lbl.setText(fLabels[i]);
-            lbl.setTextSize(14f);
+            lbl.setTextSize(13.5f);
+            lbl.setSingleLine(true);
             lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             tab.addView(lbl);
 
             final View uline = new View(act);
-            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(act, 28), dp(act, 2));
-            ulp.topMargin = dp(act, 5);
+            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(act, 24), dp(act, 2));
+            ulp.topMargin = dp(act, 4);
             tab.addView(uline, ulp);
 
             tabWraps[i] = tab;
@@ -193,19 +194,21 @@ public class ProSearchDialog {
             tab.setOnFocusChangeListener((v, has) -> styleEditorialTab(act, tab, lbl, uline, filterType[0] == fVals[idx], has));
             tab.setOnKeyListener((v, keyCode, ev) -> {
                 if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
-                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && idx == 0) {
-                    if (firstKeyRef[0] != null) firstKeyRef[0].requestFocus();
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (idx > 0 && tabWraps[idx - 1] != null) tabWraps[idx - 1].requestFocus();
+                    else if (firstKeyRef[0] != null) firstKeyRef[0].requestFocus();
                     return true;
                 }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && idx == fLabels.length - 1) {
-                    return true; // Trava na última aba sem escapar
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (idx < fLabels.length - 1 && tabWraps[idx + 1] != null) tabWraps[idx + 1].requestFocus();
+                    return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (firstGridCardRef[0] != null) firstGridCardRef[0].requestFocus();
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    return true; // Trava no topo
+                    return true;
                 }
                 return false;
             });
@@ -218,7 +221,7 @@ public class ProSearchDialog {
             });
             styleEditorialTab(act, tab, lbl, uline, filterType[0] == fVals[i], false);
 
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(act, 38));
             if (i > 0) tlp.leftMargin = dp(act, 14);
             tabsRow.addView(tab, tlp);
         }
@@ -518,25 +521,23 @@ public class ProSearchDialog {
     private static void styleEditorialTab(Activity act, LinearLayout tab, TextView lbl, View uline, boolean selected, boolean focused) {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(act, 99));
-        bg.setColor(focused ? Color.parseColor("#2AFFFFFF") : Color.TRANSPARENT);
-        tab.setBackground(bg);
-
         if (focused) {
-            lbl.setTextColor(Color.parseColor("#FFFFFF"));
+            bg.setColor(Color.parseColor("#FFFFFF"));
+            lbl.setTextColor(Color.parseColor("#05070C"));
         } else if (selected) {
-            lbl.setTextColor(Color.parseColor("#F8FAFC"));
+            bg.setColor(Color.TRANSPARENT);
+            lbl.setTextColor(Color.parseColor("#FFFFFF"));
         } else {
+            bg.setColor(Color.TRANSPARENT);
             lbl.setTextColor(Color.parseColor("#7C8BA1"));
         }
+        tab.setBackground(bg);
 
         GradientDrawable lg = new GradientDrawable();
         lg.setCornerRadius(dp(act, 99));
-        if (selected) {
+        if (selected && !focused) {
             lg.setColor(Color.parseColor("#E8BC66"));
             uline.setAlpha(1f);
-        } else if (focused) {
-            lg.setColor(Color.parseColor("#99FFFFFF"));
-            uline.setAlpha(0.75f);
         } else {
             lg.setColor(Color.TRANSPARENT);
             uline.setAlpha(0f);
