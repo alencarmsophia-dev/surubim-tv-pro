@@ -347,7 +347,7 @@ public class MainActivity extends AppCompatActivity {
         rvGrid = new RecyclerView(this);
         rvGrid.setItemAnimator(null);
         rvGrid.setItemViewCacheSize(24);
-        int cols = (categoryType == 0) ? 4 : 5;
+        int cols = (categoryType == 0) ? 2 : 5;
         GridLayoutManager glm = new GridLayoutManager(this, cols) {
             @Override
             public View onInterceptFocusSearch(@NonNull View focused, int direction) {
@@ -869,7 +869,81 @@ public class MainActivity extends AppCompatActivity {
         }
         @NonNull @Override
         public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
-            int cardH = (categoryType == 0) ? dp(136) : dp(216);
+            if (categoryType == 0) {
+                final FrameLayout box = new FrameLayout(p.getContext());
+                box.setFocusable(true);
+                box.setClickable(true);
+                if (Build.VERSION.SDK_INT >= 26) box.setDefaultFocusHighlightEnabled(false);
+
+                final Runnable paintLiveCard = () -> {
+                    boolean f = box.hasFocus();
+                    GradientDrawable g = new GradientDrawable();
+                    g.setCornerRadius(dp(12));
+                    g.setColor(Color.parseColor(f ? "#24FFFFFF" : "#101624"));
+                    g.setStroke(dp(f ? 2 : 1), Color.parseColor(f ? "#F1F5F9" : "#1CFFFFFF"));
+                    box.setBackground(g);
+                };
+                paintLiveCard.run();
+                box.setOnFocusChangeListener((v, has) -> {
+                    paintLiveCard.run();
+                    v.animate().scaleX(has ? 1.02f : 1f).scaleY(has ? 1.02f : 1f).setDuration(160L).start();
+                    if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 6f : 1f);
+                });
+
+                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(84));
+                lp.setMargins(dp(7), dp(6), dp(7), dp(6));
+                box.setLayoutParams(lp);
+
+                LinearLayout row = new LinearLayout(p.getContext());
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(10), dp(14), dp(10));
+
+                FrameLayout logoWrap = new FrameLayout(p.getContext());
+                GradientDrawable lwBg = new GradientDrawable();
+                lwBg.setCornerRadius(dp(10));
+                lwBg.setColor(Color.parseColor("#0A0E17"));
+                logoWrap.setBackground(lwBg);
+                logoWrap.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+                ImageView iv = new ImageView(p.getContext());
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                logoWrap.addView(iv, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                LinearLayout.LayoutParams lwp = new LinearLayout.LayoutParams(dp(82), dp(58));
+                lwp.rightMargin = dp(14);
+                row.addView(logoWrap, lwp);
+
+                LinearLayout txtCol = new LinearLayout(p.getContext());
+                txtCol.setOrientation(LinearLayout.VERTICAL);
+
+                TextView tv = new TextView(p.getContext());
+                tv.setTextColor(Color.parseColor("#F8FAFC"));
+                tv.setTextSize(14.5f);
+                tv.setMaxLines(1);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                txtCol.addView(tv);
+
+                TextView tvEpg = new TextView(p.getContext());
+                tvEpg.setTextColor(Color.parseColor("#94A3B8"));
+                tvEpg.setTextSize(11.5f);
+                tvEpg.setMaxLines(1);
+                tvEpg.setEllipsize(TextUtils.TruncateAt.END);
+                tvEpg.setPadding(0, dp(4), 0, 0);
+                txtCol.addView(tvEpg);
+
+                row.addView(txtCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                box.addView(row, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                ProgressBar pb = new ProgressBar(p.getContext(), null, android.R.attr.progressBarStyleSmall);
+                pb.setVisibility(View.GONE);
+                box.addView(pb, new FrameLayout.LayoutParams(dp(1), dp(1)));
+                return new VH(box, iv, pb, tv, tvEpg);
+            }
+
+            int cardH = dp(216);
             FrameLayout box = new FrameLayout(p.getContext());
             box.setBackgroundResource(R.drawable.bg_card);
             box.setPadding(dp(3), dp(3), dp(3), dp(3));
@@ -881,9 +955,8 @@ public class MainActivity extends AppCompatActivity {
             box.setLayoutParams(lp);
 
             ImageView iv = new ImageView(p.getContext());
-            iv.setScaleType(categoryType == 0 ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             iv.setBackgroundColor(Color.parseColor("#0D111A"));
-            if (categoryType == 0) iv.setPadding(dp(14), dp(14), dp(14), dp(34));
             box.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             View scrim = new View(p.getContext());
@@ -896,7 +969,6 @@ public class MainActivity extends AppCompatActivity {
             tv.setTextSize(12);
             tv.setMaxLines(2);
             tv.setEllipsize(TextUtils.TruncateAt.END);
-            tv.setPadding(dp(10), dp(6), dp(10), dp(8));
             ProgressBar pb = new ProgressBar(p.getContext(), null, android.R.attr.progressBarStyleSmall);
             pb.setIndeterminate(true);
             pb.setVisibility(View.GONE);
@@ -905,20 +977,13 @@ public class MainActivity extends AppCompatActivity {
             LinearLayout txtCol = new LinearLayout(p.getContext());
             txtCol.setOrientation(LinearLayout.VERTICAL);
             txtCol.setPadding(dp(10), dp(4), dp(10), dp(7));
-            tv.setPadding(0, 0, 0, 0);
             txtCol.addView(tv);
 
             TextView tvEpg = new TextView(p.getContext());
-            tvEpg.setTextColor(Color.parseColor("#E2E8F0"));
-            tvEpg.setTextSize(10.5f);
-            tvEpg.setMaxLines(1);
-            tvEpg.setEllipsize(TextUtils.TruncateAt.END);
-            tvEpg.setPadding(0, dp(2), 0, 0);
             tvEpg.setVisibility(View.GONE);
             txtCol.addView(tvEpg);
 
             box.addView(txtCol, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-
             return new VH(box, iv, pb, tv, tvEpg);
         }
         @Override
@@ -931,10 +996,13 @@ public class MainActivity extends AppCompatActivity {
                 TvEpgHelper.ensureLoaded(() -> { if (gridAdapter != null) gridAdapter.notifyDataSetChanged(); });
                 String nowEpg = TvEpgHelper.getNow(it.name);
                 if (!nowEpg.isEmpty()) {
-                    h.epg.setText(nowEpg);
+                    h.epg.setText("● AO VIVO  ·  " + nowEpg);
+                    h.epg.setTextColor(Color.parseColor("#CBD5E1"));
                     h.epg.setVisibility(View.VISIBLE);
                 } else {
-                    h.epg.setVisibility(View.GONE);
+                    h.epg.setText("● AO VIVO" + (it.grp != null && !it.grp.isEmpty() ? ("  ·  " + cleanGroupLabel(it.grp)) : ""));
+                    h.epg.setTextColor(Color.parseColor("#94A3B8"));
+                    h.epg.setVisibility(View.VISIBLE);
                 }
             } else {
                 h.epg.setVisibility(View.GONE);

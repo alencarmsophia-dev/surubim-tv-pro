@@ -102,18 +102,18 @@ public class ProSidebarView extends FrameLayout {
     public ProSidebarView(Context ctx, OnNavListener listener) {
         super(ctx);
         this.listener = listener;
-        this.collapsedPx = dp(68);
-        this.expandedPx = dp(224);
+        this.collapsedPx = dp(54);
+        this.expandedPx = dp(206);
 
         setClipChildren(false);
         setClipToPadding(false);
         if (Build.VERSION.SDK_INT >= 21) setElevation(dp(24));
 
-        setBackgroundColor(Color.TRANSPARENT);
+        setBackground(makeDockBg(false));
 
         railCol = new LinearLayout(ctx);
         railCol.setOrientation(LinearLayout.VERTICAL);
-        railCol.setPadding(dp(10), dp(26), dp(10), dp(22));
+        railCol.setPadding(dp(6), dp(14), dp(6), dp(14));
         railCol.setClipChildren(false);
         railCol.setClipToPadding(false);
         addView(railCol, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -136,7 +136,7 @@ public class ProSidebarView extends FrameLayout {
         addNavItem(ctx, "sports", R.drawable.ic_top_sports, "Esportes");
 
         View spacer = new View(ctx);
-        railCol.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
+        railCol.addView(spacer, new LinearLayout.LayoutParams(1, dp(10)));
 
         addNavItem(ctx, "pair", R.drawable.ic_top_phone, "Conectar");
         addNavItem(ctx, "settings", R.drawable.ic_top_settings, "Ajustes");
@@ -370,20 +370,20 @@ public class ProSidebarView extends FrameLayout {
         });
         widthAnim.start();
 
-        if (exp) {
-            GradientDrawable expBg = new GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{ Color.parseColor("#F505070C"), Color.parseColor("#E6070A12"), Color.parseColor("#0005070C") }
-            );
-            setBackground(expBg);
-        } else {
-            setBackgroundColor(Color.TRANSPARENT);
-        }
+        setBackground(makeDockBg(exp));
 
         float targetAlpha = exp ? 1f : 0f;
         for (TextView tv : labelViews) {
             tv.animate().alpha(targetAlpha).setDuration(exp ? 180L : 110L).start();
         }
+    }
+
+    private GradientDrawable makeDockBg(boolean exp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(exp ? 18 : 16));
+        g.setColor(Color.parseColor(exp ? "#F5080C15" : "#CC0A0F1A"));
+        g.setStroke(dp(1), Color.parseColor(exp ? "#38FFFFFF" : "#1EFFFFFF"));
+        return g;
     }
 
     private int dp(int v) {

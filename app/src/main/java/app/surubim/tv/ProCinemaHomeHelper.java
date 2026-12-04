@@ -41,6 +41,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Palco Cinematográfico Principal — SURUBIM TV Pro (v1.1.0):
@@ -116,7 +118,12 @@ public class ProCinemaHomeHelper {
 
     // Overlay de carregamento paciente na abertura (espera Hero HD + fileiras)
     private FrameLayout initialLoaderOverlay;
+    private TextView tvLoaderStatus;
     private boolean initialRevealDone = false;
+    private int loadEpoch = 0;
+    private final Map<String, CatalogDb.TmdbEntry> top10DetailsCache = new ConcurrentHashMap<>();
+    private TextView btnHeroPrev;
+    private TextView btnHeroNext;
 
     // Overlay dedicado de 1º Download da lista
     private FrameLayout syncOverlay;
@@ -303,6 +310,19 @@ public class ProCinemaHomeHelper {
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
         dlp.leftMargin = dp(14);
         heroBtns.addView(btnHeroDetails, dlp);
+
+        btnHeroPrev = makeHeroArrowBtn("‹");
+        btnHeroPrev.setOnClickListener(v -> stepHero(-1));
+        LinearLayout.LayoutParams pAlp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        pAlp.leftMargin = dp(18);
+        heroBtns.addView(btnHeroPrev, pAlp);
+
+        btnHeroNext = makeHeroArrowBtn("›");
+        btnHeroNext.setOnClickListener(v -> stepHero(1));
+        LinearLayout.LayoutParams nAlp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        nAlp.leftMargin = dp(8);
+        heroBtns.addView(btnHeroNext, nAlp);
+
         heroInfo.addView(heroBtns);
 
         dotsRow = new LinearLayout(act);
@@ -426,30 +446,78 @@ public class ProCinemaHomeHelper {
         }
         box.addView(pb, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
-        TextView lbl = new TextView(act);
-        lbl.setText("Carregando destaques...");
-        lbl.setTextColor(Color.parseColor("#94A3B8"));
-        lbl.setTextSize(13.5f);
-        lbl.setLetterSpacing(0.04f);
-        lbl.setPadding(0, dp(14), 0, 0);
-        box.addView(lbl);
+        tvLoaderStatus = new TextView(act);
+        tvLoaderStatus.setText("Preparando destaques em alta...");
+        tvLoaderStatus.setTextColor(Color.parseColor("#CBD5E1"));
+        tvLoaderStatus.setTextSize(14f);
+        tvLoaderStatus.setLetterSpacing(0.04f);
+        tvLoaderStatus.setPadding(0, dp(16), 0, 0);
+        box.addView(tvLoaderStatus);
 
         ov.addView(box, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         return ov;
     }
 
+    private void showPatientLoader(String message) {
+        initialRevealDone = false;
+        if (tvLoaderStatus != null) tvLoaderStatus.setText(message);
+        if (initialLoaderOverlay != null) {
+            initialLoaderOverlay.animate().cancel();
+            initialLoaderOverlay.setAlpha(1f);
+            initialLoaderOverlay.setVisibility(View.VISIBLE);
+        }
+    }
+
     private void revealInitialStageSmooth() {
         if (initialRevealDone) return;
         initialRevealDone = true;
         if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) {
-            initialLoaderOverlay.animate().alpha(0f).setDuration(360L).setInterpolator(smoothInterp).withEndAction(() -> {
+            initialLoaderOverlay.animate().alpha(0f).setDuration(380L).setInterpolator(smoothInterp).withEndAction(() -> {
                 initialLoaderOverlay.setVisibility(View.GONE);
                 if (syncOverlay.getVisibility() != View.VISIBLE && btnHeroPlay != null) {
                     btnHeroPlay.requestFocus();
                 }
             }).start();
         }
+    }
+
+    private void stepHero(int delta) {
+        if (heroItems.size() <= 1) return;
+        heroIdx = (heroIdx + delta + heroItems.size()) % heroItems.size();
+        bindHeroItem(heroItems.get(heroIdx), true, null);
+        renderDots();
+        handler.removeCallbacks(autoCarouselTick);
+        handler.postDelayed(autoCarouselTick, 12000L);
+    }
+
+    private TextView makeHeroArrowBtn(String symbol) {
+        final TextView tv = new TextView(act);
+        tv.setText(symbol);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextSize(20f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setFocusable(true);
+        tv.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
+
+        final Runnable paint = () -> {
+            boolean f = tv.hasFocus();
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(99));
+            g.setColor(Color.parseColor(f ? "#FFFFFF" : "#1CFFFFFF"));
+            g.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#30FFFFFF"));
+            tv.setTextColor(Color.parseColor(f ? "#05070C" : "#F8FAFC"));
+            tv.setBackground(g);
+        };
+        paint.run();
+        tv.setOnFocusChangeListener((v, has) -> {
+            paint.run();
+            v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f)
+                    .setDuration(180L).setInterpolator(smoothInterp).start();
+            if (has && rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
+        });
+        return tv;
     }
 
     private FrameLayout buildFirstSyncOverlay() {
@@ -665,6 +733,10 @@ public class ProCinemaHomeHelper {
         }
         currentMode = mode;
         if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
+        String msg = (mode == MODE_MOVIES) ? "Preparando catálogo de Filmes..."
+                : (mode == MODE_SERIES) ? "Preparando catálogo de Séries..."
+                : "Preparando destaques em alta...";
+        showPatientLoader(msg);
         loadRowsAsync();
     }
 
@@ -817,6 +889,44 @@ public class ProCinemaHomeHelper {
         } else {
             iv.setAlpha(0.92f);
         }
+    }
+
+
+    private void prefetchHdIntoCache(final String rawUrl) {
+        if (rawUrl == null || rawUrl.isEmpty()) return;
+        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
+        if (HD_CACHE.get(hdUrl) != null) return;
+        AppExecutors.io(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(hdUrl).openConnection();
+                c.setConnectTimeout(6000);
+                c.setReadTimeout(6000);
+                c.setInstanceFollowRedirects(true);
+                if (c.getResponseCode() == 200) {
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    try (InputStream is = c.getInputStream()) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+                    }
+                    byte[] data = baos.toByteArray();
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                    int inSample = 1;
+                    while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
+                    BitmapFactory.Options o2 = new BitmapFactory.Options();
+                    o2.inSampleSize = inSample;
+                    o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o2);
+                    if (bmp != null) HD_CACHE.put(hdUrl, bmp);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+            }
+        });
     }
 
     private void buildStreamingCards() {
@@ -975,11 +1085,14 @@ public class ProCinemaHomeHelper {
             for (String g : allGroups) {
                 if (g == null || g.trim().isEmpty()) continue;
                 String gl = g.toLowerCase(Locale.ROOT);
-                if (gl.contains("lança") || gl.contains("lanca") || gl.contains("2026") || gl.contains("2025")
+                if (gl.equals("todos") || gl.equals("geral") || gl.equals("all") || gl.contains("sem categoria")) continue;
+                boolean isKids = gl.contains("kids") || gl.contains("infantil") || gl.contains("anima") || gl.contains("desenho");
+                if (!isKids && (gl.contains("lança") || gl.contains("lanca") || gl.contains("2026") || gl.contains("2025")
                         || gl.contains("2024") || gl.contains("destaque") || gl.contains("top")
-                        || gl.contains("popular") || gl.contains("cinema") || gl.contains("ação") || gl.contains("acao")) {
+                        || gl.contains("popular") || gl.contains("cinema") || gl.contains("ação") || gl.contains("acao")
+                        || gl.contains("suspense") || gl.contains("drama"))) {
                     priority.add(g);
-                } else {
+                } else if (!isKids) {
                     others.add(g);
                 }
             }
@@ -1025,7 +1138,8 @@ public class ProCinemaHomeHelper {
         if (autoImportRunning) return;
         final int modeSnap = currentMode;
         // Timeout de segurança para o loader paciente nunca ficar preso
-        handler.postDelayed(this::revealInitialStageSmooth, 2400L);
+        final int myEpoch = ++loadEpoch;
+        handler.postDelayed(() -> { if (loadEpoch == myEpoch) revealInitialStageSmooth(); }, 4800L);
 
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(act);
@@ -1063,6 +1177,8 @@ public class ProCinemaHomeHelper {
             if (groups != null) {
                 for (String g : groups) {
                     if (g == null || g.trim().isEmpty()) continue;
+                    String glCheck = g.trim().toLowerCase(Locale.ROOT);
+                    if (glCheck.equals("todos") || glCheck.equals("geral") || glCheck.equals("all") || glCheck.contains("sem categoria")) continue;
                     List<CatalogDb.Item> raw = db.queryPage(grpType, g, 24, 0);
                     List<CatalogDb.Item> unique = new ArrayList<>();
                     if (raw != null) {
@@ -1132,7 +1248,15 @@ public class ProCinemaHomeHelper {
                     heroItems.clear();
                     heroItems.addAll(featured);
                     heroIdx = 0;
-                    bindHeroItem(heroItems.get(0), false, this::revealInitialStageSmooth);
+                    bindHeroItem(heroItems.get(0), false, () -> {
+                        for (int hi = 1; hi < heroItems.size(); hi++) {
+                            final CatalogDb.Item hItem = heroItems.get(hi);
+                            final String hTitle = CatalogDb.stripYear2000(hItem.type == 2 && hItem.seriesName != null && !hItem.seriesName.isEmpty() ? hItem.seriesName : hItem.name);
+                            TmdbClient.fetchDetails(act, hItem.type, hTitle, hItem.grp, ent -> {
+                                if (ent != null && ent.backdrop != null && !ent.backdrop.isEmpty()) prefetchHdIntoCache(ent.backdrop);
+                            });
+                        }
+                    });
                     renderDots();
                     handler.removeCallbacks(autoCarouselTick);
                     handler.postDelayed(autoCarouselTick, 12000L);
@@ -1307,9 +1431,21 @@ public class ProCinemaHomeHelper {
                 }
 
                 final List<CatalogDb.Item> finalTop10 = top10;
+                for (int ti = 0; ti < finalTop10.size(); ti++) {
+                    final CatalogDb.Item tItem = finalTop10.get(ti);
+                    final String uid = itemUid(tItem);
+                    final String cn = CatalogDb.stripYear2000(tItem.type == 2 && tItem.seriesName != null && !tItem.seriesName.isEmpty() ? tItem.seriesName : tItem.name);
+                    TmdbClient.fetchDetails(act, tItem.type, cn, tItem.grp, ent -> {
+                        if (ent != null) {
+                            top10DetailsCache.put(uid, ent);
+                            if (ent.backdrop != null && !ent.backdrop.isEmpty()) prefetchHdIntoCache(ent.backdrop);
+                        }
+                    });
+                }
                 handler.post(() -> {
                     if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
                     renderTop10Row(finalTop10);
+                    handler.postDelayed(this::revealInitialStageSmooth, 2200L);
                 });
             });
         });
@@ -1401,48 +1537,81 @@ public class ProCinemaHomeHelper {
 
             final boolean[] wideLoaded = { false };
             final ValueAnimator[] runningAnim = { null };
+            final Runnable[] pendingExpand = { null };
+            final String tUid = itemUid(it);
 
             card.setOnFocusChangeListener((v, has) -> {
                 styleCleanBorder(card, has, dp(10));
                 num.setTextColor(Color.parseColor(has ? "#E8BC66" : (rank <= 3 ? "#66E8BC66" : "#38CBD5E1")));
                 if (Build.VERSION.SDK_INT >= 21) card.setZ(has ? 10f : 1f);
 
-                if (runningAnim[0] != null) runningAnim[0].cancel();
-                int fromW = card.getLayoutParams().width;
-                int toW = has ? expandedW : collapsedW;
-                ValueAnimator va = ValueAnimator.ofInt(fromW, toW);
-                va.setDuration(280L);
-                va.setInterpolator(smoothInterp);
-                va.addUpdateListener(anim -> {
-                    ViewGroup.LayoutParams lp = card.getLayoutParams();
-                    lp.width = (int) anim.getAnimatedValue();
-                    card.setLayoutParams(lp);
-                });
-                runningAnim[0] = va;
-                va.start();
+                if (pendingExpand[0] != null) {
+                    handler.removeCallbacks(pendingExpand[0]);
+                    pendingExpand[0] = null;
+                }
 
                 if (has) {
                     smoothCenterInRow(slot);
-                    wideCaption.animate().alpha(1f).setDuration(260L).setInterpolator(smoothInterp).start();
-                    if (!wideLoaded[0]) {
-                        wideLoaded[0] = true;
-                        TmdbClient.fetchDetails(act, it.type, cleanName, it.grp, entry -> {
-                            if (entry == null || act.isFinishing() || act.isDestroyed()) return;
-                            StringBuilder mb = new StringBuilder(it.type == 2 ? "Série" : "Filme");
-                            if (entry.year != null && !entry.year.isEmpty()) mb.append("  ·  ").append(entry.year);
-                            if (entry.rating != null && !entry.rating.isEmpty()) mb.append("  ·  ★ ").append(entry.rating);
-                            wideMeta.setText(mb.toString());
-                            if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                                loadHdBackdrop(entry.backdrop, imgWide, card.hasFocus(), null);
-                                if (!card.hasFocus()) imgWide.setAlpha(0f);
-                            }
+                    pendingExpand[0] = () -> {
+                        if (!card.hasFocus() || act.isFinishing() || act.isDestroyed()) return;
+                        if (runningAnim[0] != null) runningAnim[0].cancel();
+                        ValueAnimator va = ValueAnimator.ofInt(card.getLayoutParams().width, expandedW);
+                        va.setDuration(360L);
+                        va.setInterpolator(smoothInterp);
+                        va.addUpdateListener(anim -> {
+                            ViewGroup.LayoutParams lp = card.getLayoutParams();
+                            lp.width = (int) anim.getAnimatedValue();
+                            card.setLayoutParams(lp);
                         });
-                    } else if (imgWide.getDrawable() != null) {
-                        imgWide.animate().alpha(1f).setDuration(260L).setInterpolator(smoothInterp).start();
-                    }
+                        runningAnim[0] = va;
+                        va.start();
+
+                        wideCaption.animate().alpha(1f).setDuration(320L).setInterpolator(smoothInterp).start();
+                        CatalogDb.TmdbEntry pre = top10DetailsCache.get(tUid);
+                        if (!wideLoaded[0] && pre != null) {
+                            wideLoaded[0] = true;
+                            StringBuilder mb = new StringBuilder(it.type == 2 ? "Série" : "Filme");
+                            if (pre.year != null && !pre.year.isEmpty()) mb.append("  ·  ").append(pre.year);
+                            if (pre.rating != null && !pre.rating.isEmpty()) mb.append("  ·  ★ ").append(pre.rating);
+                            wideMeta.setText(mb.toString());
+                            if (pre.backdrop != null && !pre.backdrop.isEmpty()) {
+                                loadHdBackdrop(pre.backdrop, imgWide, true, null);
+                            }
+                        } else if (!wideLoaded[0]) {
+                            wideLoaded[0] = true;
+                            TmdbClient.fetchDetails(act, it.type, cleanName, it.grp, entry -> {
+                                if (entry == null || act.isFinishing() || act.isDestroyed()) return;
+                                top10DetailsCache.put(tUid, entry);
+                                StringBuilder mb = new StringBuilder(it.type == 2 ? "Série" : "Filme");
+                                if (entry.year != null && !entry.year.isEmpty()) mb.append("  ·  ").append(entry.year);
+                                if (entry.rating != null && !entry.rating.isEmpty()) mb.append("  ·  ★ ").append(entry.rating);
+                                wideMeta.setText(mb.toString());
+                                if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                                    loadHdBackdrop(entry.backdrop, imgWide, card.hasFocus(), null);
+                                    if (!card.hasFocus()) imgWide.setAlpha(0f);
+                                }
+                            });
+                        } else if (imgWide.getDrawable() != null) {
+                            imgWide.animate().alpha(1f).setDuration(320L).setInterpolator(smoothInterp).start();
+                        }
+                    };
+                    handler.postDelayed(pendingExpand[0], 280L);
                 } else {
-                    imgWide.animate().alpha(0f).setDuration(200L).start();
-                    wideCaption.animate().alpha(0f).setDuration(180L).start();
+                    if (runningAnim[0] != null) runningAnim[0].cancel();
+                    if (card.getLayoutParams().width != collapsedW) {
+                        ValueAnimator va = ValueAnimator.ofInt(card.getLayoutParams().width, collapsedW);
+                        va.setDuration(240L);
+                        va.setInterpolator(smoothInterp);
+                        va.addUpdateListener(anim -> {
+                            ViewGroup.LayoutParams lp = card.getLayoutParams();
+                            lp.width = (int) anim.getAnimatedValue();
+                            card.setLayoutParams(lp);
+                        });
+                        runningAnim[0] = va;
+                        va.start();
+                    }
+                    imgWide.animate().alpha(0f).setDuration(180L).start();
+                    wideCaption.animate().alpha(0f).setDuration(160L).start();
                 }
             });
 
