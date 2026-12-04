@@ -328,11 +328,12 @@ public class SettingsActivity extends AppCompatActivity {
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(10));
             if (primary) {
-                g.setColor(Color.parseColor(f ? "#FFFFFF" : "#D9E2EC"));
-                btn.setTextColor(Color.parseColor("#05070C"));
+                g.setColor(Color.parseColor(f ? "#FFFFFF" : "#263145"));
+                g.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#44FFFFFF"));
+                btn.setTextColor(Color.parseColor(f ? "#05070C" : "#F8FAFC"));
             } else {
-                g.setColor(Color.parseColor(f ? "#34EF4444" : "#18FFFFFF"));
-                g.setStroke(dp(1), Color.parseColor(f ? "#FCA5A5" : "#26FFFFFF"));
+                g.setColor(Color.parseColor(f ? "#EF4444" : "#18FFFFFF"));
+                g.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#33FCA5A5"));
                 btn.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#FCA5A5"));
             }
             btn.setBackground(g);

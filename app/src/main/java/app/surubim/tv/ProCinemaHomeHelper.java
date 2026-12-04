@@ -437,22 +437,30 @@ public class ProCinemaHomeHelper {
         ov.setBackgroundColor(Color.parseColor("#05070C"));
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        ImageView logo = new ImageView(act);
+        logo.setImageResource(R.drawable.ic_brand_s_gold);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(54), dp(54));
+        llp.bottomMargin = dp(18);
+        box.addView(logo, llp);
 
         ProgressBar pb = new ProgressBar(act);
         pb.setIndeterminate(true);
         if (Build.VERSION.SDK_INT >= 21) {
-            pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#E8BC66")));
+            pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#F1F5F9")));
         }
-        box.addView(pb, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        box.addView(pb, new LinearLayout.LayoutParams(dp(28), dp(28)));
 
         tvLoaderStatus = new TextView(act);
-        tvLoaderStatus.setText("Preparando destaques em alta...");
-        tvLoaderStatus.setTextColor(Color.parseColor("#CBD5E1"));
-        tvLoaderStatus.setTextSize(14f);
-        tvLoaderStatus.setLetterSpacing(0.04f);
-        tvLoaderStatus.setPadding(0, dp(16), 0, 0);
-        box.addView(tvLoaderStatus);
+        tvLoaderStatus.setText("Aguarde...");
+        tvLoaderStatus.setGravity(Gravity.CENTER);
+        tvLoaderStatus.setSingleLine(true);
+        tvLoaderStatus.setTextColor(Color.parseColor("#94A3B8"));
+        tvLoaderStatus.setTextSize(13.5f);
+        tvLoaderStatus.setLetterSpacing(0.08f);
+        tvLoaderStatus.setPadding(0, dp(14), 0, 0);
+        box.addView(tvLoaderStatus, new LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ov.addView(box, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -733,10 +741,7 @@ public class ProCinemaHomeHelper {
         }
         currentMode = mode;
         if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
-        String msg = (mode == MODE_MOVIES) ? "Preparando catálogo de Filmes..."
-                : (mode == MODE_SERIES) ? "Preparando catálogo de Séries..."
-                : "Preparando destaques em alta...";
-        showPatientLoader(msg);
+        showPatientLoader("Aguarde...");
         loadRowsAsync();
     }
 
@@ -2044,8 +2049,9 @@ public class ProCinemaHomeHelper {
             GradientDrawable gd = new GradientDrawable();
             gd.setCornerRadius(dp(10));
             if (primary) {
-                gd.setColor(Color.parseColor(f ? "#FFFFFF" : "#D9E2EC"));
-                btn.setTextColor(Color.parseColor("#05070C"));
+                gd.setColor(Color.parseColor(f ? "#FFFFFF" : "#263145"));
+                gd.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#44FFFFFF"));
+                btn.setTextColor(Color.parseColor(f ? "#05070C" : "#F8FAFC"));
             } else {
                 gd.setColor(Color.parseColor(f ? "#38FFFFFF" : "#1AFFFFFF"));
                 gd.setStroke(dp(1), Color.parseColor(f ? "#CCFFFFFF" : "#2EFFFFFF"));

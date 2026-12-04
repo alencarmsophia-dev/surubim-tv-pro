@@ -183,13 +183,18 @@ public class ProCinemaDialog {
             boolean f = tv.hasFocus();
             GradientDrawable gd = new GradientDrawable();
             gd.setCornerRadius(dp(act, 10));
-            if (primary) {
-                gd.setColor(Color.parseColor(f ? "#FFFFFF" : "#D9E2EC"));
+            if (f) {
+                gd.setColor(Color.parseColor("#FFFFFF"));
+                gd.setStroke(dp(act, 2), Color.parseColor("#FFFFFF"));
                 tv.setTextColor(Color.parseColor("#05070C"));
+            } else if (primary) {
+                gd.setColor(Color.parseColor("#263145"));
+                gd.setStroke(dp(act, 1), Color.parseColor("#44FFFFFF"));
+                tv.setTextColor(Color.parseColor("#F8FAFC"));
             } else {
-                gd.setColor(Color.parseColor(f ? "#38FFFFFF" : "#18FFFFFF"));
-                gd.setStroke(dp(act, 1), Color.parseColor(f ? "#D8FFFFFF" : "#2AFFFFFF"));
-                tv.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#CBD5E1"));
+                gd.setColor(Color.parseColor("#141B29"));
+                gd.setStroke(dp(act, 1), Color.parseColor("#26FFFFFF"));
+                tv.setTextColor(Color.parseColor("#94A3B8"));
             }
             tv.setBackground(gd);
         };

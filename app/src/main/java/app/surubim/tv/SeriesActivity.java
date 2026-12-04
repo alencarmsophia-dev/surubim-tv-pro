@@ -208,18 +208,26 @@ public class SeriesActivity extends AppCompatActivity {
         LinearLayout lBox = new LinearLayout(this);
         lBox.setOrientation(LinearLayout.VERTICAL);
         lBox.setGravity(Gravity.CENTER);
+        ImageView lLogo = new ImageView(this);
+        lLogo.setImageResource(R.drawable.ic_brand_s_gold);
+        LinearLayout.LayoutParams lllp = new LinearLayout.LayoutParams(dp(54), dp(54));
+        lllp.bottomMargin = dp(18);
+        lBox.addView(lLogo, lllp);
         ProgressBar lPb = new ProgressBar(this);
         lPb.setIndeterminate(true);
         if (Build.VERSION.SDK_INT >= 21) {
             lPb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#F1F5F9")));
         }
-        lBox.addView(lPb, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        lBox.addView(lPb, new LinearLayout.LayoutParams(dp(28), dp(28)));
         TextView lTxt = new TextView(this);
-        lTxt.setText("Carregando série...");
+        lTxt.setText("Aguarde...");
+        lTxt.setGravity(Gravity.CENTER);
+        lTxt.setSingleLine(true);
         lTxt.setTextColor(Color.parseColor("#94A3B8"));
         lTxt.setTextSize(13.5f);
+        lTxt.setLetterSpacing(0.08f);
         lTxt.setPadding(0, dp(14), 0, 0);
-        lBox.addView(lTxt);
+        lBox.addView(lTxt, new LinearLayout.LayoutParams(dp(220), ViewGroup.LayoutParams.WRAP_CONTENT));
         loaderOverlay.addView(lBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         root.addView(loaderOverlay, new FrameLayout.LayoutParams(
@@ -505,8 +513,9 @@ public class SeriesActivity extends AppCompatActivity {
             GradientDrawable gd = new GradientDrawable();
             gd.setCornerRadius(dp(11));
             if (primary) {
-                gd.setColor(Color.parseColor(f ? "#FFFFFF" : "#D9E2EC"));
-                tv.setTextColor(Color.parseColor("#05070C"));
+                gd.setColor(Color.parseColor(f ? "#FFFFFF" : "#263145"));
+                gd.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#44FFFFFF"));
+                tv.setTextColor(Color.parseColor(f ? "#05070C" : "#F8FAFC"));
             } else {
                 gd.setColor(Color.parseColor(f ? "#38FFFFFF" : "#18FFFFFF"));
                 gd.setStroke(dp(1), Color.parseColor(f ? "#D8FFFFFF" : "#2AFFFFFF"));
