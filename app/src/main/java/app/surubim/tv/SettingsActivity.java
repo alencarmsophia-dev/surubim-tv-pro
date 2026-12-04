@@ -501,7 +501,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void promptSetPin(String title, String message, final Runnable onDone) {
         showCinemaPinModal(title, message, "Salvar", val -> {
-            if (val.length() != 4 || !val.matches("\d{4}")) {
+            if (val.length() != 4 || !val.matches("\\d{4}")) {
                 Toast.makeText(this, "Digite exatamente 4 números.", Toast.LENGTH_SHORT).show();
                 return;
             }
