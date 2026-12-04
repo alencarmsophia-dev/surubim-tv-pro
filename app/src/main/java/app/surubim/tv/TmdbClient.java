@@ -19,7 +19,10 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Collections;
 import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -54,6 +57,7 @@ public class TmdbClient {
     private static int seriesKeyIdx = 0;
     private static final AtomicInteger tmdbGen = new AtomicInteger(0);
     private static final LruCache<String, CatalogDb.TmdbEntry> MEM_CACHE = new LruCache<>(1500);
+    private static final Map<ImageView, String> PRO_REQ_TAGS = Collections.synchronizedMap(new WeakHashMap<>());
 
     public static void cancelPendingCategory() {
         tmdbGen.incrementAndGet();
@@ -253,7 +257,7 @@ public class TmdbClient {
         if (clean.length() < 2) return null;
 
         final String kind = isSeries ? "tv" : "movie";
-        final String cacheKey = (isSeries ? "v4:" : "v3:") + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        final String cacheKey = "v5:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
 
         CatalogDb.TmdbEntry memHit = MEM_CACHE.get(cacheKey);
         if (memHit != null) return memHit;
@@ -310,14 +314,38 @@ public class TmdbClient {
                 }
                 JSONObject json = new JSONObject(sb.toString());
                 JSONArray results = json.optJSONArray("results");
-                if (results == null || results.length() == 0) {
-                    // Salva entrada vazia no cache para não repetir consulta inútil
-                    MEM_CACHE.put(cacheKey, emptyEntry);
-                    CatalogDb.get(ctx).saveTmdbCache(cacheKey, emptyEntry);
-                    return emptyEntry;
+                JSONObject best = (results != null && results.length() > 0)
+                        ? pickBestTmdbResult(results, clean, year, type == 2) : null;
+
+                // Fallback 1: se tinha ano e falhou (muito comum em Séries!), tenta sem filtro de ano
+                if (best == null && !year.isEmpty()) {
+                    JSONArray r2 = searchTmdbRaw(apiKey, kind, clean, "");
+                    if (r2 != null && r2.length() > 0) best = pickBestTmdbResult(r2, clean, "", type == 2);
                 }
-                JSONObject best = pickBestTmdbResult(results, clean, year, type == 2);
+                // Fallback 2: tenta /search/multi (pega animes, minisséries, documentários e nomes variados)
                 if (best == null) {
+                    JSONArray rMulti = searchTmdbRaw(apiKey, "multi", clean, "");
+                    if (rMulti != null && rMulti.length() > 0) {
+                        best = pickBestTmdbResult(rMulti, clean, "", type == 2);
+                        if (best == null) best = firstWithPoster(rMulti);
+                    }
+                }
+                // Fallback 3: tenta título simplificado (antes de ':' ou 3 primeiras palavras)
+                if (best == null) {
+                    String shortQ = simplifyTitleForRetry(clean);
+                    if (!shortQ.isEmpty() && !shortQ.equalsIgnoreCase(clean)) {
+                        JSONArray rShort = searchTmdbRaw(apiKey, "multi", shortQ, "");
+                        if (rShort != null && rShort.length() > 0) best = firstWithPoster(rShort);
+                    }
+                }
+                // Fallback 4: API reserva OMDB (já configurada nas chaves do login!)
+                if (best == null) {
+                    CatalogDb.TmdbEntry omdbHit = queryOmdbBackupPoster(ctx, clean, type == 2);
+                    if (omdbHit != null && omdbHit.poster != null && !omdbHit.poster.isEmpty()) {
+                        MEM_CACHE.put(cacheKey, omdbHit);
+                        CatalogDb.get(ctx).saveTmdbCache(cacheKey, omdbHit);
+                        return omdbHit;
+                    }
                     MEM_CACHE.put(cacheKey, emptyEntry);
                     CatalogDb.get(ctx).saveTmdbCache(cacheKey, emptyEntry);
                     return emptyEntry;
@@ -373,7 +401,7 @@ public class TmdbClient {
         String[] tyFast = cleanTitleAndYear(title);
         String yrFast = tyFast[1];
         if (type != 2 && yrFast.isEmpty() && groupHint != null && !groupHint.isEmpty()) yrFast = extractYearHint(groupHint);
-        String fastKey = (type == 2 ? "v4:tv:" : "v3:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
+        String fastKey = (type == 2 ? "v5:tv:" : "v5:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
         CatalogDb.TmdbEntry memFast = MEM_CACHE.get(fastKey);
         if (memFast != null) {
             String chosenFast = (memFast.poster != null && !memFast.poster.isEmpty()) ? memFast.poster : fallbackLogo;
@@ -770,10 +798,10 @@ public class TmdbClient {
                                      final String groupHint, final String fallbackLogo, final ImageView iv) {
         if (ctx == null || iv == null) return;
         final String reqId = "pro|" + type + "|" + (title != null ? title : "") + "|" + (fallbackLogo != null ? fallbackLogo : "");
-        iv.setTag(reqId);
+        PRO_REQ_TAGS.put(iv, reqId);
 
         boolean hasFallback = fallbackLogo != null && (fallbackLogo.startsWith("http://") || fallbackLogo.startsWith("https://"));
-        if (type == 0 || getKeysForType(ctx, type).isEmpty()) {
+        if (type == 0) {
             if (hasFallback) ImageLoader.get(ctx).load(fallbackLogo, iv);
             return;
         }
@@ -781,7 +809,7 @@ public class TmdbClient {
         String[] tyFast = cleanTitleAndYear(title);
         String yrFast = tyFast[1];
         if (type != 2 && yrFast.isEmpty() && groupHint != null && !groupHint.isEmpty()) yrFast = extractYearHint(groupHint);
-        String fastKey = (type == 2 ? "v4:tv:" : "v3:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
+        String fastKey = (type == 2 ? "v5:tv:" : "v5:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
         CatalogDb.TmdbEntry memFast = MEM_CACHE.get(fastKey);
         if (memFast != null && memFast.poster != null && !memFast.poster.isEmpty()) {
             String pUrl = memFast.poster.replace("/t/p/w342", "/t/p/w500");
@@ -794,18 +822,101 @@ public class TmdbClient {
         }
 
         (type == 2 ? EXEC_SERIES : EXEC).execute(() -> {
-            if (!reqId.equals(iv.getTag())) return;
+            if (!reqId.equals(PRO_REQ_TAGS.get(iv))) return;
             CatalogDb.TmdbEntry entry = queryTmdbSync(ctx, type, title, groupHint);
-            if (!reqId.equals(iv.getTag())) return;
+            if (!reqId.equals(PRO_REQ_TAGS.get(iv))) return;
             final String chosen = (entry != null && entry.poster != null && !entry.poster.isEmpty())
                     ? entry.poster.replace("/t/p/w342", "/t/p/w500") : fallbackLogo;
             MAIN.post(() -> {
-                if (!reqId.equals(iv.getTag())) return;
+                if (!reqId.equals(PRO_REQ_TAGS.get(iv))) return;
                 if (chosen != null && !chosen.isEmpty()) {
                     ImageLoader.get(ctx).load(chosen, iv);
                 }
             });
         });
+    }
+
+    private static JSONArray searchTmdbRaw(String apiKey, String endpoint, String query, String year) {
+        HttpURLConnection conn = null;
+        try {
+            String q = URLEncoder.encode(query, "UTF-8");
+            StringBuilder u = new StringBuilder("https://api.themoviedb.org/3/search/")
+                    .append(endpoint)
+                    .append("?api_key=").append(apiKey)
+                    .append("&language=pt-BR&include_adult=false&query=").append(q);
+            if (year != null && !year.isEmpty()) {
+                u.append("tv".equals(endpoint) ? "&first_air_date_year=" : "&year=").append(year);
+            }
+            conn = (HttpURLConnection) new URL(u.toString()).openConnection();
+            conn.setConnectTimeout(5500);
+            conn.setReadTimeout(6500);
+            if (conn.getResponseCode() != 200) return null;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            return new JSONObject(sb.toString()).optJSONArray("results");
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static JSONObject firstWithPoster(JSONArray arr) {
+        if (arr == null) return null;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String pp = o.optString("poster_path", "");
+            if (pp != null && !pp.isEmpty() && !"null".equals(pp)) return o;
+        }
+        return arr.length() > 0 ? arr.optJSONObject(0) : null;
+    }
+
+    private static String simplifyTitleForRetry(String clean) {
+        if (clean == null) return "";
+        String[] words = clean.trim().split("\\s+");
+        if (words.length <= 2) return clean;
+        return words[0] + " " + words[1];
+    }
+
+    private static CatalogDb.TmdbEntry queryOmdbBackupPoster(Context ctx, String cleanTitle, boolean isSeries) {
+        List<String> omdbKeys = getOmdbKeys(ctx);
+        if (omdbKeys == null || omdbKeys.isEmpty()) return null;
+        HttpURLConnection c = null;
+        try {
+            String q = URLEncoder.encode(cleanTitle, "UTF-8");
+            String url = "https://www.omdbapi.com/?apikey=" + omdbKeys.get(0)
+                    + "&t=" + q + "&type=" + (isSeries ? "series" : "movie");
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(5000);
+            if (c.getResponseCode() != 200) return null;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            JSONObject j = new JSONObject(sb.toString());
+            if (!"True".equalsIgnoreCase(j.optString("Response", ""))) return null;
+            String p = j.optString("Poster", "");
+            if (p == null || p.isEmpty() || "N/A".equalsIgnoreCase(p)) return null;
+            CatalogDb.TmdbEntry e = new CatalogDb.TmdbEntry();
+            e.poster = p;
+            e.backdrop = "";
+            e.overview = "N/A".equalsIgnoreCase(j.optString("Plot", "")) ? "" : j.optString("Plot", "");
+            String yr = j.optString("Year", "");
+            e.year = yr.length() >= 4 ? yr.substring(0, 4) : "";
+            String rt = j.optString("imdbRating", "");
+            e.rating = (!rt.isEmpty() && !"N/A".equalsIgnoreCase(rt)) ? rt : "";
+            return e;
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+        }
     }
 
 

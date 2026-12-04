@@ -121,6 +121,7 @@ public class ProCinemaHomeHelper {
     private TextView tvLoaderStatus;
     private boolean initialRevealDone = false;
     private int loadEpoch = 0;
+    private final boolean[] modeWarmLoaded = { false, false, false };
     private final Map<String, CatalogDb.TmdbEntry> top10DetailsCache = new ConcurrentHashMap<>();
     private TextView btnHeroPrev;
     private TextView btnHeroNext;
@@ -741,7 +742,9 @@ public class ProCinemaHomeHelper {
         }
         currentMode = mode;
         if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
-        showPatientLoader("Aguarde...");
+        if (!modeWarmLoaded[mode]) {
+            showPatientLoader("Aguarde...");
+        }
         loadRowsAsync();
     }
 
@@ -1107,7 +1110,8 @@ public class ProCinemaHomeHelper {
         final int modeSnap = currentMode;
         // Timeout de segurança para o loader paciente nunca ficar preso
         final int myEpoch = ++loadEpoch;
-        handler.postDelayed(() -> { if (loadEpoch == myEpoch) revealInitialStageSmooth(); }, 4800L);
+        long maxWait = modeWarmLoaded[modeSnap] ? 500L : 6200L;
+        handler.postDelayed(() -> { if (loadEpoch == myEpoch) { modeWarmLoaded[modeSnap] = true; revealInitialStageSmooth(); } }, maxWait);
 
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(act);
@@ -1413,7 +1417,8 @@ public class ProCinemaHomeHelper {
                 handler.post(() -> {
                     if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
                     renderTop10Row(finalTop10);
-                    handler.postDelayed(() -> { if (loadEpoch == myEpoch) revealInitialStageSmooth(); }, 2200L);
+                    long t10Wait = modeWarmLoaded[modeSnap] ? 350L : 3200L;
+                    handler.postDelayed(() -> { if (loadEpoch == myEpoch) { modeWarmLoaded[modeSnap] = true; revealInitialStageSmooth(); } }, t10Wait);
                 });
             });
         });
@@ -1532,14 +1537,25 @@ public class ProCinemaHomeHelper {
                             lp.width = (int) anim.getAnimatedValue();
                             card.setLayoutParams(lp);
                         });
-                        va.addListener(new android.animation.AnimatorListenerAdapter() {
-                            @Override public void onAnimationEnd(android.animation.Animator animation) {
-                                if (card.hasFocus()) smoothCenterInRow(slot);
-                            }
-                        });
                         runningAnim[0] = va;
                         va.start();
-                        slot.post(() -> { if (card.hasFocus()) smoothCenterInRow(slot); });
+                        // Ajuste único e suave apenas se a borda esquerda/direita for cortar o card expandido
+                        View pRow = (View) slot.getParent();
+                        if (pRow != null && pRow.getParent() instanceof HorizontalScrollView) {
+                            HorizontalScrollView hsv = (HorizontalScrollView) pRow.getParent();
+                            int hsvW = hsv.getWidth();
+                            int curX = hsv.getScrollX();
+                            int margin = dp(28);
+                            int slotLeft = slot.getLeft();
+                            int futureRight = slotLeft + (slot.getWidth() - collapsedW) + expandedW;
+                            if (hsvW > 0) {
+                                if (slotLeft < curX + margin) {
+                                    hsv.smoothScrollTo(Math.max(0, slotLeft - margin), 0);
+                                } else if (futureRight > curX + hsvW - margin) {
+                                    hsv.smoothScrollTo(Math.max(0, futureRight - hsvW + margin), 0);
+                                }
+                            }
+                        }
 
                         wideCaption.animate().alpha(1f).setDuration(320L).setInterpolator(smoothInterp).start();
                         CatalogDb.TmdbEntry pre = top10DetailsCache.get(tUid);
@@ -1790,14 +1806,17 @@ public class ProCinemaHomeHelper {
             if (parent instanceof HorizontalScrollView) {
                 HorizontalScrollView hsv = (HorizontalScrollView) parent;
                 int hsvW = hsv.getWidth();
-                int targetX;
-                if (hsvW > 0 && focusedView.getWidth() > 0) {
-                    int center = focusedView.getLeft() + (focusedView.getWidth() / 2);
-                    targetX = Math.max(0, center - (hsvW / 2));
-                } else {
-                    targetX = Math.max(0, focusedView.getLeft() - dp(64));
+                int curX = hsv.getScrollX();
+                int margin = dp(32);
+                int leftEdge = focusedView.getLeft();
+                int rightEdge = leftEdge + focusedView.getWidth();
+                if (hsvW > 0) {
+                    if (leftEdge < curX + margin) {
+                        hsv.smoothScrollTo(Math.max(0, leftEdge - margin), 0);
+                    } else if (rightEdge > curX + hsvW - margin) {
+                        hsv.smoothScrollTo(Math.max(0, rightEdge - hsvW + margin), 0);
+                    }
                 }
-                hsv.smoothScrollTo(targetX, 0);
                 // Também desliza verticalmente com suavidade para enquadrar a fileira sem pulo brusco
                 if (rowsScroll != null && hsv.getParent() instanceof View) {
                     View sec = (View) hsv.getParent();
