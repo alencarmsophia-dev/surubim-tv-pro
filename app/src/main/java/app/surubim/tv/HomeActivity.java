@@ -113,6 +113,7 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         if (proHome != null) proHome.destroy();
+        if (proSearchCtrl != null) proSearchCtrl.destroy();
         super.onDestroy();
         clockHandler.removeCallbacksAndMessages(null);
     }
@@ -126,6 +127,10 @@ public class HomeActivity extends AppCompatActivity {
                 proSidebar.setExpanded(false);
             }
             if (firstTile != null) firstTile.requestFocus();
+            return;
+        }
+        if (proHome != null && proHome.isStageCompact()) {
+            proHome.expandHeroAndFocusPlay();
             return;
         }
         if (proSidebar != null && proSidebar.hasFocus()) {
@@ -219,8 +224,6 @@ public class HomeActivity extends AppCompatActivity {
                     });
                 } else if ("sports".equals(key)) {
                     TvSportsHubHelper.open(HomeActivity.this);
-                } else if ("pair".equals(key)) {
-                    showPairCodeModal();
                 } else if ("settings".equals(key)) {
                     startActivity(new Intent(HomeActivity.this, SettingsActivity.class));
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
@@ -246,7 +249,7 @@ public class HomeActivity extends AppCompatActivity {
         proSearchHost.setVisibility(View.GONE);
         FrameLayout.LayoutParams shLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        shLp.leftMargin = dp(68);
+        shLp.leftMargin = dp(62);
         wrapper.addView(proSearchHost, shLp);
 
         FrameLayout.LayoutParams sbLp = new FrameLayout.LayoutParams(

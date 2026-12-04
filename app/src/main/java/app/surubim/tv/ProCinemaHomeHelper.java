@@ -521,12 +521,12 @@ public class ProCinemaHomeHelper {
         // Palco Hero FIXO no topo + Fileiras rolando abaixo com transição suave de altura (78% <-> 44%)
         FrameLayout.LayoutParams heroStageLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, heroExpandedH, Gravity.TOP);
-        heroStageLp.leftMargin = dp(68);
+        heroStageLp.leftMargin = dp(62);
         rootStage.addView(heroStage, heroStageLp);
 
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        scrollLp.leftMargin = dp(68);
+        scrollLp.leftMargin = dp(62);
         scrollLp.topMargin = heroExpandedH - dp(8);
         rootStage.addView(rowsScroll, scrollLp);
 
@@ -734,6 +734,40 @@ public class ProCinemaHomeHelper {
         }
     }
 
+    public boolean isStageCompact() {
+        return stageCompact;
+    }
+
+    public void expandHeroAndFocusPlay() {
+        setStageCompact(false);
+        if (btnHeroPlay != null) {
+            btnHeroPlay.post(() -> {
+                if (btnHeroPlay != null && !act.isFinishing() && !act.isDestroyed()) {
+                    btnHeroPlay.requestFocus();
+                }
+            });
+        }
+    }
+
+    private boolean isCardInTopVisibleShelf(View v) {
+        if (v == null) return false;
+        View topSec = null;
+        LinearLayout[] secs = { cwSection, top10Section, streamingSection, moviesSection, seriesSection };
+        for (LinearLayout s : secs) {
+            if (s != null && s.getVisibility() == View.VISIBLE) { topSec = s; break; }
+        }
+        if (topSec == null && dynamicRowsBox != null && dynamicRowsBox.getChildCount() > 0) {
+            topSec = dynamicRowsBox.getChildAt(0);
+        }
+        if (topSec == null) return false;
+        android.view.ViewParent p = v.getParent();
+        while (p != null) {
+            if (p == topSec) return true;
+            p = p.getParent();
+        }
+        return false;
+    }
+
     private void previewItemOnStage(final CatalogDb.Item it, final List<CatalogDb.Item> rowItems, final int idx) {
         setStageCompact(true);
         if (it == null || it.type == 0) return;
@@ -859,34 +893,7 @@ public class ProCinemaHomeHelper {
         });
     }
 
-    private TextView makeHeroArrowBtn(String symbol) {
-        final TextView tv = new TextView(act);
-        tv.setText(symbol);
-        tv.setGravity(Gravity.CENTER);
-        tv.setTextSize(20f);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tv.setFocusable(true);
-        tv.setClickable(true);
-        if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
 
-        final Runnable paint = () -> {
-            boolean f = tv.hasFocus();
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(99));
-            g.setColor(Color.parseColor(f ? "#FFFFFF" : "#1CFFFFFF"));
-            g.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#30FFFFFF"));
-            tv.setTextColor(Color.parseColor(f ? "#05070C" : "#F8FAFC"));
-            tv.setBackground(g);
-        };
-        paint.run();
-        tv.setOnFocusChangeListener((v, has) -> {
-            paint.run();
-            v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f)
-                    .setDuration(180L).setInterpolator(smoothInterp).start();
-            if (has && rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
-        });
-        return tv;
-    }
 
     private FrameLayout buildFirstSyncOverlay() {
         FrameLayout ov = new FrameLayout(act);
@@ -1433,7 +1440,7 @@ public class ProCinemaHomeHelper {
                 if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 8f : 0f);
                 if (has) smoothCenterInRow(v);
             });
-            if (isFirst || isLast) card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
+            card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> openStreamingService(label, keys));
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(192), dp(88));
@@ -1849,7 +1856,7 @@ public class ProCinemaHomeHelper {
                 applyCardFocus(card, has, dp(12));
                 if (has) smoothCenterInRow(card);
             });
-            if (isFirst || isLast) card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
+            card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> cb.onOpenSports());
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(264), dp(124));
@@ -2100,7 +2107,7 @@ public class ProCinemaHomeHelper {
                 }
             });
 
-            if (isFirst || isLast) card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
+            card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> cb.onOpenDetails(it));
 
             slot.addView(card, new LinearLayout.LayoutParams(collapsedW, cardH));
@@ -2254,6 +2261,9 @@ public class ProCinemaHomeHelper {
 
     public void destroy() {
         handler.removeCallbacksAndMessages(null);
+        if (stageHeightAnim != null) { stageHeightAnim.cancel(); stageHeightAnim = null; }
+        pendingLazyRows.clear();
+        pendingStagePreview = null;
     }
 
     private LinearLayout buildRowSection(String title, LinearLayout rowContainer) {
@@ -2403,7 +2413,7 @@ public class ProCinemaHomeHelper {
                     previewItemOnStage(it, items, cwIdx);
                 }
             });
-            if (isFirst || isLast) card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
+            card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> cb.onOpenContinueItem(it));
             card.setOnLongClickListener(v -> { cb.onShowContinueOptions(it); return true; });
 
@@ -2476,7 +2486,7 @@ public class ProCinemaHomeHelper {
                     if (!pendingLazyRows.isEmpty()) flushVisibleLazyRows();
                 }
             });
-            if (isFirst) card.setOnKeyListener(this::handleLeftToSidebar);
+            card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, false));
             card.setOnClickListener(v -> cb.onOpenDetails(it));
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(156), dp(232));
@@ -2746,12 +2756,15 @@ public class ProCinemaHomeHelper {
     private View.OnKeyListener makeRowEdgeKeyListener(final boolean isFirst, final boolean isLast) {
         return (v, keyCode, ev) -> {
             if (ev.getAction() == KeyEvent.ACTION_DOWN) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP && stageCompact && isCardInTopVisibleShelf(v)) {
+                    expandHeroAndFocusPlay();
+                    return true;
+                }
                 if (isFirst && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                     if (cb != null) cb.onFocusSidebar();
                     return true;
                 }
                 if (isLast && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    // Trava no último item da fileira — NUNCA pula nem sobe para a fileira de cima!
                     return true;
                 }
             }

@@ -110,7 +110,9 @@ public class ProCategoryGridDialog {
                     return;
                 }
                 View firstAdded = null;
-                for (final CatalogDb.Item it : batch) {
+                for (int bi = 0; bi < batch.size(); bi++) {
+                    final int colIdx = (offset[0] + bi) % 5;
+                    final CatalogDb.Item it = batch.get(bi);
                     final FrameLayout card = new FrameLayout(act);
                     card.setFocusable(true);
                     card.setClickable(true);
@@ -127,13 +129,15 @@ public class ProCategoryGridDialog {
                     TmdbClient.loadProPoster(act, type, cleanName, it.grp, it.logo, poster);
 
                     card.setOnFocusChangeListener((v, has) -> styleCard(act, card, has));
+                    if (colIdx == 4) card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
                     card.setOnClickListener(v -> {
                         if (onPick != null) onPick.onPick(it);
                     });
 
                     GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
-                    glp.width = dp(act, 152);
-                    glp.height = dp(act, 224);
+                    int cw = calc5ColWidth(act);
+                    glp.width = cw;
+                    glp.height = Math.round(cw * 1.47f);
                     glp.setMargins(dp(act, 6), dp(act, 6), dp(act, 6), dp(act, 6));
                     grid.addView(card, glp);
                     if (firstAdded == null) firstAdded = card;
@@ -223,13 +227,16 @@ public class ProCategoryGridDialog {
                 v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(130).start();
                 if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 12f : 0f);
             });
+            final int listCol = i % 5;
+            if (listCol == 4) card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
             card.setOnClickListener(v -> {
                 if (onPick != null) onPick.onPick(it);
             });
 
             GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
-            glp.width = dp(act, 152);
-            glp.height = dp(act, 224);
+            int cw = calc5ColWidth(act);
+            glp.width = cw;
+            glp.height = Math.round(cw * 1.47f);
             glp.setMargins(dp(act, 7), dp(act, 7), dp(act, 7), dp(act, 7));
             grid.addView(card, glp);
             if (firstFocus == null) firstFocus = card;
@@ -281,6 +288,12 @@ public class ProCategoryGridDialog {
         gd.setColor(Color.parseColor(focused ? "#30D9A441" : "#18D9A441"));
         gd.setStroke(dp(act, focused ? 2 : 1), Color.parseColor("#F1F5F9"));
         tv.setBackground(gd);
+    }
+
+    private static int calc5ColWidth(Activity act) {
+        int sw = act.getResources().getDisplayMetrics().widthPixels;
+        int avail = Math.max(dp(act, 600), sw - dp(act, 84) - dp(act, 16) - dp(act, 60));
+        return Math.max(dp(act, 112), Math.min(dp(act, 152), avail / 5));
     }
 
     private static int dp(Activity act, int v) {

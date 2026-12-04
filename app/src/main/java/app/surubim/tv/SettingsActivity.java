@@ -392,20 +392,23 @@ public class SettingsActivity extends AppCompatActivity {
             });
         } else {
             promptVerifyPin("Informe o PIN atual", () -> {
-                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                        .setTitle("PIN do Controle Parental")
-                        .setMessage("O que deseja fazer?")
-                        .setPositiveButton("Alterar PIN", (d, w) -> promptSetPin("Novo PIN parental", "Digite o novo PIN de 4 números:", () -> {
+                ProCinemaDialog.showConfirm(
+                        this,
+                        "CONTROLE PARENTAL",
+                        "PIN do Controle Parental",
+                        "Escolha se deseja alterar o código atual ou remover a proteção por PIN.",
+                        "Alterar PIN",
+                        () -> promptSetPin("Novo PIN parental", "Digite o novo PIN de 4 números:", () -> {
                             refreshValues();
                             Toast.makeText(this, "PIN alterado.", Toast.LENGTH_SHORT).show();
-                        }))
-                        .setNegativeButton("Remover PIN", (d, w) -> {
+                        }),
+                        "Remover PIN",
+                        () -> {
                             sp.edit().remove("pref_parental_pin").apply();
                             refreshValues();
                             Toast.makeText(this, "PIN removido.", Toast.LENGTH_SHORT).show();
-                        })
-                        .setNeutralButton("Cancelar", null)
-                        .show();
+                        }
+                );
             });
         }
     }
@@ -415,50 +418,107 @@ public class SettingsActivity extends AppCompatActivity {
         et.setHint("0000");
         et.setHintTextColor(Color.parseColor("#667085"));
         et.setTextColor(Color.WHITE);
-        et.setTextSize(20);
+        et.setTextSize(22f);
         et.setGravity(Gravity.CENTER);
         et.setSingleLine(true);
+        et.setPadding(dp(16), dp(12), dp(16), dp(12));
         et.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#111827"));
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), Color.parseColor("#33FFFFFF"));
+        et.setBackground(bg);
         return et;
     }
 
-    private void promptSetPin(String title, String message, final Runnable onDone) {
+    private void showCinemaPinModal(String title, String message, String confirmLabel, final java.util.function.Consumer<String> onConfirm) {
+        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.parseColor("#CC05070C")));
+        }
+        FrameLayout root = new FrameLayout(this);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(30), dp(26), dp(30), dp(24));
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setColor(Color.parseColor("#F50C1220"));
+        cbg.setCornerRadius(dp(20));
+        cbg.setStroke(dp(1), Color.parseColor("#2AFFFFFF"));
+        card.setBackground(cbg);
+
+        TextView ey = new TextView(this);
+        ey.setText("CONTROLE PARENTAL");
+        ey.setTextColor(Color.parseColor("#E8BC66"));
+        ey.setTextSize(11f);
+        ey.setLetterSpacing(0.18f);
+        ey.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        card.addView(ey);
+
+        TextView tvT = new TextView(this);
+        tvT.setText(title);
+        tvT.setTextColor(Color.parseColor("#F8FAFC"));
+        tvT.setTextSize(21f);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvT.setPadding(0, dp(6), 0, dp(6));
+        card.addView(tvT);
+
+        TextView tvM = new TextView(this);
+        tvM.setText(message);
+        tvM.setTextColor(Color.parseColor("#94A3B8"));
+        tvM.setTextSize(13.5f);
+        tvM.setPadding(0, 0, 0, dp(16));
+        card.addView(tvM);
+
         final EditText et = makePinInput();
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(title)
-                .setMessage(message)
-                .setView(et)
-                .setPositiveButton("Salvar", (d, w) -> {
-                    String val = et.getText().toString().trim();
-                    if (val.length() != 4 || !val.matches("\\d{4}")) {
-                        Toast.makeText(this, "Digite exatamente 4 números.", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    ApiClient.prefs(this).edit().putString("pref_parental_pin", val).apply();
-                    if (onDone != null) onDone.run();
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        elp.bottomMargin = dp(18);
+        card.addView(et, elp);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        TextView bOk = makeRightButton(confirmLabel, true);
+        bOk.setOnClickListener(v -> {
+            String val = et.getText().toString().trim();
+            dlg.dismiss();
+            if (onConfirm != null) onConfirm.accept(val);
+        });
+        btns.addView(bOk, new LinearLayout.LayoutParams(0, dp(42), 1f));
+
+        TextView bCancel = makeRightButton("Cancelar", false);
+        bCancel.setOnClickListener(v -> dlg.dismiss());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        clp.leftMargin = dp(10);
+        btns.addView(bCancel, clp);
+        card.addView(btns);
+
+        root.addView(card, new FrameLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        dlg.setContentView(root);
+        dlg.show();
+        et.requestFocus();
+    }
+
+    private void promptSetPin(String title, String message, final Runnable onDone) {
+        showCinemaPinModal(title, message, "Salvar", val -> {
+            if (val.length() != 4 || !val.matches("\d{4}")) {
+                Toast.makeText(this, "Digite exatamente 4 números.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            ApiClient.prefs(this).edit().putString("pref_parental_pin", val).apply();
+            if (onDone != null) onDone.run();
+        });
     }
 
     private void promptVerifyPin(String title, final Runnable onSuccess) {
-        final EditText et = makePinInput();
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(title)
-                .setMessage("Digite seu PIN de 4 dígitos:")
-                .setView(et)
-                .setPositiveButton("Confirmar", (d, w) -> {
-                    String val = et.getText().toString().trim();
-                    String saved = ApiClient.prefs(this).getString("pref_parental_pin", "");
-                    if (val.equals(saved)) {
-                        if (onSuccess != null) onSuccess.run();
-                    } else {
-                        Toast.makeText(this, "PIN incorreto.", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
+        showCinemaPinModal(title, "Digite seu PIN de 4 dígitos:", "Confirmar", val -> {
+            String saved = ApiClient.prefs(this).getString("pref_parental_pin", "");
+            if (val.equals(saved)) {
+                if (onSuccess != null) onSuccess.run();
+            } else {
+                Toast.makeText(this, "PIN incorreto.", Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void clearImageCache() {

@@ -831,6 +831,7 @@ public class ProfilePickerHelper {
         };
 
         final int[] lastProfileFocusIdx = { -1 };
+        final List<android.animation.ValueAnimator> allAuraPulses = new ArrayList<>();
         final Runnable[] renderRef = new Runnable[1];
         renderRef[0] = () -> {
             profilesCol.removeAllViews();
@@ -914,6 +915,7 @@ public class ProfilePickerHelper {
                                 auraView.setScaleY(sc);
                             });
                             auraPulse[0] = p;
+                            allAuraPulses.add(p);
                             p.start();
                         }
                         tvName.animate().alpha(1f).translationX(dp(act, 4)).setDuration(200L).start();
@@ -985,6 +987,10 @@ public class ProfilePickerHelper {
             imgA.animate().cancel();
             imgB.animate().cancel();
             spotBox.animate().cancel();
+            for (android.animation.ValueAnimator va : allAuraPulses) {
+                try { va.cancel(); } catch (Exception ignored) {}
+            }
+            allAuraPulses.clear();
         });
 
         if (onCancelled != null) {
