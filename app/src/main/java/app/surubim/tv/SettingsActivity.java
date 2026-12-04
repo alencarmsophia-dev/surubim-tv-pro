@@ -526,6 +526,7 @@ public class SettingsActivity extends AppCompatActivity {
         AppExecutors.io(() -> {
             try {
                 ProCinemaHomeHelper.clearHdCache(this);
+                TmdbClient.clearLogoCache(this);
                 File dir = new File(getCacheDir(), "img_cache");
                 if (dir.exists() && dir.isDirectory()) {
                     File[] files = dir.listFiles();

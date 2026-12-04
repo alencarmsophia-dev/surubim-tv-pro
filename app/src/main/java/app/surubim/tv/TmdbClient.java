@@ -548,7 +548,7 @@ public class TmdbClient {
     }
 
     private static final LruCache<String, String> LOGO_URL_CACHE = new LruCache<>(200);
-    private static final LruCache<String, android.graphics.Bitmap> LOGO_BMP_CACHE = new LruCache<>(24);
+    private static final LruCache<String, android.graphics.Bitmap> LOGO_BMP_CACHE = new LruCache<>(64);
 
     public static android.graphics.Bitmap getCachedTitleLogo(int type, String rawTitle, String groupHint) {
         if ((type != 1 && type != 2) || rawTitle == null || rawTitle.trim().isEmpty()) return null;
@@ -602,6 +602,14 @@ public class TmdbClient {
 
         (isSeries ? EXEC_SERIES : EXEC).execute(() -> {
             try {
+                // 1. Verifica cache persistente em disco primeiro (<10ms, zero chamada na API!)
+                android.graphics.Bitmap diskBmp = readLogoFromDisk(app, key);
+                if (diskBmp != null) {
+                    LOGO_BMP_CACHE.put(key, diskBmp);
+                    final android.graphics.Bitmap resDisk = diskBmp;
+                    MAIN.post(() -> cb.onLogo(resDisk));
+                    return;
+                }
                 String logoUrl = LOGO_URL_CACHE.get(key);
                 if (logoUrl == null) {
                     logoUrl = queryLogoUrlSync(app, type, kind, clean, finalYear);
@@ -612,7 +620,10 @@ public class TmdbClient {
                     return;
                 }
                 android.graphics.Bitmap bmp = downloadLogoBitmapSync(logoUrl);
-                if (bmp != null) LOGO_BMP_CACHE.put(key, bmp);
+                if (bmp != null) {
+                    LOGO_BMP_CACHE.put(key, bmp);
+                    writeLogoToDisk(app, key, bmp);
+                }
                 final android.graphics.Bitmap resBmp = bmp;
                 MAIN.post(() -> cb.onLogo(resBmp));
             } catch (Exception ignored) {
@@ -989,4 +1000,56 @@ public class TmdbClient {
         });
     }
 
+
+    private static java.io.File logoCacheFile(Context ctx, String key) {
+        java.io.File dir = new java.io.File(ctx.getCacheDir(), "logo_pro");
+        if (!dir.exists()) dir.mkdirs();
+        String fname = "lg_" + Integer.toHexString(key.hashCode()) + "_" + Math.abs((long) key.length()) + ".png";
+        return new java.io.File(dir, fname);
+    }
+
+    private static android.graphics.Bitmap readLogoFromDisk(Context ctx, String key) {
+        try {
+            java.io.File f = logoCacheFile(ctx, key);
+            if (!f.exists() || f.length() < 64) return null;
+            f.setLastModified(System.currentTimeMillis());
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+            return android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static void writeLogoToDisk(Context ctx, String key, android.graphics.Bitmap bmp) {
+        if (bmp == null || bmp.isRecycled()) return;
+        try {
+            java.io.File f = logoCacheFile(ctx, key);
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(f)) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, fos);
+            }
+            java.io.File dir = f.getParentFile();
+            if (dir != null) {
+                java.io.File[] all = dir.listFiles();
+                if (all != null && all.length > 140) {
+                    java.util.Arrays.sort(all, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+                    for (int i = 0; i < all.length - 120; i++) {
+                        try { all[i].delete(); } catch (Exception ignored) {}
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public static void clearLogoCache(Context ctx) {
+        LOGO_BMP_CACHE.evictAll();
+        if (ctx == null) return;
+        try {
+            java.io.File dir = new java.io.File(ctx.getCacheDir(), "logo_pro");
+            if (dir.exists() && dir.isDirectory()) {
+                java.io.File[] files = dir.listFiles();
+                if (files != null) for (java.io.File f : files) try { f.delete(); } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
+    }
 }

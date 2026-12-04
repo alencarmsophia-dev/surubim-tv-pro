@@ -776,7 +776,7 @@ public class ProCinemaHomeHelper {
             if (act.isFinishing() || act.isDestroyed()) return;
             bindStageVisual(it, true, null);
             if (rowItems != null) {
-                for (int k = 1; k <= 2; k++) {
+                for (int k = 1; k <= 3; k++) {
                     if (idx + k < rowItems.size()) prefetchStageForItem(rowItems.get(idx + k));
                 }
             }
@@ -788,6 +788,7 @@ public class ProCinemaHomeHelper {
         if (it == null || it.type == 0 || act.isFinishing() || act.isDestroyed()) return;
         final String cn = CatalogDb.stripYear2000(
                 it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
+        TmdbClient.prefetchTitleLogoAsync(act, it.type, cn, it.grp);
         TmdbClient.fetchDetails(act, it.type, cn, it.grp, entry -> {
             if (entry != null && entry.backdrop != null && !entry.backdrop.isEmpty()) {
                 prefetchHdIntoCache(entry.backdrop);
@@ -2405,7 +2406,7 @@ public class ProCinemaHomeHelper {
             card.addView(barFill, new FrameLayout.LayoutParams(barW, dp(3), Gravity.BOTTOM | Gravity.START));
 
             final int cwIdx = i;
-            if (i < 3) prefetchStageForItem(it);
+            if (i < 5) prefetchStageForItem(it);
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, dp(10));
                 if (has) {
@@ -2477,7 +2478,7 @@ public class ProCinemaHomeHelper {
             }
 
             final int cardIdx = i;
-            if (eagerLoad && i < 3) prefetchStageForItem(it);
+            if (eagerLoad && i < 5) prefetchStageForItem(it);
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, dp(10));
                 if (has) {
@@ -2560,6 +2561,7 @@ public class ProCinemaHomeHelper {
                         final CatalogDb.Item hItem = heroItems.get(hi);
                         final String hTitle = CatalogDb.stripYear2000(
                                 hItem.type == 2 && hItem.seriesName != null && !hItem.seriesName.isEmpty() ? hItem.seriesName : hItem.name);
+                        TmdbClient.prefetchTitleLogoAsync(act, hItem.type, hTitle, hItem.grp);
                         TmdbClient.fetchDetails(act, hItem.type, hTitle, hItem.grp, ent -> {
                             if (ent != null && ent.backdrop != null && !ent.backdrop.isEmpty()) prefetchHdIntoCache(ent.backdrop);
                         });
@@ -2589,9 +2591,16 @@ public class ProCinemaHomeHelper {
                 it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
         final String typeLabel = it.type == 2 ? "Série" : (it.type == 1 ? "Filme" : "Ao Vivo");
 
-        tvHeroTitle.setText(cleanTitle);
-        tvHeroTitle.setVisibility(View.VISIBLE);
-        ivHeroLogo.setVisibility(View.GONE);
+        android.graphics.Bitmap cachedLogo = TmdbClient.getCachedTitleLogo(it.type, cleanTitle, it.grp);
+        if (cachedLogo != null && !cachedLogo.isRecycled()) {
+            ivHeroLogo.setImageBitmap(cachedLogo);
+            ivHeroLogo.setVisibility(View.VISIBLE);
+            tvHeroTitle.setVisibility(View.GONE);
+        } else {
+            tvHeroTitle.setText(cleanTitle);
+            tvHeroTitle.setVisibility(View.VISIBLE);
+            ivHeroLogo.setVisibility(View.GONE);
+        }
         tvHeroMeta.setText(typeLabel + (it.grp != null && !it.grp.isEmpty() ? ("  ·  " + it.grp) : ""));
         tvHeroOverview.setText("");
 
@@ -2614,14 +2623,18 @@ public class ProCinemaHomeHelper {
             if (onReady != null) onReady.run();
         });
 
-        TmdbClient.fetchTitleLogoAsync(act, it.type, cleanTitle, it.grp, bmp -> {
-            if (activeStagePreviewItem != it || act.isFinishing() || act.isDestroyed()) return;
-            if (bmp != null && !bmp.isRecycled()) {
-                ivHeroLogo.setImageBitmap(bmp);
-                ivHeroLogo.setVisibility(View.VISIBLE);
-                tvHeroTitle.setVisibility(View.GONE);
-            }
-        });
+        if (cachedLogo == null) {
+            TmdbClient.fetchTitleLogoAsync(act, it.type, cleanTitle, it.grp, bmp -> {
+                if (activeStagePreviewItem != it || act.isFinishing() || act.isDestroyed()) return;
+                if (bmp != null && !bmp.isRecycled()) {
+                    ivHeroLogo.setImageBitmap(bmp);
+                    ivHeroLogo.setAlpha(0f);
+                    ivHeroLogo.setVisibility(View.VISIBLE);
+                    tvHeroTitle.setVisibility(View.GONE);
+                    ivHeroLogo.animate().alpha(1f).setDuration(220L).start();
+                }
+            });
+        }
     }
 
     private void renderDots() {
