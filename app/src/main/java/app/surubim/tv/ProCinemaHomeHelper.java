@@ -1134,6 +1134,26 @@ public class ProCinemaHomeHelper {
         return out;
     }
 
+
+    /**
+     * Atualiza SOMENTE a fileira Continuar Assistindo ao voltar do Player/Detalhes
+     * (sem reconstruir a Home inteira, sem piscar e sem perder o foco!).
+     */
+    public void refreshContinueOnlyAsync() {
+        if (autoImportRunning) return;
+        final int modeSnap = currentMode;
+        AppExecutors.io(() -> {
+            CatalogDb db = CatalogDb.get(act);
+            final List<CatalogDb.Item> cw = (modeSnap == MODE_MOVIES) ? db.getContinueByType(1, 10)
+                    : (modeSnap == MODE_SERIES) ? db.getContinueByType(2, 10)
+                    : db.getContinueWatching(10);
+            handler.post(() -> {
+                if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
+                renderContinueRow(cw, db);
+            });
+        });
+    }
+
     public void loadRowsAsync() {
         if (autoImportRunning) return;
         final int modeSnap = currentMode;
@@ -1555,7 +1575,8 @@ public class ProCinemaHomeHelper {
                     pendingExpand[0] = () -> {
                         if (!card.hasFocus() || act.isFinishing() || act.isDestroyed()) return;
                         if (runningAnim[0] != null) runningAnim[0].cancel();
-                        ValueAnimator va = ValueAnimator.ofInt(card.getLayoutParams().width, expandedW);
+                        ViewGroup.LayoutParams cLp1 = card.getLayoutParams(); if (cLp1 == null) return;
+                        ValueAnimator va = ValueAnimator.ofInt(cLp1.width, expandedW);
                         va.setDuration(360L);
                         va.setInterpolator(smoothInterp);
                         va.addUpdateListener(anim -> {
@@ -1598,8 +1619,9 @@ public class ProCinemaHomeHelper {
                     handler.postDelayed(pendingExpand[0], 280L);
                 } else {
                     if (runningAnim[0] != null) runningAnim[0].cancel();
-                    if (card.getLayoutParams().width != collapsedW) {
-                        ValueAnimator va = ValueAnimator.ofInt(card.getLayoutParams().width, collapsedW);
+                    ViewGroup.LayoutParams cLp2 = card.getLayoutParams();
+                    if (cLp2 != null && cLp2.width != collapsedW) {
+                        ValueAnimator va = ValueAnimator.ofInt(cLp2.width, collapsedW);
                         va.setDuration(240L);
                         va.setInterpolator(smoothInterp);
                         va.addUpdateListener(anim -> {

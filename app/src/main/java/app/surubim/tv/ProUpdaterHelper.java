@@ -115,14 +115,18 @@ public class ProUpdaterHelper {
                 .putLong("pro_upd_skip", code)
                 .putLong("pro_upd_until", System.currentTimeMillis() + 12L * 3600L * 1000L)
                 .apply();
-        new AlertDialog.Builder(act, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Atualização do Surubim TV Pro")
-                .setMessage("Nova versão disponível (" + name + "). Deseja baixar e instalar agora direto pelo aplicativo?")
-                .setPositiveButton("Baixar e instalar", (d, w) -> {
+        ProCinemaDialog.showConfirm(
+                act,
+                "ATUALIZAÇÃO DISPONÍVEL",
+                "Nova versão do Surubim TV Pro",
+                "A versão " + name + " está pronta para instalar em 1 clique sem perder seus dados.",
+                "Baixar e instalar",
+                () -> {
                     snooze.run();
                     AppUpdater.downloadAndInstall(act, url, name);
-                })
-                .setNegativeButton("Depois", (d, w) -> snooze.run())
-                .show();
+                },
+                "Depois",
+                snooze
+        );
     }
 }

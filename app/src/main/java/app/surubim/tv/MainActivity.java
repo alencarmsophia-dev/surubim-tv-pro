@@ -837,9 +837,28 @@ public class MainActivity extends AppCompatActivity {
                     : SPECIAL_CONT.equals(g) ? "Continuar assistindo"
                     : cleanGroupLabel(g);
             h.tv.setText(label);
-            boolean sel = g.equals(currentGroup) && activeSearchQuery.isEmpty();
+            final boolean sel = g.equals(currentGroup) && activeSearchQuery.isEmpty();
             h.tv.setSelected(sel);
-            h.tv.setTypeface(null, (SPECIAL_FAV.equals(g) || SPECIAL_RECENT.equals(g) || SPECIAL_CONT.equals(g) || sel) ? Typeface.BOLD : Typeface.NORMAL);
+            h.tv.setTypeface(Typeface.create("sans-serif-medium", (SPECIAL_FAV.equals(g) || SPECIAL_RECENT.equals(g) || SPECIAL_CONT.equals(g) || sel) ? Typeface.BOLD : Typeface.NORMAL));
+            final Runnable paintGrp = () -> {
+                boolean f = h.tv.hasFocus();
+                GradientDrawable gd = new GradientDrawable();
+                gd.setCornerRadius(dp(10));
+                if (f) {
+                    gd.setColor(Color.parseColor("#FFFFFF"));
+                    h.tv.setTextColor(Color.parseColor("#05070C"));
+                } else if (sel) {
+                    gd.setColor(Color.parseColor("#24FFFFFF"));
+                    gd.setStroke(dp(1), Color.parseColor("#66FFFFFF"));
+                    h.tv.setTextColor(Color.parseColor("#FFFFFF"));
+                } else {
+                    gd.setColor(Color.parseColor("#0F1522"));
+                    h.tv.setTextColor(Color.parseColor("#B8C4D4"));
+                }
+                h.tv.setBackground(gd);
+            };
+            paintGrp.run();
+            h.tv.setOnFocusChangeListener((v, has) -> paintGrp.run());
             h.tv.setOnClickListener(v -> {
                 int oldIdx = groups.indexOf(currentGroup);
                 int newIdx = h.getBindingAdapterPosition();

@@ -127,16 +127,20 @@ public class HomeActivity extends AppCompatActivity {
             if (firstTile != null) firstTile.requestFocus();
             return;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Sair do Surubim TV Pro?")
-                .setMessage("Deseja fechar o aplicativo agora?")
-                .setPositiveButton("Sair do aplicativo", (d, w) -> {
+        ProCinemaDialog.showConfirm(
+                this,
+                "SURUBIM TV PRO",
+                "Sair do aplicativo?",
+                "Deseja encerrar o Surubim TV Pro agora?",
+                "Continuar assistindo",
+                null,
+                "Sair",
+                () -> {
                     resetSessionFlags();
                     finishAffinity();
                     android.os.Process.killProcess(android.os.Process.myPid());
-                })
-                .setNegativeButton("Continuar assistindo", null)
-                .show();
+                }
+        );
     }
 
     private void buildUi() {
@@ -505,7 +509,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void refreshContinueWatching() {
-        if (proHome != null) { proHome.loadRowsAsync(); return; }
+        if (proHome != null) { proHome.refreshContinueOnlyAsync(); return; }
         if (continueSection == null || continueRow == null) return;
         AppExecutors.io(() -> {
             List<CatalogDb.Item> rawCw = CatalogDb.get(this).getContinueWatching(10);
