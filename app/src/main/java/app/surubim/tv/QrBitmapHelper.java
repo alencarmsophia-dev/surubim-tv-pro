@@ -1,23 +1,42 @@
 package app.surubim.tv;
 
+import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 
 /**
- * Gerador offline de QR Code (ISO 18004, versões 1..6, nível L, máscara 0) em Java puro.
- * Zero dependências externas, gera Bitmap nítido para exibição na TV.
+ * Gerador oficial de QR Code do Sistema SURUBIM (ISO 18004 v1-v8, Nivel H = 30%):
+ * - Cartao marfim arredondado (#FCF9F2) com borda dourada (#E8BC66)
+ * - Modulos arredondados em obsidiana (#0A0E18) e olhos dourados (#845810)
+ * - Simbolo S oficial embutido diretamente no centro (sem circulo ao redor)
  */
 public class QrBitmapHelper {
-    private static final int[] SIZES = {0, 21, 25, 29, 33, 37, 41};
-    private static final int[] DCS   = {0, 19, 34, 55, 80, 108, 136};
-    private static final int[] ECS   = {0, 7, 10, 15, 20, 26, 18};
-    private static final int[] BLKS  = {0, 1, 1, 1, 1, 1, 2};
+
+    private static Context sAppCtx;
+    private static Bitmap sCachedLogo;
+
+    private static final int[] SIZES = { 0, 21, 25, 29, 33, 37, 41, 45, 49 };
+    // [totalDataCW, ecPerBlock, b1Count, b1DataLen, b2Count, b2DataLen]
+    private static final int[][] H_SPEC = {
+            null,
+            { 9, 17, 1, 9, 0, 0 },
+            { 16, 28, 1, 16, 0, 0 },
+            { 26, 22, 2, 13, 0, 0 },
+            { 36, 16, 4, 9, 0, 0 },
+            { 46, 22, 2, 11, 2, 12 },
+            { 60, 28, 4, 15, 0, 0 },
+            { 66, 26, 4, 13, 1, 14 },
+            { 86, 26, 4, 14, 2, 15 }
+    };
     private static final int[][] ALIGNS = {
-            {}, {}, {6, 18}, {6, 22}, {6, 26}, {6, 30}, {6, 34}
+            {}, {}, { 6, 18 }, { 6, 22 }, { 6, 26 }, { 6, 30 }, { 6, 34 }, { 6, 22, 38 }, { 6, 24, 42 }
     };
     private static final int[] EXP = new int[512];
     private static final int[] LOG = new int[256];
@@ -33,158 +52,237 @@ public class QrBitmapHelper {
         for (int i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
     }
 
-    private static int mul(int a, int b) {
-        return (a != 0 && b != 0) ? EXP[LOG[a] + LOG[b]] : 0;
-    }
-
-    private static int[] rsGen(int deg) {
-        int[] p = {1};
-        for (int i = 0; i < deg; i++) {
-            int[] n = new int[p.length + 1];
-            for (int j = 0; j < p.length; j++) {
-                n[j] ^= p[j];
-                n[j + 1] ^= mul(p[j], EXP[i]);
-            }
-            p = n;
-        }
-        return p;
-    }
-
-    private static int[] rsEnc(int[] msg, int ec) {
-        int[] g = rsGen(ec);
-        int[] r = new int[ec];
-        for (int b : msg) {
-            int f = b ^ r[0];
-            System.arraycopy(r, 1, r, 0, ec - 1);
-            r[ec - 1] = 0;
-            if (f != 0) {
-                for (int i = 0; i < ec; i++) r[i] ^= mul(g[i + 1], f);
-            }
-        }
-        return r;
-    }
-
-    private static void pushBits(List<Integer> bits, int val, int count) {
-        for (int i = count - 1; i >= 0; i--) bits.add((val >> i) & 1);
+    public static void init(Context ctx) {
+        if (ctx != null) sAppCtx = ctx.getApplicationContext();
     }
 
     public static Bitmap render(String text, int sizePx) {
-        if (text == null || text.isEmpty()) return null;
-        byte[] raw = text.getBytes(StandardCharsets.UTF_8);
-        int ver = -1;
-        for (int v = 1; v <= 6; v++) {
-            if (raw.length <= DCS[v] - 2) { ver = v; break; }
-        }
-        if (ver < 0) return null;
+        return render(sAppCtx, text, sizePx);
+    }
 
-        int dc = DCS[ver], ec = ECS[ver], bc = BLKS[ver], n = SIZES[ver];
-        List<Integer> bits = new ArrayList<>(dc * 8);
-        pushBits(bits, 4, 4);
-        pushBits(bits, raw.length, 8);
-        for (byte b : raw) pushBits(bits, b & 0xFF, 8);
-        pushBits(bits, 0, Math.min(4, dc * 8 - bits.size()));
-        while (bits.size() % 8 != 0) bits.add(0);
+    public static Bitmap render(Context ctx, String text, int sizePx) {
+        if (ctx != null) sAppCtx = ctx.getApplicationContext();
+        if (text == null || text.isEmpty() || sizePx <= 0) return null;
+        try {
+            byte[] raw = text.getBytes(StandardCharsets.UTF_8);
+            int ver = -1;
+            for (int v = 1; v <= 8; v++) {
+                if (raw.length <= H_SPEC[v][0] - 2) { ver = v; break; }
+            }
+            if (ver < 0) return null;
 
-        int[] data = new int[dc];
-        int dataLen = bits.size() / 8;
-        for (int i = 0; i < dataLen; i++) {
-            int v = 0;
-            for (int j = 0; j < 8; j++) v = (v << 1) | bits.get(i * 8 + j);
-            data[i] = v;
-        }
-        for (int p = 0; dataLen < dc; p++, dataLen++) {
-            data[dataLen] = (p % 2 == 1) ? 0x11 : 0xEC;
-        }
+            int[] sp = H_SPEC[ver];
+            int dc = sp[0], ec = sp[1], b1c = sp[2], b1l = sp[3], b2c = sp[4], b2l = sp[5];
+            int n = SIZES[ver];
 
-        int bLen = dc / bc;
-        int[][] dB = new int[bc][bLen];
-        int[][] eB = new int[bc][ec];
-        for (int b = 0; b < bc; b++) {
-            System.arraycopy(data, b * bLen, dB[b], 0, bLen);
-            eB[b] = rsEnc(dB[b], ec);
-        }
+            int[] bits = new int[dc * 8 + 16];
+            int bitPos = 0;
+            bitPos = pushBits(bits, bitPos, 4, 4);
+            bitPos = pushBits(bits, bitPos, raw.length, 8);
+            for (byte b : raw) bitPos = pushBits(bits, bitPos, b & 0xFF, 8);
+            int term = Math.min(4, dc * 8 - bitPos);
+            bitPos = pushBits(bits, bitPos, 0, term);
+            while ((bitPos & 7) != 0) bits[bitPos++] = 0;
 
-        int[] cw = new int[dc + ec * bc];
-        int ci = 0;
-        for (int i = 0; i < bLen; i++) for (int b = 0; b < bc; b++) cw[ci++] = dB[b][i];
-        for (int i = 0; i < ec; i++) for (int b = 0; b < bc; b++) cw[ci++] = eB[b][i];
+            int[] data = new int[dc];
+            int dCount = bitPos / 8;
+            for (int i = 0; i < dCount; i++) {
+                int v = 0;
+                for (int j = 0; j < 8; j++) v = (v << 1) | bits[i * 8 + j];
+                data[i] = v;
+            }
+            for (int p = 0; dCount < dc; p++, dCount++) {
+                data[dCount] = ((p & 1) == 1) ? 0x11 : 0xEC;
+            }
 
-        boolean[][] mat = new boolean[n][n];
-        boolean[][] fn  = new boolean[n][n];
-        setFinder(mat, fn, n, 0, 0);
-        setFinder(mat, fn, n, 0, n - 7);
-        setFinder(mat, fn, n, n - 7, 0);
-        for (int i = 8; i < n - 8; i++) {
-            setF(mat, fn, n, 6, i, i % 2 == 0);
-            setF(mat, fn, n, i, 6, i % 2 == 0);
-        }
-        for (int r0 : ALIGNS[ver]) {
-            for (int c0 : ALIGNS[ver]) {
-                if (fn[r0][c0]) continue;
-                for (int dr = -2; dr <= 2; dr++) {
-                    for (int dc2 = -2; dc2 <= 2; dc2++) {
-                        setF(mat, fn, n, r0 + dr, c0 + dc2, Math.max(Math.abs(dr), Math.abs(dc2)) != 1);
+            int totB = b1c + b2c;
+            int[][] dB = new int[totB][];
+            int[][] eB = new int[totB][];
+            int off = 0, bIdx = 0;
+            for (int b = 0; b < b1c; b++) {
+                dB[bIdx] = Arrays.copyOfRange(data, off, off + b1l);
+                eB[bIdx] = rsEnc(dB[bIdx], ec);
+                off += b1l; bIdx++;
+            }
+            for (int b = 0; b < b2c; b++) {
+                dB[bIdx] = Arrays.copyOfRange(data, off, off + b2l);
+                eB[bIdx] = rsEnc(dB[bIdx], ec);
+                off += b2l; bIdx++;
+            }
+
+            int[] cw = new int[dc + totB * ec];
+            int cwPos = 0;
+            int maxL = Math.max(b1l, b2l);
+            for (int i = 0; i < maxL; i++) {
+                for (int b = 0; b < totB; b++) {
+                    if (i < dB[b].length) cw[cwPos++] = dB[b][i];
+                }
+            }
+            for (int i = 0; i < ec; i++) {
+                for (int b = 0; b < totB; b++) cw[cwPos++] = eB[b][i];
+            }
+
+            boolean[][] mat = new boolean[n][n];
+            boolean[][] fn = new boolean[n][n];
+            placeFinder(mat, fn, n, 0, 0);
+            placeFinder(mat, fn, n, 0, n - 7);
+            placeFinder(mat, fn, n, n - 7, 0);
+            for (int i = 8; i < n - 8; i++) {
+                setF(mat, fn, n, 6, i, (i & 1) == 0);
+                setF(mat, fn, n, i, 6, (i & 1) == 0);
+            }
+            for (int r0 : ALIGNS[ver]) {
+                for (int c0 : ALIGNS[ver]) {
+                    if (fn[r0][c0]) continue;
+                    for (int dr = -2; dr <= 2; dr++) {
+                        for (int dc2 = -2; dc2 <= 2; dc2++) {
+                            setF(mat, fn, n, r0 + dr, c0 + dc2, Math.max(Math.abs(dr), Math.abs(dc2)) != 1);
+                        }
                     }
                 }
             }
-        }
-        for (int i = 0; i < 9; i++) {
-            if (!fn[8][i]) setF(mat, fn, n, 8, i, false);
-            if (!fn[i][8]) setF(mat, fn, n, i, 8, false);
-        }
-        for (int i = 0; i < 8; i++) {
-            setF(mat, fn, n, 8, n - 1 - i, false);
-            setF(mat, fn, n, n - 1 - i, 8, false);
-        }
-        setF(mat, fn, n, n - 8, 8, true);
+            for (int i = 0; i < 9; i++) {
+                if (!fn[8][i]) setF(mat, fn, n, 8, i, false);
+                if (!fn[i][8]) setF(mat, fn, n, i, 8, false);
+            }
+            for (int i = 0; i < 8; i++) {
+                setF(mat, fn, n, 8, n - 1 - i, false);
+                setF(mat, fn, n, n - 1 - i, 8, false);
+            }
+            setF(mat, fn, n, n - 8, 8, true);
 
-        int bi = 0;
-        boolean up = true;
-        int tot = cw.length * 8;
-        for (int col = n - 1; col > 0; col -= 2) {
-            if (col == 6) col--;
-            for (int i = 0; i < n; i++) {
-                int r = up ? (n - 1 - i) : i;
-                for (int d = 0; d < 2; d++) {
-                    int c = col - d;
-                    if (!fn[r][c]) {
-                        int bit = (bi < tot) ? ((cw[bi >> 3] >> (7 - (bi & 7))) & 1) : 0;
-                        bi++;
-                        mat[r][c] = ((bit ^ (((r + c) % 2 == 0) ? 1 : 0)) == 1);
-                    }
+            if (ver == 7 || ver == 8) {
+                int vb = (ver == 7) ? 0x07C94 : 0x085BC;
+                for (int i = 0; i < 18; i++) {
+                    boolean bit = ((vb >> i) & 1) != 0;
+                    int a = i / 3, b = n - 11 + (i % 3);
+                    setF(mat, fn, n, a, b, bit);
+                    setF(mat, fn, n, b, a, bit);
                 }
             }
-            up = !up;
+
+            int bi = 0, tot = cw.length * 8;
+            boolean up = true;
+            for (int col = n - 1; col > 0; col -= 2) {
+                if (col == 6) col--;
+                for (int i = 0; i < n; i++) {
+                    int r = up ? (n - 1 - i) : i;
+                    for (int d = 0; d < 2; d++) {
+                        int c = col - d;
+                        if (!fn[r][c]) {
+                            boolean bit = (bi < tot) && (((cw[bi >> 3] >> (7 - (bi & 7))) & 1) != 0);
+                            bi++;
+                            mat[r][c] = bit ^ (((r + c) & 1) == 0);
+                        }
+                    }
+                }
+                up = !up;
+            }
+
+            // Format info Level H (10) + Mask 0 (000) -> 0x1689
+            int fmt = 0x1689;
+            for (int i = 0; i <= 5; i++) mat[8][i] = ((fmt >> (14 - i)) & 1) != 0;
+            mat[8][7] = ((fmt >> 8) & 1) != 0;
+            mat[8][8] = ((fmt >> 7) & 1) != 0;
+            mat[7][8] = ((fmt >> 6) & 1) != 0;
+            for (int i = 0; i <= 5; i++) mat[5 - i][8] = ((fmt >> (5 - i)) & 1) != 0;
+            for (int i = 0; i < 7; i++) mat[n - 1 - i][8] = ((fmt >> (14 - i)) & 1) != 0;
+            for (int i = 0; i < 8; i++) mat[8][n - 8 + i] = ((fmt >> (7 - i)) & 1) != 0;
+
+            return drawStyledBitmap(mat, n, sizePx);
+        } catch (Throwable ignored) {
+            return null;
         }
+    }
 
-        int fmt = 0x77C4;
-        for (int i = 0; i <= 5; i++) mat[8][i] = ((fmt >> (14 - i)) & 1) == 1;
-        mat[8][7] = ((fmt >> 8) & 1) == 1;
-        mat[8][8] = ((fmt >> 7) & 1) == 1;
-        mat[7][8] = ((fmt >> 6) & 1) == 1;
-        for (int i = 0; i <= 5; i++) mat[5 - i][8] = ((fmt >> (5 - i)) & 1) == 1;
-        for (int i = 0; i < 8; i++) mat[8][n - 1 - i] = ((fmt >> i) & 1) == 1;
-        for (int i = 0; i < 7; i++) mat[n - 1 - i][8] = ((fmt >> (14 - i)) & 1) == 1;
+    private static Bitmap drawStyledBitmap(boolean[][] mat, int n, int sizePx) {
+        Bitmap bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(bmp);
 
-        int quiet = 3;
-        int totalModules = n + quiet * 2;
-        int scale = Math.max(4, sizePx / totalModules);
-        int outSize = totalModules * scale;
-        int[] pixels = new int[outSize * outSize];
-        int dark = Color.parseColor("#080A0F");
-        int light = Color.WHITE;
-        for (int y = 0; y < outSize; y++) {
-            int mr = (y / scale) - quiet;
-            int rowOff = y * outSize;
-            for (int x = 0; x < outSize; x++) {
-                int mc = (x / scale) - quiet;
-                boolean on = (mr >= 0 && mr < n && mc >= 0 && mc < n && mat[mr][mc]);
-                pixels[rowOff + x] = on ? dark : light;
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float padOuter = sizePx * 0.014f;
+        float radOuter = sizePx * 0.06f;
+
+        // Cartao marfim com borda dourada
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Color.parseColor("#FCF9F2"));
+        RectF card = new RectF(padOuter, padOuter, sizePx - padOuter, sizePx - padOuter);
+        cv.drawRoundRect(card, radOuter, radOuter, p);
+
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(2f, sizePx * 0.01f));
+        p.setColor(Color.parseColor("#E8BC66"));
+        cv.drawRoundRect(card, radOuter, radOuter, p);
+
+        float quiet = sizePx * 0.085f;
+        float cell = (sizePx - quiet * 2f) / n;
+        float mid = (n - 1) / 2f;
+        float logoSpan = n * 0.24f;
+        float exRx = logoSpan * 0.42f;
+        float exRy = logoSpan * 0.52f;
+
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Color.parseColor("#0A0E18"));
+        RectF rf = new RectF();
+        float inset = cell * 0.04f;
+        float dotRad = cell * 0.34f;
+
+        for (int r = 0; r < n; r++) {
+            for (int c = 0; c < n; c++) {
+                if (!mat[r][c] || isFinder(r, c, n)) continue;
+                float dx = (c - mid) / exRx;
+                float dy = (r - mid) / exRy;
+                if (dx * dx + dy * dy < 1.0f) continue;
+                float x0 = quiet + c * cell;
+                float y0 = quiet + r * cell;
+                rf.set(x0 + inset, y0 + inset, x0 + cell - inset, y0 + cell - inset);
+                cv.drawRoundRect(rf, dotRad, dotRad, p);
             }
         }
-        Bitmap bmp = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888);
-        bmp.setPixels(pixels, 0, outSize, 0, 0, outSize, outSize);
+
+        drawFinderEye(cv, p, quiet, cell, 0, 0);
+        drawFinderEye(cv, p, quiet, cell, 0, n - 7);
+        drawFinderEye(cv, p, quiet, cell, n - 7, 0);
+
+        Bitmap logo = getLogoBitmap();
+        if (logo != null) {
+            float target = logoSpan * cell;
+            float scale = Math.min(target / logo.getWidth(), target / logo.getHeight());
+            float lw = logo.getWidth() * scale;
+            float lh = logo.getHeight() * scale;
+            RectF dst = new RectF((sizePx - lw) / 2f, (sizePx - lh) / 2f, (sizePx + lw) / 2f, (sizePx + lh) / 2f);
+            Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            cv.drawBitmap(logo, null, dst, bp);
+        }
         return bmp;
+    }
+
+    private static Bitmap getLogoBitmap() {
+        if (sCachedLogo != null && !sCachedLogo.isRecycled()) return sCachedLogo;
+        if (sAppCtx == null) return null;
+        try {
+            int resId = sAppCtx.getResources().getIdentifier("surubim_s_qr_mark", "drawable", sAppCtx.getPackageName());
+            if (resId != 0) {
+                sCachedLogo = BitmapFactory.decodeResource(sAppCtx.getResources(), resId);
+            }
+        } catch (Throwable ignored) {}
+        return sCachedLogo;
+    }
+
+    private static void drawFinderEye(Canvas cv, Paint p, float quiet, float cell, int r0, int c0) {
+        float x0 = quiet + c0 * cell;
+        float y0 = quiet + r0 * cell;
+        float w = 7f * cell;
+        p.setColor(Color.parseColor("#0A0E18"));
+        cv.drawRoundRect(new RectF(x0, y0, x0 + w, y0 + w), cell * 0.9f, cell * 0.9f, p);
+        p.setColor(Color.parseColor("#FCF9F2"));
+        cv.drawRoundRect(new RectF(x0 + cell, y0 + cell, x0 + w - cell, y0 + w - cell), cell * 0.5f, cell * 0.5f, p);
+        p.setColor(Color.parseColor("#845810"));
+        cv.drawRoundRect(new RectF(x0 + 2f * cell, y0 + 2f * cell, x0 + w - 2f * cell, y0 + w - 2f * cell), cell * 0.5f, cell * 0.5f, p);
+    }
+
+    private static boolean isFinder(int r, int c, int n) {
+        return (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
     }
 
     private static void setF(boolean[][] mat, boolean[][] fn, int n, int r, int c, boolean k) {
@@ -194,13 +292,44 @@ public class QrBitmapHelper {
         }
     }
 
-    private static void setFinder(boolean[][] mat, boolean[][] fn, int n, int r0, int c0) {
+    private static void placeFinder(boolean[][] mat, boolean[][] fn, int n, int r0, int c0) {
         for (int dr = -1; dr <= 7; dr++) {
             for (int dc = -1; dc <= 7; dc++) {
-                boolean inB = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
-                boolean on = inB && (dr == 0 || dr == 6 || dc == 0 || dc == 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
-                setF(mat, fn, n, r0 + dr, c0 + dc, on);
+                boolean inB = (dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6);
+                boolean dark = inB && (dr == 0 || dr == 6 || dc == 0 || dc == 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+                setF(mat, fn, n, r0 + dr, c0 + dc, dark);
             }
         }
+    }
+
+    private static int pushBits(int[] bits, int pos, int val, int cnt) {
+        for (int i = cnt - 1; i >= 0; i--) bits[pos++] = (val >> i) & 1;
+        return pos;
+    }
+
+    private static int gfMul(int a, int b) {
+        return (a != 0 && b != 0) ? EXP[LOG[a] + LOG[b]] : 0;
+    }
+
+    private static int[] rsEnc(int[] msg, int ec) {
+        int[] g = { 1 };
+        for (int i = 0; i < ec; i++) {
+            int[] nxt = new int[g.length + 1];
+            for (int j = 0; j < g.length; j++) {
+                nxt[j] ^= g[j];
+                nxt[j + 1] ^= gfMul(g[j], EXP[i]);
+            }
+            g = nxt;
+        }
+        int[] rem = new int[ec];
+        for (int b : msg) {
+            int f = b ^ rem[0];
+            System.arraycopy(rem, 1, rem, 0, ec - 1);
+            rem[ec - 1] = 0;
+            if (f != 0) {
+                for (int i = 0; i < ec; i++) rem[i] ^= gfMul(g[i + 1], f);
+            }
+        }
+        return rem;
     }
 }

@@ -816,10 +816,10 @@ public class HomeActivity extends AppCompatActivity {
         // Coluna esquerda: moldura branca com QR Code local (Wi-Fi)
         FrameLayout qrWrap = new FrameLayout(this);
         GradientDrawable qrBg = new GradientDrawable();
-        qrBg.setColor(Color.WHITE);
+        qrBg.setColor(Color.TRANSPARENT);
         qrBg.setCornerRadius(dp(14));
         qrWrap.setBackground(qrBg);
-        qrWrap.setPadding(dp(10), dp(10), dp(10), dp(10));
+        qrWrap.setPadding(0, 0, 0, 0);
 
         final ImageView ivQr = new ImageView(this);
         ivQr.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -949,7 +949,7 @@ public class HomeActivity extends AppCompatActivity {
             String tvIp = LocalRemoteServer.get(this).getCurrentIp();
             String tvPin = LocalRemoteServer.get(this).getPin();
             tvCode.setText("IP: " + (tvIp != null ? tvIp : "—") + "   ·   PIN: " + tvPin + "\n" + localUrl);
-            Bitmap bmp = QrBitmapHelper.render(localUrl, dp(240));
+            Bitmap bmp = QrBitmapHelper.render(this, localUrl, dp(240));
             if (bmp != null) {
                 ivQr.setImageBitmap(bmp);
                 tvQrLoad.setVisibility(View.GONE);
