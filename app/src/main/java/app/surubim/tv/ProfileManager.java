@@ -59,7 +59,7 @@ public class ProfileManager {
     public static void saveProfilesFromJson(Context ctx, JSONArray arr) {
         SharedPreferences sp = ApiClient.prefs(ctx);
         if (arr == null || arr.length() < 2) {
-            sp.edit().remove("dual_profiles_json").remove("active_profile_id").remove("prof_avatar_p1").remove("prof_avatar_p2").remove("prof_snap_p1").remove("prof_snap_p2").remove("prof_live_p1").remove("prof_live_p2").apply();
+            sp.edit().remove("dual_profiles_json").remove("active_profile_id").remove("prof_avatar_p2").remove("prof_snap_p1").remove("prof_snap_p2").remove("prof_live_p1").remove("prof_live_p2").apply();
             return;
         }
         sp.edit().putString("dual_profiles_json", arr.toString()).apply();
@@ -109,9 +109,57 @@ if (!p.user.isEmpty() && !p.pass.isEmpty()) out.add(p);
         return list.get(0);
     }
 
+    /**
+     * Lista de perfis exibida no Seletor de Perfil (tanto conta dupla quanto conta individual).
+     */
+    public static List<Profile> getDisplayProfiles(Context ctx) {
+        List<Profile> dual = getProfiles(ctx);
+        if (dual.size() >= 2) return dual;
+        List<Profile> single = new ArrayList<>();
+        if (ctx == null) return single;
+        SharedPreferences sp = ApiClient.prefs(ctx);
+        String token = sp.getString("token", "");
+        String uname = sp.getString("username", "");
+        if ((token == null || token.trim().isEmpty()) && (uname == null || uname.trim().isEmpty())) {
+            return single;
+        }
+        Profile p = new Profile();
+        p.id = "p1";
+        String savedName = sp.getString("single_profile_name", "");
+        if (savedName != null && !savedName.trim().isEmpty()) {
+            p.name = savedName.trim();
+        } else if (uname != null && !uname.trim().isEmpty()) {
+            String u = uname.trim();
+            p.name = u.substring(0, 1).toUpperCase() + (u.length() > 1 ? u.substring(1) : "");
+        } else {
+            p.name = "Principal";
+        }
+        String savedColor = sp.getString("single_profile_color", "gold");
+        p.color = (savedColor != null && !savedColor.trim().isEmpty()) ? savedColor.trim() : "gold";
+        p.user = uname != null ? uname : "";
+        p.pass = "";
+        p.isBase = true;
+        p.avatar = getAvatarId(ctx, "p1");
+        single.add(p);
+        return single;
+    }
+
+    public static Profile getActiveDisplayProfile(Context ctx) {
+        Profile dual = getActiveProfile(ctx);
+        if (dual != null) return dual;
+        List<Profile> disp = getDisplayProfiles(ctx);
+        return disp.isEmpty() ? null : disp.get(0);
+    }
+
     public static void updateProfileLocal(Context ctx, String profileId, String newName, String newColor) {
         List<Profile> list = getProfiles(ctx);
-        if (list.size() < 2) return;
+        if (list.size() < 2) {
+            SharedPreferences.Editor ed = ApiClient.prefs(ctx).edit();
+            if (newName != null && !newName.trim().isEmpty()) ed.putString("single_profile_name", newName.trim());
+            if (newColor != null && !newColor.trim().isEmpty()) ed.putString("single_profile_color", newColor.trim());
+            ed.apply();
+            return;
+        }
         JSONArray arr = new JSONArray();
         for (Profile p : list) {
             if (p.id.equals(profileId)) {

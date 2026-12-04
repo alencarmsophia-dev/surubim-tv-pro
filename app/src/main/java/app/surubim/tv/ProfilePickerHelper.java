@@ -591,8 +591,8 @@ public class ProfilePickerHelper {
 
     private static void showPickerDialogInternal(final Activity act, final Runnable onSelected, final Runnable onCancelled, final boolean isStartup) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
-        final List<ProfileManager.Profile> profiles = ProfileManager.getProfiles(act);
-        if (profiles.size() < 2) {
+        final List<ProfileManager.Profile> profiles = ProfileManager.getDisplayProfiles(act);
+        if (profiles.isEmpty()) {
             if (onSelected != null) onSelected.run();
             return;
         }
@@ -834,7 +834,7 @@ public class ProfilePickerHelper {
         final Runnable[] renderRef = new Runnable[1];
         renderRef[0] = () -> {
             profilesCol.removeAllViews();
-            List<ProfileManager.Profile> curList = ProfileManager.getProfiles(act);
+            List<ProfileManager.Profile> curList = ProfileManager.getDisplayProfiles(act);
             View firstAvatarFocus = null;
 
             for (int i = 0; i < curList.size(); i++) {

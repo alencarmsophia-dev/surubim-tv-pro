@@ -179,7 +179,7 @@ public class SettingsActivity extends AppCompatActivity {
         right.addView(accHead);
 
         SharedPreferences sp = ApiClient.prefs(this);
-        ProfileManager.Profile activeProf = ProfileManager.getActiveProfile(this);
+        ProfileManager.Profile activeProf = ProfileManager.getActiveDisplayProfile(this);
         if (activeProf != null) {
             addInfoLine(right, "Perfil", activeProf.name);
         }
@@ -195,8 +195,9 @@ public class SettingsActivity extends AppCompatActivity {
         dlp.bottomMargin = dp(14);
         right.addView(div, dlp);
 
-        if (ProfileManager.hasDualProfiles(this)) {
-            TextView btnSwitchProf = makeRightButton("Trocar perfil", false);
+        if (!ProfileManager.getDisplayProfiles(this).isEmpty()) {
+            String profBtnLabel = ProfileManager.hasDualProfiles(this) ? "Trocar perfil" : "Selecionar / editar perfil";
+            TextView btnSwitchProf = makeRightButton(profBtnLabel, false);
             btnSwitchProf.setOnClickListener(v -> ProfilePickerHelper.showPickerDialog(this, this::recreate));
             LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
             splp.bottomMargin = dp(10);

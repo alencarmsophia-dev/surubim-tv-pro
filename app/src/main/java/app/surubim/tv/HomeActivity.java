@@ -313,7 +313,7 @@ public class HomeActivity extends AppCompatActivity {
             setContentView(wrapper);
             clockHandler.postDelayed(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                if (!profilePickedThisSession && ProfileManager.hasDualProfiles(HomeActivity.this)) {
+                if (!profilePickedThisSession && !ProfileManager.getDisplayProfiles(HomeActivity.this).isEmpty()) {
                     // Aguarda até +5s (se necessário) para o 1º banner Top 10 TMDB já estar decodificado em RAM
                     ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 5000L, () -> {
                         if (isFinishing() || isDestroyed()) return;
@@ -955,10 +955,10 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void refreshProfileBadge() {
-        ProfileManager.Profile apPro = ProfileManager.getActiveProfile(this);
+        ProfileManager.Profile apPro = ProfileManager.getActiveDisplayProfile(this);
         if (proSidebar != null) proSidebar.updateProfile(apPro);
         if (btnProfileTop == null || topAvatarView == null) return;
-        ProfileManager.Profile ap = ProfileManager.getActiveProfile(this);
+        ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(this);
         if (ap != null) {
             topAvatarView.update(ap.color, ap.name, ap.avatar);
             if (proSidebar != null) proSidebar.updateProfile(ap);
@@ -971,7 +971,7 @@ public class HomeActivity extends AppCompatActivity {
 
     private void maybeShowProfilePicker() {
         if (profilePickedThisSession || isFinishing() || isDestroyed()) return;
-        if (!ProfileManager.hasDualProfiles(this)) return;
+        if (ProfileManager.getDisplayProfiles(this).isEmpty()) return;
         profilePickedThisSession = true;
         ProfilePickerHelper.showStartupPickerDialog(
                 this,
