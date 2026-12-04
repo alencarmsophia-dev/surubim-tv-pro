@@ -752,6 +752,79 @@ public class ProCinemaHomeHelper {
     /**
      * Loader HD 1280x720 (ARGB_8888) compartilhado por Home, Detalhes de Filmes e Séries (ZERO borrão!).
      */
+
+    private static volatile boolean silentShadowRunning = false;
+
+    /**
+     * Atualização 100% invisível em segundo plano (estratégia 2):
+     * - O usuário continua navegando e assistindo normalmente enquanto o novo catálogo é montado em tabela sombra.
+     * - manual=true: disparado pelo botão "Atualizar catálogo" em Ajustes.
+     * - manual=false: checagem automática leve (no máximo a cada 30 min) se houver nova versão no servidor.
+     */
+    public static void startSilentCatalogUpdate(final Activity act, final boolean manual) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (silentShadowRunning) {
+            if (manual) Toast.makeText(act, "Atualização do catálogo já está rodando em segundo plano.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final SharedPreferences sp = ApiClient.prefs(act);
+        long now = System.currentTimeMillis();
+        if (!manual && (now - sp.getLong("cat_silent_chk", 0L)) < 30L * 60L * 1000L) return;
+
+        final String tok = sp.getString("token", "");
+        if (tok == null || tok.isEmpty()) return;
+
+        silentShadowRunning = true;
+        if (manual) {
+            Toast.makeText(act, "Atualizando catálogo em segundo plano — pode continuar assistindo!", Toast.LENGTH_LONG).show();
+        }
+        final Handler mainH = new Handler(Looper.getMainLooper());
+        Thread t = new Thread(() -> {
+            try {
+                ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
+                if (res.code != 200 || res.json == null) {
+                    if (manual) mainH.post(() -> Toast.makeText(act, "Não foi possível verificar o catálogo agora.", Toast.LENGTH_SHORT).show());
+                    return;
+                }
+                sp.edit().putLong("cat_silent_chk", System.currentTimeMillis()).apply();
+                int remoteVer = res.json.optInt("version", 0);
+                int localVer = sp.getInt("version", 0);
+                if (!manual && remoteVer > 0 && remoteVer <= localVer) {
+                    return; // Já está na última versão do catálogo!
+                }
+                JSONObject cat = res.json.getJSONObject("catalog");
+                String url = cat.getString("url");
+                long sz = cat.optLong("size", 0L);
+
+                CatalogDb.get(act).importAllInBackgroundShadow(url, sz, null);
+                sp.edit()
+                        .putBoolean("loaded_0", true)
+                        .putBoolean("loaded_1", true)
+                        .putBoolean("loaded_2", true)
+                        .putInt("version", remoteVer > 0 ? remoteVer : (localVer + 1))
+                        .apply();
+                mainH.post(() -> {
+                    if (!act.isFinishing() && !act.isDestroyed()) {
+                        Toast.makeText(act, "Catálogo atualizado em segundo plano!", Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (Exception e) {
+                if (manual) {
+                    mainH.post(() -> {
+                        if (!act.isFinishing() && !act.isDestroyed()) {
+                            Toast.makeText(act, "Falha na atualização em segundo plano. Seu catálogo atual foi mantido.", Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            } finally {
+                silentShadowRunning = false;
+            }
+        }, "SurubimShadowSync");
+        t.setPriority(Thread.MIN_PRIORITY + 1);
+        t.setDaemon(true);
+        t.start();
+    }
+
     public static void loadHdBackdropStatic(final Activity act, final String rawUrl, final ImageView target,
                                             final boolean animate, final Runnable onLoaded) {
         if (act == null || rawUrl == null || rawUrl.isEmpty() || target == null) {
@@ -1127,6 +1200,8 @@ public class ProCinemaHomeHelper {
                 boolean brandNew = (moviesCount == 0 && seriesCount == 0 && liveCount == 0);
                 if (brandNew) handler.post(this::revealInitialStageSmooth);
                 autoImportAllMissingAsync(needMovies, needSeries, needLive, brandNew);
+            } else if (!autoImportRunning && modeSnap == MODE_HOME) {
+                handler.post(() -> startSilentCatalogUpdate(act, false));
             }
 
             // Dedup global entre seções para ZERO títulos repetidos na Home!

@@ -153,14 +153,8 @@ public class SettingsActivity extends AppCompatActivity {
                 tvCodeSubRef[0].setText(code.isEmpty() ? "Toque em Novo código para gerar" : ("Código: " + code + "  ·  Digite no app Android em Perfil → Vincular TV"));
             }
         });
-        addActionRow(left, "Atualizar catálogo", "Recarrega canais, filmes e séries do servidor", "Atualizar", v -> {
-            CatalogDb.get(this).clearItemsOnly();
-            ApiClient.prefs(this).edit()
-                    .putBoolean("loaded_0", false)
-                    .putBoolean("loaded_1", false)
-                    .putBoolean("loaded_2", false)
-                    .apply();
-            Toast.makeText(this, "Catálogo limpo. Será recarregado ao abrir cada seção.", Toast.LENGTH_LONG).show();
+        addActionRow(left, "Atualizar catálogo", "Atualiza em segundo plano sem interromper o uso", "Atualizar", v -> {
+            ProCinemaHomeHelper.startSilentCatalogUpdate(this, true);
         });
 
         addActionRow(left, "Limpar cache de capas", "Libera espaço em disco removendo imagens em cache", "Limpar", v -> {
