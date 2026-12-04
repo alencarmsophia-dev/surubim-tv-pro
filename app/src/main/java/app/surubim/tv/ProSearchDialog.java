@@ -1,10 +1,8 @@
 package app.surubim.tv;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -16,13 +14,11 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.Interpolator;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -32,17 +28,35 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Busca Global Cinema Pro — SURUBIM TV Pro (v1.6.3):
- * - Barra lateral esquerda preservada (68dp, logo S dourada + Voltar) mantendo continuidade do menu
- * - Título limpo "O que vamos assistir hoje?" sem caixa/botão genérico
- * - Teclado compacto minimalista sem bordas pesadas (foco branco nítido estilo Apple TV+ / Max)
- * - Filtros editoriais em abas horizontais com filete dourado (sem botões genéricos)
- * - Grade 4 colunas dinâmica + moldura dupla Cinema + pilha Voltar preservada
+ * Busca Global Integrada — SURUBIM TV Pro (v1.6.4):
+ * - Integrada diretamente ao lado do ProSidebarView real (menu lateral sempre acessível na esquerda!)
+ * - Sem histórico de buscas anteriores (limpo e privado)
+ * - Título limpo "O que vamos assistir hoje?" sem caixa/botão
+ * - Filtros editoriais proporcionais e bem espaçados (Tudo · Filmes · Séries · Ao Vivo) acessíveis por cima do teclado e dos cartazes
+ * - Teclado compacto minimalista + grade 4 colunas Cinema com moldura dupla
  */
 public class ProSearchDialog {
 
     public interface OnItemPicked {
         void onPick(CatalogDb.Item it);
+    }
+
+    public static final class EmbeddedController {
+        public final View rootView;
+        private final Runnable focusInitialAction;
+        private final Runnable refreshAction;
+        private final Runnable destroyAction;
+
+        EmbeddedController(View rootView, Runnable focusInitialAction, Runnable refreshAction, Runnable destroyAction) {
+            this.rootView = rootView;
+            this.focusInitialAction = focusInitialAction;
+            this.refreshAction = refreshAction;
+            this.destroyAction = destroyAction;
+        }
+
+        public void focusInitial() { if (focusInitialAction != null) focusInitialAction.run(); }
+        public void refresh() { if (refreshAction != null) refreshAction.run(); }
+        public void destroy() { if (destroyAction != null) destroyAction.run(); }
     }
 
     private static final String HEADLINE_FIXED = "O que vamos assistir hoje?";
@@ -56,14 +70,9 @@ public class ProSearchDialog {
             "5","6","7","8","9","0"
     };
 
-    public static void show(final Activity act, final OnItemPicked onPick) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) return;
-
-        final Dialog dlg = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#05070C")));
-        }
+    public static EmbeddedController createEmbedded(final Activity act, final Runnable onOpenSidebar, final OnItemPicked onPick) {
+        // Limpa qualquer histórico antigo de pesquisas anteriores
+        try { ApiClient.prefs(act).edit().remove("pro_recent_searches").apply(); } catch (Exception ignored) {}
 
         final Handler h = new Handler(Looper.getMainLooper());
         final Interpolator interp = (Build.VERSION.SDK_INT >= 21)
@@ -73,90 +82,30 @@ public class ProSearchDialog {
         final int[] filterType = { -1 }; // -1=Tudo, 1=Filmes, 2=Séries, 0=Ao Vivo
         final View[] firstGridCardRef = { null };
         final View[] firstKeyRef = { null };
-        final View[] railBackRef = { null };
 
         int screenW = act.getResources().getDisplayMetrics().widthPixels;
         int railW = dp(act, 68);
-        int leftW = dp(act, 218);
+        int leftW = dp(act, 214);
         int colGap = dp(act, 24);
+        int padL = dp(act, 18);
         int padR = dp(act, 28);
-        int rightAvail = Math.max(dp(act, 440), screenW - railW - dp(act, 16) - leftW - colGap - padR);
+        int rightAvail = Math.max(dp(act, 440), screenW - railW - padL - leftW - colGap - padR);
         final int cardMargin = dp(act, 6);
         final int gridPadH = dp(act, 10);
         final int cardW = Math.max(dp(act, 112), Math.min(dp(act, 152), (rightAvail - (gridPadH * 2) - (cardMargin * 8)) / 4));
         final int cardH = Math.round(cardW * 1.46f);
 
-        LinearLayout root = new LinearLayout(act);
+        final LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.HORIZONTAL);
         root.setBackgroundColor(Color.parseColor("#05070C"));
-
-        // ==================== RAIL LATERAL PRESERVADO (68dp — CONTINUIDADE DO MENU) ====================
-        LinearLayout rail = new LinearLayout(act);
-        rail.setOrientation(LinearLayout.VERTICAL);
-        rail.setGravity(Gravity.CENTER_HORIZONTAL);
-        rail.setBackgroundColor(Color.parseColor("#080C15"));
-        rail.setPadding(0, dp(act, 22), 0, dp(act, 22));
-
-        ImageView railLogo = new ImageView(act);
-        railLogo.setImageResource(R.drawable.ic_brand_s_gold);
-        railLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams rllp = new LinearLayout.LayoutParams(dp(act, 30), dp(act, 30));
-        rllp.bottomMargin = dp(act, 34);
-        rail.addView(railLogo, rllp);
-
-        final TextView railBack = new TextView(act);
-        railBack.setText("←");
-        railBack.setGravity(Gravity.CENTER);
-        railBack.setTextSize(19f);
-        railBack.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        railBack.setFocusable(true);
-        railBack.setClickable(true);
-        if (Build.VERSION.SDK_INT >= 26) railBack.setDefaultFocusHighlightEnabled(false);
-        styleRailBtn(act, railBack, false);
-        railBack.setOnFocusChangeListener((v, has) -> styleRailBtn(act, railBack, has));
-        railBack.setOnKeyListener((v, keyCode, ev) -> {
-            if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (firstKeyRef[0] != null) firstKeyRef[0].requestFocus();
-                return true;
-            }
-            if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                return true;
-            }
-            return false;
-        });
-        railBack.setOnClickListener(v -> dlg.dismiss());
-        railBackRef[0] = railBack;
-        LinearLayout.LayoutParams rblp = new LinearLayout.LayoutParams(dp(act, 42), dp(act, 42));
-        rblp.bottomMargin = dp(act, 14);
-        rail.addView(railBack, rblp);
-
-        // Indicador visual discreto da busca ativa na barra lateral
-        View activeDot = new View(act);
-        GradientDrawable adBg = new GradientDrawable();
-        adBg.setShape(GradientDrawable.OVAL);
-        adBg.setColor(Color.parseColor("#E8BC66"));
-        activeDot.setBackground(adBg);
-        rail.addView(activeDot, new LinearLayout.LayoutParams(dp(act, 6), dp(act, 6)));
-
-        root.addView(rail, new LinearLayout.LayoutParams(railW, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        View railDivider = new View(act);
-        railDivider.setBackgroundColor(Color.parseColor("#16FFFFFF"));
-        root.addView(railDivider, new LinearLayout.LayoutParams(dp(act, 1), ViewGroup.LayoutParams.MATCH_PARENT));
-
-        // ==================== ÁREA PRINCIPAL DA BUSCA ====================
-        LinearLayout contentWrap = new LinearLayout(act);
-        contentWrap.setOrientation(LinearLayout.HORIZONTAL);
-        contentWrap.setPadding(dp(act, 18), dp(act, 20), padR, dp(act, 14));
-        root.addView(contentWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        root.setPadding(padL, dp(act, 20), padR, dp(act, 14));
 
         // ==================== COLUNA ESQUERDA: TECLADO COMPACTO MINIMALISTA ====================
         LinearLayout leftCol = new LinearLayout(act);
         leftCol.setOrientation(LinearLayout.VERTICAL);
         leftCol.setPadding(0, dp(act, 4), colGap, 0);
-        contentWrap.addView(leftCol, new LinearLayout.LayoutParams(leftW + colGap, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(leftCol, new LinearLayout.LayoutParams(leftW + colGap, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Campo tipográfico minimalista do que está sendo digitado (só filete inferior, sem caixa pesada)
         final TextView tvTyped = new TextView(act);
         tvTyped.setText("Digite letras...");
         tvTyped.setTextColor(Color.parseColor("#64748B"));
@@ -164,7 +113,7 @@ public class ProSearchDialog {
         tvTyped.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvTyped.setSingleLine(true);
         tvTyped.setEllipsize(TextUtils.TruncateAt.START);
-        tvTyped.setPadding(dp(act, 4), dp(act, 2), dp(act, 4), dp(act, 8));
+        tvTyped.setPadding(dp(act, 4), dp(act, 4), dp(act, 4), dp(act, 8));
         leftCol.addView(tvTyped);
 
         View typedLine = new View(act);
@@ -173,25 +122,39 @@ public class ProSearchDialog {
         tllp.bottomMargin = dp(act, 14);
         leftCol.addView(typedLine, tllp);
 
-        // ==================== COLUNA DIREITA: TÍTULO FIXO + ABAS EDITORIAIS + GRADE ====================
+        // ==================== COLUNA DIREITA: TÍTULO FIXO + ABAS PROPORCIONAIS + GRADE ====================
         LinearLayout rightCol = new LinearLayout(act);
         rightCol.setOrientation(LinearLayout.VERTICAL);
-        contentWrap.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        root.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
-        // Título fixo limpo — SEM caixa/botão, puramente tipográfico
+        // Cabeçalho limpo: Título fixo à esquerda + contagem discreta à direita (sem espremer os filtros!)
+        LinearLayout headerRow = new LinearLayout(act);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setPadding(dp(act, 6), 0, dp(act, 8), dp(act, 8));
+
         TextView tvHeadline = new TextView(act);
         tvHeadline.setText(HEADLINE_FIXED);
         tvHeadline.setTextColor(Color.parseColor("#F8FAFC"));
         tvHeadline.setTextSize(22f);
         tvHeadline.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvHeadline.setPadding(dp(act, 6), 0, 0, dp(act, 10));
-        rightCol.addView(tvHeadline);
+        headerRow.addView(tvHeadline, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Abas editoriais horizontais (Tudo · Filmes · Séries · Ao Vivo) com filete dourado — ZERO botões genéricos!
+        final TextView tvStatus = new TextView(act);
+        tvStatus.setText("Em destaque");
+        tvStatus.setTextColor(Color.parseColor("#7C8BA1"));
+        tvStatus.setTextSize(12.5f);
+        tvStatus.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        headerRow.addView(tvStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rightCol.addView(headerRow);
+
+        // Barra de filtros editoriais bem proporcionada (espaçamento generoso, sem corte, 100% funcional)
         LinearLayout tabsRow = new LinearLayout(act);
         tabsRow.setOrientation(LinearLayout.HORIZONTAL);
         tabsRow.setGravity(Gravity.CENTER_VERTICAL);
-        tabsRow.setPadding(dp(act, 4), 0, 0, dp(act, 8));
+        tabsRow.setClipChildren(false);
+        tabsRow.setClipToPadding(false);
+        tabsRow.setPadding(dp(act, 6), dp(act, 2), dp(act, 6), dp(act, 10));
 
         final String[] fLabels = { "Tudo", "Filmes", "Séries", "Ao Vivo" };
         final int[] fVals = { -1, 1, 2, 0 };
@@ -207,19 +170,19 @@ public class ProSearchDialog {
             final LinearLayout tab = new LinearLayout(act);
             tab.setOrientation(LinearLayout.VERTICAL);
             tab.setGravity(Gravity.CENTER_HORIZONTAL);
-            tab.setPadding(dp(act, 12), dp(act, 5), dp(act, 12), dp(act, 4));
+            tab.setPadding(dp(act, 16), dp(act, 7), dp(act, 16), dp(act, 7));
             tab.setFocusable(true);
             tab.setClickable(true);
             if (Build.VERSION.SDK_INT >= 26) tab.setDefaultFocusHighlightEnabled(false);
 
             final TextView lbl = new TextView(act);
             lbl.setText(fLabels[i]);
-            lbl.setTextSize(13.5f);
+            lbl.setTextSize(14f);
             lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             tab.addView(lbl);
 
             final View uline = new View(act);
-            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(act, 24), dp(act, 2));
+            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(act, 28), dp(act, 2));
             ulp.topMargin = dp(act, 5);
             tab.addView(uline, ulp);
 
@@ -234,9 +197,15 @@ public class ProSearchDialog {
                     if (firstKeyRef[0] != null) firstKeyRef[0].requestFocus();
                     return true;
                 }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && idx == fLabels.length - 1) {
+                    return true; // Trava na última aba sem escapar
+                }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (firstGridCardRef[0] != null) firstGridCardRef[0].requestFocus();
                     return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    return true; // Trava no topo
                 }
                 return false;
             });
@@ -250,31 +219,12 @@ public class ProSearchDialog {
             styleEditorialTab(act, tab, lbl, uline, filterType[0] == fVals[i], false);
 
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) tlp.leftMargin = dp(act, 6);
+            if (i > 0) tlp.leftMargin = dp(act, 14);
             tabsRow.addView(tab, tlp);
         }
-
-        final TextView tvStatus = new TextView(act);
-        tvStatus.setText("Em destaque");
-        tvStatus.setTextColor(Color.parseColor("#64748B"));
-        tvStatus.setTextSize(12f);
-        tvStatus.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        stlp.rightMargin = dp(act, 8);
-        tabsRow.addView(tvStatus, stlp);
         rightCol.addView(tabsRow);
 
-        // Histórico das últimas 6 buscas recentes
-        final HorizontalScrollView histScroll = new HorizontalScrollView(act);
-        histScroll.setHorizontalScrollBarEnabled(false);
-        final LinearLayout histRow = new LinearLayout(act);
-        histRow.setOrientation(LinearLayout.HORIZONTAL);
-        histRow.setPadding(dp(act, 4), dp(act, 2), dp(act, 8), dp(act, 6));
-        histScroll.addView(histRow);
-        histScroll.setVisibility(View.GONE);
-        rightCol.addView(histScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // ScrollView com recorte limpo
+        // ScrollView com recorte limpo para os cards não vazarem sobre os filtros
         final ScrollView gridScroll = new ScrollView(act);
         gridScroll.setVerticalScrollBarEnabled(false);
         gridScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -306,9 +256,16 @@ public class ProSearchDialog {
                 CatalogDb db = CatalogDb.get(act);
                 List<CatalogDb.Item> res = new ArrayList<>();
                 if (q.isEmpty()) {
-                    if (ft == -1 || ft == 1) res.addAll(db.queryPage(1, null, 12, 0));
-                    if (ft == -1 || ft == 2) res.addAll(db.queryPage(2, null, 12, 0));
-                    if (ft == 0) res.addAll(db.queryPage(0, null, 16, 0));
+                    if (ft == -1) {
+                        res.addAll(db.queryPage(1, null, 12, 0));
+                        res.addAll(db.queryPage(2, null, 12, 0));
+                    } else if (ft == 1) {
+                        res.addAll(db.queryPage(1, null, 24, 0));
+                    } else if (ft == 2) {
+                        res.addAll(db.queryPage(2, null, 24, 0));
+                    } else if (ft == 0) {
+                        res.addAll(db.queryPage(0, null, 24, 0));
+                    }
                 } else {
                     if (ft == -1) {
                         res.addAll(db.searchByType(1, q, 12));
@@ -319,16 +276,19 @@ public class ProSearchDialog {
                     }
                 }
                 final List<CatalogDb.Item> finalRes = res;
+                final String filterName = (ft == 1) ? "Filmes" : (ft == 2) ? "Séries" : (ft == 0) ? "Ao Vivo" : "Catálogo";
                 h.post(() -> {
-                    if (!dlg.isShowing()) return;
+                    if (act.isFinishing() || act.isDestroyed()) return;
                     grid.removeAllViews();
                     gridScroll.scrollTo(0, 0);
                     firstGridCardRef[0] = null;
                     if (finalRes.isEmpty()) {
-                        tvStatus.setText(q.isEmpty() ? "Sincronizando..." : "Sem resultados");
+                        tvStatus.setText(q.isEmpty() ? "Sincronizando..." : (filterName + " · Sem resultados"));
                         return;
                     }
-                    tvStatus.setText(q.isEmpty() ? "Em destaque" : (finalRes.size() + " encontrado(s)"));
+                    tvStatus.setText(q.isEmpty()
+                            ? (filterName + " em destaque")
+                            : (filterName + " · " + finalRes.size() + " encontrado(s)"));
                     for (int i = 0; i < finalRes.size() && i < 28; i++) {
                         final int idx = i;
                         final CatalogDb.Item it = finalRes.get(i);
@@ -393,14 +353,14 @@ public class ProSearchDialog {
                                 return true;
                             }
                             if (keyCode == KeyEvent.KEYCODE_DPAD_UP && idx < 4) {
-                                if (tabWraps[0] != null) tabWraps[0].requestFocus();
+                                int activeTabIdx = 0;
+                                for (int k = 0; k < fVals.length; k++) if (fVals[k] == filterType[0]) activeTabIdx = k;
+                                if (tabWraps[activeTabIdx] != null) tabWraps[activeTabIdx].requestFocus();
                                 return true;
                             }
                             return false;
                         });
                         card.setOnClickListener(v -> {
-                            saveRecentSearch(act, query.toString().trim());
-                            renderRecentChips(act, histScroll, histRow, query, doSearch[0]);
                             if (onPick != null) onPick.onPick(it);
                         });
 
@@ -416,7 +376,7 @@ public class ProSearchDialog {
             h.postDelayed(pendingRun[0], q.isEmpty() ? 0L : 170L);
         };
 
-        // Teclado 6x6 compacto e minimalista (sem caixas cinzas pesadas — estilo Apple TV+ / Max!)
+        // Teclado 6x6 compacto e minimalista (seta esquerda na coluna 0 abre o ProSidebarView REAL!)
         GridLayout kb = new GridLayout(act);
         kb.setColumnCount(6);
         int keySz = Math.min(dp(act, 32), (leftW - dp(act, 18)) / 6);
@@ -437,7 +397,11 @@ public class ProSearchDialog {
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && kIdx % 6 == 0) {
-                    if (railBackRef[0] != null) railBackRef[0].requestFocus();
+                    if (onOpenSidebar != null) onOpenSidebar.run();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP && kIdx < 6) {
+                    if (tabWraps[0] != null) tabWraps[0].requestFocus();
                     return true;
                 }
                 return false;
@@ -465,7 +429,7 @@ public class ProSearchDialog {
         });
         bSpace.setOnKeyListener((v, keyCode, ev) -> {
             if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                if (railBackRef[0] != null) railBackRef[0].requestFocus();
+                if (onOpenSidebar != null) onOpenSidebar.run();
                 return true;
             }
             return false;
@@ -500,12 +464,12 @@ public class ProSearchDialog {
         actRow.addView(bClr, clrLp);
         leftCol.addView(actRow);
 
-        dlg.setOnDismissListener(d -> h.removeCallbacksAndMessages(null));
-        dlg.setContentView(root);
-        dlg.show();
-        renderRecentChips(act, histScroll, histRow, query, doSearch[0]);
-        if (firstKeyRef[0] != null) firstKeyRef[0].requestFocus();
-        doSearch[0].run();
+        return new EmbeddedController(
+                root,
+                () -> { if (firstKeyRef[0] != null) firstKeyRef[0].requestFocus(); },
+                () -> { if (doSearch[0] != null) doSearch[0].run(); },
+                () -> h.removeCallbacksAndMessages(null)
+        );
     }
 
     private static void smoothEnsureVisible(ScrollView sv, View child, int pad) {
@@ -520,19 +484,6 @@ public class ProSearchDialog {
         } else if (bot + pad > curY + h) {
             sv.smoothScrollTo(0, Math.max(0, bot + pad - h));
         }
-    }
-
-    private static void styleRailBtn(Activity act, TextView tv, boolean focused) {
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        if (focused) {
-            g.setColor(Color.parseColor("#FFFFFF"));
-            tv.setTextColor(Color.parseColor("#05070C"));
-        } else {
-            g.setColor(Color.parseColor("#14FFFFFF"));
-            tv.setTextColor(Color.parseColor("#CBD5E1"));
-        }
-        tv.setBackground(g);
     }
 
     private static TextView makeMinimalKeyBtn(Activity act, String txt, Interpolator interp) {
@@ -566,8 +517,8 @@ public class ProSearchDialog {
 
     private static void styleEditorialTab(Activity act, LinearLayout tab, TextView lbl, View uline, boolean selected, boolean focused) {
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(act, 8));
-        bg.setColor(focused ? Color.parseColor("#24FFFFFF") : Color.TRANSPARENT);
+        bg.setCornerRadius(dp(act, 99));
+        bg.setColor(focused ? Color.parseColor("#2AFFFFFF") : Color.TRANSPARENT);
         tab.setBackground(bg);
 
         if (focused) {
@@ -584,8 +535,8 @@ public class ProSearchDialog {
             lg.setColor(Color.parseColor("#E8BC66"));
             uline.setAlpha(1f);
         } else if (focused) {
-            lg.setColor(Color.parseColor("#88FFFFFF"));
-            uline.setAlpha(0.7f);
+            lg.setColor(Color.parseColor("#99FFFFFF"));
+            uline.setAlpha(0.75f);
         } else {
             lg.setColor(Color.TRANSPARENT);
             uline.setAlpha(0f);
@@ -620,70 +571,6 @@ public class ProSearchDialog {
         card.animate().scaleX(focused ? 1.05f : 1f).scaleY(focused ? 1.05f : 1f)
                 .setDuration(180L).setInterpolator(interp).start();
         if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 14f : 1f);
-    }
-
-    private static void saveRecentSearch(Activity act, String q) {
-        if (q == null || q.length() < 2) return;
-        android.content.SharedPreferences sp = ApiClient.prefs(act);
-        String raw = sp.getString("pro_recent_searches", "");
-        List<String> list = new ArrayList<>();
-        list.add(q);
-        if (raw != null && !raw.isEmpty()) {
-            for (String s : raw.split("\\|")) {
-                String t = s.trim();
-                if (!t.isEmpty() && !t.equalsIgnoreCase(q) && list.size() < 6) list.add(t);
-            }
-        }
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < list.size(); i++) {
-            if (i > 0) sb.append("|");
-            sb.append(list.get(i));
-        }
-        sp.edit().putString("pro_recent_searches", sb.toString()).apply();
-    }
-
-    private static void renderRecentChips(final Activity act, HorizontalScrollView scroll, LinearLayout row,
-                                          final StringBuilder query, final Runnable onRun) {
-        row.removeAllViews();
-        String raw = ApiClient.prefs(act).getString("pro_recent_searches", "");
-        if (raw == null || raw.trim().isEmpty()) {
-            scroll.setVisibility(View.GONE);
-            return;
-        }
-        String[] parts = raw.split("\\|");
-        int added = 0;
-        for (String p : parts) {
-            final String term = p.trim();
-            if (term.isEmpty()) continue;
-            final TextView chip = new TextView(act);
-            chip.setText("↺  " + term);
-            chip.setTextSize(11.5f);
-            chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            chip.setPadding(dp(act, 11), dp(act, 5), dp(act, 11), dp(act, 5));
-            chip.setFocusable(true);
-            chip.setClickable(true);
-            if (Build.VERSION.SDK_INT >= 26) chip.setDefaultFocusHighlightEnabled(false);
-            final Runnable paint = () -> {
-                boolean f = chip.hasFocus();
-                GradientDrawable g = new GradientDrawable();
-                g.setCornerRadius(dp(act, 99));
-                g.setColor(Color.parseColor(f ? "#FFFFFF" : "#12FFFFFF"));
-                chip.setTextColor(Color.parseColor(f ? "#05070C" : "#94A3B8"));
-                chip.setBackground(g);
-            };
-            paint.run();
-            chip.setOnFocusChangeListener((v, has) -> paint.run());
-            chip.setOnClickListener(v -> {
-                query.setLength(0);
-                query.append(term);
-                if (onRun != null) onRun.run();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (added > 0) lp.leftMargin = dp(act, 8);
-            row.addView(chip, lp);
-            added++;
-        }
-        scroll.setVisibility(added > 0 ? View.VISIBLE : View.GONE);
     }
 
     private static int dp(Activity act, int v) {

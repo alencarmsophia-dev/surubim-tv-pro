@@ -57,6 +57,9 @@ public class HomeActivity extends AppCompatActivity {
     private ProfilePickerHelper.AvatarCrestView topAvatarView;
     private ProSidebarView proSidebar;
     private ProCinemaHomeHelper proHome;
+    private ProSearchDialog.EmbeddedController proSearchCtrl;
+    private FrameLayout proSearchHost;
+    private String lastNonSearchTab = "home";
     private TextView tvClock, tvNotice, tvActionHint;
     private View firstTile;
     private LinearLayout continueSection, continueRow;
@@ -116,6 +119,15 @@ public class HomeActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE) {
+            closeEmbeddedSearch();
+            if (proSidebar != null) {
+                proSidebar.setActiveKey(lastNonSearchTab);
+                proSidebar.setExpanded(false);
+            }
+            if (firstTile != null) firstTile.requestFocus();
+            return;
+        }
         if (proSidebar != null && proSidebar.hasFocus()) {
             proSidebar.setExpanded(false);
             if (firstTile != null) firstTile.requestFocus();
@@ -167,11 +179,10 @@ public class HomeActivity extends AppCompatActivity {
             @Override
             public void onNavSelected(String key) {
                 if ("search".equals(key)) {
-                    ProSearchDialog.show(HomeActivity.this, it -> {
-                        if (it.type == 0) openContinueItem(it);
-                        else openContentDetails(it);
-                    });
+                    openEmbeddedSearch();
                 } else if ("home".equals(key)) {
+                    closeEmbeddedSearch();
+                    lastNonSearchTab = "home";
                     if (proHome != null) proHome.setMode(ProCinemaHomeHelper.MODE_HOME);
                     if (proSidebar != null) { proSidebar.setActiveKey("home"); proSidebar.setExpanded(false); }
                     if (firstTile != null) firstTile.requestFocus();
@@ -179,10 +190,14 @@ public class HomeActivity extends AppCompatActivity {
                     startActivity(new Intent(HomeActivity.this, MainActivity.class).putExtra("category_type", 0));
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
                 } else if ("movies".equals(key)) {
+                    closeEmbeddedSearch();
+                    lastNonSearchTab = "movies";
                     if (proHome != null) proHome.setMode(ProCinemaHomeHelper.MODE_MOVIES);
                     if (proSidebar != null) { proSidebar.setActiveKey("movies"); proSidebar.setExpanded(false); }
                     if (firstTile != null) firstTile.requestFocus();
                 } else if ("series".equals(key)) {
+                    closeEmbeddedSearch();
+                    lastNonSearchTab = "series";
                     if (proHome != null) proHome.setMode(ProCinemaHomeHelper.MODE_SERIES);
                     if (proSidebar != null) { proSidebar.setActiveKey("series"); proSidebar.setExpanded(false); }
                     if (firstTile != null) firstTile.requestFocus();
@@ -219,9 +234,21 @@ public class HomeActivity extends AppCompatActivity {
 
             @Override
             public void onExitRight() {
-                if (firstTile != null) firstTile.requestFocus();
+                if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE && proSearchCtrl != null) {
+                    proSearchCtrl.focusInitial();
+                } else if (firstTile != null) {
+                    firstTile.requestFocus();
+                }
             }
         });
+        proSearchHost = new FrameLayout(this);
+        proSearchHost.setBackgroundColor(Color.parseColor("#05070C"));
+        proSearchHost.setVisibility(View.GONE);
+        FrameLayout.LayoutParams shLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        shLp.leftMargin = dp(68);
+        wrapper.addView(proSearchHost, shLp);
+
         FrameLayout.LayoutParams sbLp = new FrameLayout.LayoutParams(
                 proSidebar.getCollapsedWidthPx(), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
         sbLp.leftMargin = dp(8);
@@ -1044,6 +1071,39 @@ public class HomeActivity extends AppCompatActivity {
             } catch (Exception ignored) {}
         }
         return -1L;
+    }
+
+
+    private void openEmbeddedSearch() {
+        if (proSearchHost == null) return;
+        if (proSearchCtrl == null) {
+            proSearchCtrl = ProSearchDialog.createEmbedded(
+                    this,
+                    () -> { if (proSidebar != null) proSidebar.focusActiveItem(); },
+                    it -> {
+                        if (it.type == 0) openContinueItem(it);
+                        else openContentDetails(it);
+                    }
+            );
+            proSearchHost.addView(proSearchCtrl.rootView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        proSearchHost.setAlpha(0f);
+        proSearchHost.setVisibility(View.VISIBLE);
+        proSearchHost.animate().alpha(1f).setDuration(180L).start();
+        if (proSidebar != null) {
+            proSidebar.bringToFront();
+            proSidebar.setActiveKey("search");
+            proSidebar.setExpanded(false);
+        }
+        proSearchCtrl.refresh();
+        proSearchHost.post(() -> { if (proSearchCtrl != null) proSearchCtrl.focusInitial(); });
+    }
+
+    private void closeEmbeddedSearch() {
+        if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE) {
+            proSearchHost.setVisibility(View.GONE);
+        }
     }
 
 }

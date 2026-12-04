@@ -869,15 +869,18 @@ public class ProfilePickerHelper {
 
                 final ProfileAuraView auraView = new ProfileAuraView(act, pr.color);
                 auraView.setAlpha(0f);
-                auraView.setScaleX(0.76f);
-                auraView.setScaleY(0.76f);
-                FrameLayout.LayoutParams auraLp = new FrameLayout.LayoutParams(dp(act, 128), dp(act, 128), Gravity.CENTER);
+                auraView.setScaleX(0.82f);
+                auraView.setScaleY(0.82f);
+                FrameLayout.LayoutParams auraLp = new FrameLayout.LayoutParams(dp(act, 118), dp(act, 118), Gravity.CENTER);
                 avatarFocusBox.addView(auraView, auraLp);
 
                 final AvatarCrestView avatar = new AvatarCrestView(act, pr.color, pr.name, pr.avatar);
                 avatarFocusBox.addView(avatar, new FrameLayout.LayoutParams(dp(act, 68), dp(act, 68), Gravity.CENTER));
                 avatarFocusBox.setAlpha(0.62f);
-                row.addView(avatarFocusBox, new LinearLayout.LayoutParams(dp(act, 76), dp(act, 76)));
+                // Container exatamente do tamanho da aura (118dp) para o hardware NUNCA recortar em quadrado ao animar!
+                LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(dp(act, 118), dp(act, 118));
+                boxLp.setMargins(-dp(act, 20), -dp(act, 18), -dp(act, 14), -dp(act, 18));
+                row.addView(avatarFocusBox, boxLp);
 
                 final android.animation.ValueAnimator[] auraPulse = { null };
 
@@ -1407,13 +1410,14 @@ public class ProfilePickerHelper {
                 paint.setShader(new android.graphics.RadialGradient(
                         cx, cy, r,
                         new int[]{
-                                withAlpha(lightColor, 225),
-                                withAlpha(mainColor, 175),
-                                withAlpha(mainColor, 95),
-                                withAlpha(mainColor, 28),
+                                withAlpha(lightColor, 215),
+                                withAlpha(mainColor, 165),
+                                withAlpha(mainColor, 82),
+                                withAlpha(mainColor, 20),
+                                Color.TRANSPARENT,
                                 Color.TRANSPARENT
                         },
-                        new float[]{ 0.0f, 0.42f, 0.64f, 0.84f, 1.0f },
+                        new float[]{ 0.0f, 0.36f, 0.56f, 0.72f, 0.84f, 1.0f },
                         android.graphics.Shader.TileMode.CLAMP
                 ));
             }
