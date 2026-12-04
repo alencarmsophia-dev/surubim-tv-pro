@@ -1,7 +1,6 @@
 package app.surubim.tv;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.widget.Toast;
 
@@ -17,21 +16,22 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Atualizador nativo do SURUBIM TV Pro direto via GitHub Releases (custo R$ 0 na Vercel/Supabase):
- * - Consulta https://api.github.com/repos/alencarmsophia-dev/surubim-tv-pro/releases/latest
- * - Compara build (runNumber + 100) com AppUpdater.installedVersionCode(act)
- * - Baixa e instala Surubim-TV-Pro.apk em 1 clique pelo próprio app
+ * Atualizador nativo do SURUBIM TV Pro direto via repositorio publico surubim-downloads (custo R$ 0):
+ * - Consulta https://api.github.com/repos/alencarmsophia-dev/surubim-downloads/releases/tags/tv-pro-latest
+ * - Extrai o build (runNumber + 100) do titulo "Surubim TV Pro vX.Y.Z (build N)" ou da tag "-bN"
+ * - Baixa e instala Surubim-TV-Pro.apk em 1 clique pelo proprio app (mesmo com o codigo-fonte privado)
  */
 public class ProUpdaterHelper {
 
-    private static final String RELEASES_API = "https://api.github.com/repos/alencarmsophia-dev/surubim-tv-pro/releases/latest";
-    private static final Pattern BUILD_NUM_RE = Pattern.compile("-b(\\d+)$");
+    private static final String RELEASES_API = "https://api.github.com/repos/alencarmsophia-dev/surubim-downloads/releases/tags/tv-pro-latest";
+    private static final String FALLBACK_APK_URL = "https://github.com/alencarmsophia-dev/surubim-downloads/releases/download/tv-pro-latest/Surubim-TV-Pro.apk";
+    private static final Pattern NAME_BUILD_RE = Pattern.compile("build\\s+(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TAG_BUILD_RE = Pattern.compile("-b(\\d+)$");
 
     public static void checkAuto(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         SharedPreferences sp = ApiClient.prefs(act);
         long now = System.currentTimeMillis();
-        // Checa no máximo a cada 10 minutos para facilitar testes rápidos sem gastar rede à toa
         if (now - sp.getLong("pro_upd_last", 0L) < 10L * 60L * 1000L) return;
         fetchLatest(act, false);
     }
@@ -65,11 +65,10 @@ public class ProUpdaterHelper {
                 JSONObject j = new JSONObject(sb.toString());
                 String tag = j.optString("tag_name", "");
                 String relName = j.optString("name", tag);
-                long remoteCode = 0L;
-                Matcher m = BUILD_NUM_RE.matcher(tag);
-                if (m.find()) {
-                    try { remoteCode = Long.parseLong(m.group(1)) + 100L; } catch (Exception ignored) {}
-                }
+                String body = j.optString("body", "");
+
+                long remoteCode = extractBuildCode(relName, tag, body);
+
                 String apkUrl = "";
                 JSONArray assets = j.optJSONArray("assets");
                 if (assets != null) {
@@ -84,7 +83,9 @@ public class ProUpdaterHelper {
                         }
                     }
                 }
-                if (remoteCode <= 0L || apkUrl.isEmpty()) {
+                if (apkUrl.isEmpty()) apkUrl = FALLBACK_APK_URL;
+
+                if (remoteCode <= 0L) {
                     if (manual) act.runOnUiThread(() -> Toast.makeText(act, "Nenhuma atualização publicada ainda.", Toast.LENGTH_SHORT).show());
                     return;
                 }
@@ -107,6 +108,28 @@ public class ProUpdaterHelper {
                 if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
             }
         });
+    }
+
+    private static long extractBuildCode(String relName, String tag, String body) {
+        if (relName != null) {
+            Matcher m = NAME_BUILD_RE.matcher(relName);
+            if (m.find()) {
+                try { return Long.parseLong(m.group(1)) + 100L; } catch (Exception ignored) {}
+            }
+        }
+        if (tag != null) {
+            Matcher m = TAG_BUILD_RE.matcher(tag);
+            if (m.find()) {
+                try { return Long.parseLong(m.group(1)) + 100L; } catch (Exception ignored) {}
+            }
+        }
+        if (body != null) {
+            Matcher m = NAME_BUILD_RE.matcher(body);
+            if (m.find()) {
+                try { return Long.parseLong(m.group(1)) + 100L; } catch (Exception ignored) {}
+            }
+        }
+        return 0L;
     }
 
     private static void showUpdateDialog(final Activity act, final long code, final String name, final String url) {
