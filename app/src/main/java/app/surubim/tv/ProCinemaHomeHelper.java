@@ -276,21 +276,22 @@ public class ProCinemaHomeHelper {
         heroImgClip.addView(heroImgLayer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Degradê esquerdo acoplado à própria borda da imagem: dissolve 100% a emenda no modo compacto!
+        // Degradê esquerdo amplo em 7 níveis: dissolve organicamente sem nenhuma transição brusca
         View imgLeftFeather = new View(act);
         imgLeftFeather.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
                         Color.parseColor("#FF05070C"),
-                        Color.parseColor("#F505070C"),
-                        Color.parseColor("#C805070C"),
-                        Color.parseColor("#7805070C"),
-                        Color.parseColor("#2A05070C"),
+                        Color.parseColor("#FA05070C"),
+                        Color.parseColor("#DC05070C"),
+                        Color.parseColor("#A005070C"),
+                        Color.parseColor("#5C05070C"),
+                        Color.parseColor("#2005070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroImgClip.addView(imgLeftFeather, new FrameLayout.LayoutParams(
-                Math.round((screenWidthPx - dp(68)) * 0.34f),
+                Math.round((screenWidthPx - dp(68)) * 0.44f),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
         // Degradê inferior acoplado à própria imagem: funde suavemente na base com as fileiras
@@ -664,12 +665,6 @@ public class ProCinemaHomeHelper {
                 ivHeroLogo.getLayoutParams().height = dp(54);
                 ivHeroLogo.requestLayout();
             }
-            if (heroImgClip != null && heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) heroImgClip.getLayoutParams();
-                clp.width = Math.round((screenWidthPx - dp(68)) * 0.74f);
-                clp.gravity = Gravity.END;
-                heroImgClip.setLayoutParams(clp);
-            }
         } else {
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.VISIBLE);
             if (dotsRow != null) dotsRow.setVisibility(View.VISIBLE);
@@ -680,12 +675,6 @@ public class ProCinemaHomeHelper {
                 ivHeroLogo.getLayoutParams().height = dp(74);
                 ivHeroLogo.requestLayout();
             }
-            if (heroImgClip != null && heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) heroImgClip.getLayoutParams();
-                clp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                clp.gravity = Gravity.NO_GRAVITY;
-                heroImgClip.setLayoutParams(clp);
-            }
             if (rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
             if (!heroItems.isEmpty()) {
                 CatalogDb.Item hIt = heroItems.get(heroIdx % heroItems.size());
@@ -695,17 +684,31 @@ public class ProCinemaHomeHelper {
             }
         }
 
-        stageHeightAnim = ValueAnimator.ofInt(curH, targetH);
-        stageHeightAnim.setDuration(300L);
+        final int fullW = Math.max(dp(400), screenWidthPx - dp(68));
+        final int compactW = Math.round(fullW * 0.76f);
+        final int startW = (heroImgClip != null && heroImgClip.getWidth() > 0) ? heroImgClip.getWidth() : (compact ? fullW : compactW);
+        final int endW = compact ? compactW : fullW;
+        if (heroImgClip != null && heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            ((FrameLayout.LayoutParams) heroImgClip.getLayoutParams()).gravity = Gravity.END;
+        }
+
+        stageHeightAnim = ValueAnimator.ofFloat(0f, 1f);
+        stageHeightAnim.setDuration(340L);
         stageHeightAnim.setInterpolator(smoothInterp);
         stageHeightAnim.addUpdateListener(anim -> {
-            int val = (int) anim.getAnimatedValue();
+            float f = (float) anim.getAnimatedValue();
+            int valH = Math.round(curH + (targetH - curH) * f);
+            int valW = Math.round(startW + (endW - startW) * f);
             if (heroStage != null && heroStage.getLayoutParams() != null) {
-                heroStage.getLayoutParams().height = val;
+                heroStage.getLayoutParams().height = valH;
                 heroStage.requestLayout();
             }
+            if (heroImgClip != null && heroImgClip.getLayoutParams() != null) {
+                heroImgClip.getLayoutParams().width = valW;
+                heroImgClip.requestLayout();
+            }
             if (rowsScroll != null && rowsScroll.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                ((FrameLayout.LayoutParams) rowsScroll.getLayoutParams()).topMargin = val - dp(8);
+                ((FrameLayout.LayoutParams) rowsScroll.getLayoutParams()).topMargin = valH - dp(8);
                 rowsScroll.requestLayout();
             }
         });
@@ -787,26 +790,31 @@ public class ProCinemaHomeHelper {
             incoming.bringToFront();
 
             if (animate) {
+                // Crossfade simultâneo e orgânico (sem salto nem efeito brusco depois que carrega!)
                 incoming.animate()
-                        .alpha(0.94f)
-                        .setDuration(420L)
+                        .alpha(0.92f)
+                        .setDuration(520L)
                         .setInterpolator(smoothInterp)
-                        .withEndAction(() -> {
-                            if (outgoing != null && outgoing != incoming) {
-                                outgoing.animate().cancel();
-                                outgoing.setAlpha(0f);
-                            }
-                            if (mySeq == stageSwapSeq && !act.isFinishing() && !act.isDestroyed()) {
-                                incoming.animate().scaleX(1.04f).scaleY(1.04f).setDuration(14000L).start();
-                            }
-                        })
                         .start();
+                if (outgoing != null && outgoing != incoming) {
+                    outgoing.animate().cancel();
+                    outgoing.animate()
+                            .alpha(0f)
+                            .setDuration(520L)
+                            .setInterpolator(smoothInterp)
+                            .start();
+                }
+                if (!stageCompact) {
+                    incoming.animate().scaleX(1.035f).scaleY(1.035f).setDuration(14000L).start();
+                }
             } else {
                 if (outgoing != null && outgoing != incoming) {
                     outgoing.animate().cancel();
                     outgoing.setAlpha(0f);
                 }
-                incoming.animate().scaleX(1.04f).scaleY(1.04f).setDuration(14000L).start();
+                if (!stageCompact) {
+                    incoming.animate().scaleX(1.035f).scaleY(1.035f).setDuration(14000L).start();
+                }
             }
             if (onReady != null) onReady.run();
         };

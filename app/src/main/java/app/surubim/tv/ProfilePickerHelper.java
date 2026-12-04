@@ -859,22 +859,27 @@ public class ProfilePickerHelper {
                 pLp.rightMargin = dp(act, 8);
                 row.addView(pencilBtn, pLp);
 
-                // Avatar focado cresce e se sobressai sobre os demais com mini borda bem fina!
+                // Avatar focado cresce com aura luminosa radial na cor do próprio perfil (sem borda branca!)
                 final FrameLayout avatarFocusBox = new FrameLayout(act);
                 avatarFocusBox.setFocusable(true);
                 avatarFocusBox.setClickable(true);
-                avatarFocusBox.setPadding(dp(act, 2), dp(act, 2), dp(act, 2), dp(act, 2));
+                avatarFocusBox.setClipChildren(false);
+                avatarFocusBox.setClipToPadding(false);
                 if (Build.VERSION.SDK_INT >= 26) avatarFocusBox.setDefaultFocusHighlightEnabled(false);
 
-                final GradientDrawable miniBorder = new GradientDrawable();
-                miniBorder.setShape(GradientDrawable.OVAL);
-                miniBorder.setColor(Color.TRANSPARENT);
-                miniBorder.setStroke(dp(act, 2), Color.parseColor("#F5E6C8"));
+                final ProfileAuraView auraView = new ProfileAuraView(act, pr.color);
+                auraView.setAlpha(0f);
+                auraView.setScaleX(0.76f);
+                auraView.setScaleY(0.76f);
+                FrameLayout.LayoutParams auraLp = new FrameLayout.LayoutParams(dp(act, 128), dp(act, 128), Gravity.CENTER);
+                avatarFocusBox.addView(auraView, auraLp);
 
                 final AvatarCrestView avatar = new AvatarCrestView(act, pr.color, pr.name, pr.avatar);
                 avatarFocusBox.addView(avatar, new FrameLayout.LayoutParams(dp(act, 68), dp(act, 68), Gravity.CENTER));
                 avatarFocusBox.setAlpha(0.62f);
-                row.addView(avatarFocusBox, new LinearLayout.LayoutParams(dp(act, 72), dp(act, 72)));
+                row.addView(avatarFocusBox, new LinearLayout.LayoutParams(dp(act, 76), dp(act, 76)));
+
+                final android.animation.ValueAnimator[] auraPulse = { null };
 
                 // Nome do perfil (aparece nítido ao lado direito quando focado)
                 final TextView tvName = new TextView(act);
@@ -882,8 +887,8 @@ public class ProfilePickerHelper {
                 tvName.setTextColor(Color.parseColor("#FFFFFF"));
                 tvName.setTextSize(21f);
                 tvName.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                tvName.setShadowLayer(10f, 0f, 2f, Color.parseColor("#CC000000"));
-                tvName.setPadding(dp(act, 20), 0, 0, 0);
+                tvName.setShadowLayer(12f, 0f, 2f, Color.parseColor("#CC000000"));
+                tvName.setPadding(dp(act, 22), 0, 0, 0);
                 tvName.setAlpha(0f);
                 row.addView(tvName, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -892,9 +897,23 @@ public class ProfilePickerHelper {
                     boolean active = avatarFocusBox.hasFocus() || pencilBtn.hasFocus();
                     if (active) {
                         if (Build.VERSION.SDK_INT >= 21) row.setZ(12f);
-                        avatarFocusBox.setBackground(avatarFocusBox.hasFocus() ? miniBorder : null);
-                        avatarFocusBox.animate().scaleX(1.24f).scaleY(1.24f).alpha(1.0f).setDuration(180L).start();
-                        tvName.animate().alpha(1f).translationX(dp(act, 4)).setDuration(180L).start();
+                        avatarFocusBox.animate().scaleX(1.24f).scaleY(1.24f).alpha(1.0f).setDuration(220L).start();
+                        auraView.animate().alpha(1.0f).scaleX(1.0f).scaleY(1.0f).setDuration(260L).start();
+                        if (auraPulse[0] == null) {
+                            android.animation.ValueAnimator p = android.animation.ValueAnimator.ofFloat(0.95f, 1.07f);
+                            p.setDuration(2100L);
+                            p.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+                            p.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                            p.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                            p.addUpdateListener(an -> {
+                                float sc = (float) an.getAnimatedValue();
+                                auraView.setScaleX(sc);
+                                auraView.setScaleY(sc);
+                            });
+                            auraPulse[0] = p;
+                            p.start();
+                        }
+                        tvName.animate().alpha(1f).translationX(dp(act, 4)).setDuration(200L).start();
                         pencilBtn.animate().alpha(pencilBtn.hasFocus() ? 1.0f : 0.78f)
                                 .scaleX(pencilBtn.hasFocus() ? 1.22f : 1.0f)
                                 .scaleY(pencilBtn.hasFocus() ? 1.22f : 1.0f)
@@ -903,10 +922,14 @@ public class ProfilePickerHelper {
                     } else {
                         if (Build.VERSION.SDK_INT >= 21) row.setZ(1f);
                         pencilBtn.setFocusable(false);
-                        avatarFocusBox.setBackground(null);
-                        avatarFocusBox.animate().scaleX(1.0f).scaleY(1.0f).alpha(0.60f).setDuration(180L).start();
-                        tvName.animate().alpha(0f).translationX(0f).setDuration(140L).start();
-                        pencilBtn.animate().alpha(0f).scaleX(1.0f).scaleY(1.0f).setDuration(140L).start();
+                        if (auraPulse[0] != null) {
+                            auraPulse[0].cancel();
+                            auraPulse[0] = null;
+                        }
+                        auraView.animate().alpha(0f).scaleX(0.76f).scaleY(0.76f).setDuration(200L).start();
+                        avatarFocusBox.animate().scaleX(1.0f).scaleY(1.0f).alpha(0.58f).setDuration(200L).start();
+                        tvName.animate().alpha(0f).translationX(0f).setDuration(150L).start();
+                        pencilBtn.animate().alpha(0f).scaleX(1.0f).scaleY(1.0f).setDuration(150L).start();
                     }
                 };
 
@@ -1350,4 +1373,51 @@ public class ProfilePickerHelper {
         }, 620L);
     }
 
+
+    /**
+     * Aura luminosa radial multicamada na cor do perfil (substitui a borda branca com acabamento cinema).
+     */
+    private static class ProfileAuraView extends View {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final int mainColor;
+        private final int lightColor;
+        private int lastW = -1, lastH = -1;
+
+        ProfileAuraView(android.content.Context ctx, String colorKey) {
+            super(ctx);
+            this.mainColor = ProfileManager.primaryColor(colorKey);
+            this.lightColor = ProfileManager.accentLightColor(colorKey);
+        }
+
+        private int withAlpha(int color, int a) {
+            return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color));
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            float r = Math.min(w, h) * 0.5f;
+            if (w != lastW || h != lastH) {
+                lastW = w;
+                lastH = h;
+                paint.setShader(new android.graphics.RadialGradient(
+                        cx, cy, r,
+                        new int[]{
+                                withAlpha(lightColor, 225),
+                                withAlpha(mainColor, 175),
+                                withAlpha(mainColor, 95),
+                                withAlpha(mainColor, 28),
+                                Color.TRANSPARENT
+                        },
+                        new float[]{ 0.0f, 0.42f, 0.64f, 0.84f, 1.0f },
+                        android.graphics.Shader.TileMode.CLAMP
+                ));
+            }
+            canvas.drawCircle(cx, cy, r, paint);
+        }
+    }
 }
