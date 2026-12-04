@@ -322,7 +322,7 @@ public class MovieDetailActivity extends AppCompatActivity {
 
     private void loadDetails() {
         // Trava paciente máxima de 3,0 segundos para nunca travar em redes lentas
-        handler.postDelayed(this::revealSmooth, 3000L);
+        handler.postDelayed(this::revealSmooth, 1800L);
 
         loadSimilarMoviesAsync();
         TmdbClient.fetchDetails(this, 1, movieTitle, movieGroup, entry -> {
@@ -336,11 +336,11 @@ public class MovieDetailActivity extends AppCompatActivity {
                 }
                 if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
                     ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () ->
-                            handler.postDelayed(this::revealSmooth, 450L));
+                            handler.postDelayed(this::revealSmooth, 60L));
                     return;
                 }
             }
-            handler.postDelayed(this::revealSmooth, 500L);
+            handler.postDelayed(this::revealSmooth, 80L);
         });
 
         TmdbClient.fetchTitleLogoAsync(this, 1, movieTitle, movieGroup, bmp -> {

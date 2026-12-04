@@ -289,7 +289,7 @@ public class SeriesActivity extends AppCompatActivity {
     }
 
     private void loadTmdbDetails() {
-        handler.postDelayed(this::revealSeriesSmooth, 3000L);
+        handler.postDelayed(this::revealSeriesSmooth, 1800L);
         ivBackdrop.setAlpha(0f);
         TmdbClient.fetchDetails(this, 2, seriesName, entry -> {
             if (isFinishing() || isDestroyed()) return;
@@ -300,11 +300,11 @@ public class SeriesActivity extends AppCompatActivity {
                 if (entry.overview != null && !entry.overview.isEmpty()) tvOverview.setText(entry.overview);
                 if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
                     ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () ->
-                            handler.postDelayed(this::revealSeriesSmooth, 450L));
+                            handler.postDelayed(this::revealSeriesSmooth, 60L));
                     return;
                 }
             }
-            handler.postDelayed(this::revealSeriesSmooth, 500L);
+            handler.postDelayed(this::revealSeriesSmooth, 80L);
         });
         TmdbClient.fetchTitleLogoAsync(this, 2, seriesName, "", bmp -> {
             if (isFinishing() || isDestroyed()) return;

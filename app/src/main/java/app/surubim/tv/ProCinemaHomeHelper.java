@@ -82,7 +82,17 @@ public class ProCinemaHomeHelper {
     private final Interpolator smoothInterp = (Build.VERSION.SDK_INT >= 21) ? new PathInterpolator(0.22f, 1f, 0.36f, 1f) : new DecelerateInterpolator(2.0f);
 
     // Cache em RAM dedicado para backdrops HD 1280x720 (sem downsampling de thumbnail!)
-    private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<>(18);
+    private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<>(24);
+    private static final Handler MAIN_H = new Handler(Looper.getMainLooper());
+    private static final DecelerateInterpolator SHARED_INTERP = new DecelerateInterpolator(1.8f);
+    private static final class LazyRowEntry {
+        final View section;
+        final Runnable loader;
+        boolean loaded = false;
+        LazyRowEntry(View s, Runnable l) { this.section = s; this.loader = l; }
+    }
+    private final List<LazyRowEntry> pendingLazyRows = new ArrayList<>();
+    private final Runnable lazyScrollFlush = this::flushVisibleLazyRows;
 
     private int currentMode = MODE_HOME;
 
@@ -197,6 +207,12 @@ public class ProCinemaHomeHelper {
         rowsScroll.setBackgroundColor(Color.parseColor("#05070C"));
         rowsScroll.setClipChildren(true);
         rowsScroll.setClipToPadding(true);
+        rowsScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
+            if (!pendingLazyRows.isEmpty()) {
+                handler.removeCallbacks(lazyScrollFlush);
+                handler.postDelayed(lazyScrollFlush, 90L);
+            }
+        });
 
         rowsContainer = new LinearLayout(act);
         rowsContainer.setOrientation(LinearLayout.VERTICAL);
@@ -215,11 +231,26 @@ public class ProCinemaHomeHelper {
                 new int[]{ Color.parseColor("#0E1422"), Color.parseColor("#080B12"), Color.parseColor("#05070C") }
         ));
         heroStage.setClipChildren(true);
+        heroStage.setClipToPadding(true);
+        if (Build.VERSION.SDK_INT >= 21) {
+            heroStage.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+            heroStage.setClipToOutline(true);
+        }
 
+        // Container dedicado com recorte por hardware para o Ken Burns nunca vazar abaixo do Hero
+        FrameLayout heroImgClip = new FrameLayout(act);
+        heroImgClip.setClipChildren(true);
+        heroImgClip.setClipToPadding(true);
+        if (Build.VERSION.SDK_INT >= 21) {
+            heroImgClip.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+            heroImgClip.setClipToOutline(true);
+        }
         ivHeroBg = new ImageView(act);
         ivHeroBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ivHeroBg.setAlpha(0f);
-        heroStage.addView(ivHeroBg, new FrameLayout.LayoutParams(
+        heroImgClip.addView(ivHeroBg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        heroStage.addView(heroImgClip, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         View leftGrad = new View(act);
@@ -242,13 +273,14 @@ public class ProCinemaHomeHelper {
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
                         Color.parseColor("#FF05070C"),
-                        Color.parseColor("#C805070C"),
-                        Color.parseColor("#3805070C"),
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#D805070C"),
+                        Color.parseColor("#5205070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroStage.addView(botGrad, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroH * 0.48f), Gravity.BOTTOM));
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroH * 0.52f), Gravity.BOTTOM));
 
         LinearLayout heroInfo = new LinearLayout(act);
         heroInfo.setOrientation(LinearLayout.VERTICAL);
@@ -829,14 +861,82 @@ public class ProCinemaHomeHelper {
         t.start();
     }
 
+    private static java.io.File hdCacheFile(android.content.Context ctx, String hdUrl) {
+        java.io.File dir = new java.io.File(ctx.getCacheDir(), "hd_pro");
+        if (!dir.exists()) dir.mkdirs();
+        String key = Integer.toHexString(hdUrl.hashCode()) + "_" + Math.abs((long) hdUrl.length());
+        return new java.io.File(dir, "hd_" + key + ".img");
+    }
+
+    private static Bitmap decodeHdBytes(byte[] data) {
+        if (data == null || data.length < 32) return null;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+        int inSample = 1;
+        while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
+        BitmapFactory.Options o2 = new BitmapFactory.Options();
+        o2.inSampleSize = inSample;
+        o2.inPreferredConfig = Bitmap.Config.RGB_565;
+        return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
+    }
+
+    private static Bitmap readHdFromDisk(android.content.Context ctx, String hdUrl) {
+        try {
+            java.io.File f = hdCacheFile(ctx, hdUrl);
+            if (!f.exists() || f.length() < 32) return null;
+            f.setLastModified(System.currentTimeMillis());
+            byte[] data = new byte[(int) f.length()];
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+                int off = 0, n;
+                while (off < data.length && (n = fis.read(data, off, data.length - off)) > 0) off += n;
+            }
+            return decodeHdBytes(data);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static void writeHdToDisk(android.content.Context ctx, String hdUrl, byte[] data) {
+        if (data == null || data.length < 32) return;
+        try {
+            java.io.File f = hdCacheFile(ctx, hdUrl);
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(f)) {
+                fos.write(data);
+            }
+            // Limita cache HD em disco a ~48 arquivos (evita crescer demais no Fire TV)
+            java.io.File dir = f.getParentFile();
+            if (dir != null) {
+                java.io.File[] all = dir.listFiles();
+                if (all != null && all.length > 60) {
+                    java.util.Arrays.sort(all, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+                    for (int i = 0; i < all.length - 48; i++) {
+                        try { all[i].delete(); } catch (Exception ignored) {}
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public static void clearHdCache(android.content.Context ctx) {
+        HD_CACHE.evictAll();
+        if (ctx == null) return;
+        try {
+            java.io.File dir = new java.io.File(ctx.getCacheDir(), "hd_pro");
+            if (dir.exists() && dir.isDirectory()) {
+                java.io.File[] files = dir.listFiles();
+                if (files != null) for (java.io.File f : files) try { f.delete(); } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
+    }
+
     public static void loadHdBackdropStatic(final Activity act, final String rawUrl, final ImageView target,
                                             final boolean animate, final Runnable onLoaded) {
-        if (act == null || rawUrl == null || rawUrl.isEmpty() || target == null) {
+        if (act == null || target == null || rawUrl == null || rawUrl.isEmpty()) {
             if (onLoaded != null) onLoaded.run();
             return;
         }
-        final Handler mainH = new Handler(Looper.getMainLooper());
-        final DecelerateInterpolator interp = new DecelerateInterpolator(1.8f);
         final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
         target.setTag(hdUrl);
 
@@ -845,8 +945,8 @@ public class ProCinemaHomeHelper {
             target.animate().cancel();
             target.setImageBitmap(cached);
             if (animate) {
-                target.setAlpha(0.20f);
-                target.animate().alpha(0.92f).setDuration(480L).setInterpolator(interp).start();
+                target.setAlpha(0.24f);
+                target.animate().alpha(0.92f).setDuration(380L).setInterpolator(SHARED_INTERP).start();
             } else {
                 target.setAlpha(0.92f);
             }
@@ -855,45 +955,44 @@ public class ProCinemaHomeHelper {
         }
 
         AppExecutors.io(() -> {
-            Bitmap bmp = null;
-            HttpURLConnection c = null;
-            try {
-                c = (HttpURLConnection) new URL(hdUrl).openConnection();
-                c.setConnectTimeout(7000);
-                c.setReadTimeout(7000);
-                c.setInstanceFollowRedirects(true);
-                if (c.getResponseCode() == 200) {
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    try (InputStream is = c.getInputStream()) {
-                        byte[] buf = new byte[16384];
-                        int n;
-                        while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+            Bitmap bmp = readHdFromDisk(act, hdUrl);
+            if (bmp != null) {
+                HD_CACHE.put(hdUrl, bmp);
+            } else {
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(hdUrl).openConnection();
+                    c.setConnectTimeout(5500);
+                    c.setReadTimeout(6000);
+                    c.setInstanceFollowRedirects(true);
+                    if (c.getResponseCode() == 200) {
+                        ByteArrayOutputStream baos = new ByteArrayOutputStream(32768);
+                        try (InputStream is = c.getInputStream()) {
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+                        }
+                        byte[] data = baos.toByteArray();
+                        bmp = decodeHdBytes(data);
+                        if (bmp != null) {
+                            HD_CACHE.put(hdUrl, bmp);
+                            writeHdToDisk(act, hdUrl, data);
+                        }
                     }
-                    byte[] data = baos.toByteArray();
-                    BitmapFactory.Options o = new BitmapFactory.Options();
-                    o.inJustDecodeBounds = true;
-                    BitmapFactory.decodeByteArray(data, 0, data.length, o);
-                    int inSample = 1;
-                    while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
-                    BitmapFactory.Options o2 = new BitmapFactory.Options();
-                    o2.inSampleSize = inSample;
-                    o2.inPreferredConfig = Bitmap.Config.RGB_565;
-                    bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o2);
-                    if (bmp != null) HD_CACHE.put(hdUrl, bmp);
+                } catch (Exception ignored) {
+                } finally {
+                    if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
                 }
-            } catch (Exception ignored) {
-            } finally {
-                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
             }
             final Bitmap finalBmp = bmp;
-            mainH.post(() -> {
+            MAIN_H.post(() -> {
                 if (act.isFinishing() || act.isDestroyed()) return;
                 if (finalBmp != null && !finalBmp.isRecycled() && hdUrl.equals(target.getTag())) {
                     target.animate().cancel();
                     target.setImageBitmap(finalBmp);
                     if (animate) {
-                        target.setAlpha(0.20f);
-                        target.animate().alpha(0.92f).setDuration(480L).setInterpolator(interp).start();
+                        target.setAlpha(0.24f);
+                        target.animate().alpha(0.92f).setDuration(380L).setInterpolator(SHARED_INTERP).start();
                     } else {
                         target.setAlpha(0.92f);
                     }
@@ -903,7 +1002,7 @@ public class ProCinemaHomeHelper {
         });
     }
 
-    // ==================== LOADER HD NATIVO 1280x720 (ZERO BORRÃO!) ====================
+    // ==================== LOADER HD NATIVO 1280x720 (RAM + DISCO) ====================
     private void loadHdBackdrop(final String rawUrl, final ImageView target, final boolean animate, final Runnable onLoaded) {
         loadHdBackdropStatic(act, rawUrl, target, animate, onLoaded);
     }
@@ -912,43 +1011,42 @@ public class ProCinemaHomeHelper {
         iv.animate().cancel();
         iv.setImageBitmap(bmp);
         if (animate) {
-            iv.setAlpha(0.22f);
-            iv.animate().alpha(0.92f).setDuration(500L).setInterpolator(smoothInterp).start();
+            iv.setAlpha(0.24f);
+            iv.animate().alpha(0.92f).setDuration(380L).setInterpolator(smoothInterp).start();
         } else {
             iv.setAlpha(0.92f);
         }
     }
-
 
     private void prefetchHdIntoCache(final String rawUrl) {
         if (rawUrl == null || rawUrl.isEmpty()) return;
         final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
         if (HD_CACHE.get(hdUrl) != null) return;
         AppExecutors.io(() -> {
+            Bitmap fromDisk = readHdFromDisk(act, hdUrl);
+            if (fromDisk != null) {
+                HD_CACHE.put(hdUrl, fromDisk);
+                return;
+            }
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(hdUrl).openConnection();
-                c.setConnectTimeout(6000);
+                c.setConnectTimeout(5500);
                 c.setReadTimeout(6000);
                 c.setInstanceFollowRedirects(true);
                 if (c.getResponseCode() == 200) {
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream(32768);
                     try (InputStream is = c.getInputStream()) {
                         byte[] buf = new byte[16384];
                         int n;
                         while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
                     }
                     byte[] data = baos.toByteArray();
-                    BitmapFactory.Options o = new BitmapFactory.Options();
-                    o.inJustDecodeBounds = true;
-                    BitmapFactory.decodeByteArray(data, 0, data.length, o);
-                    int inSample = 1;
-                    while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
-                    BitmapFactory.Options o2 = new BitmapFactory.Options();
-                    o2.inSampleSize = inSample;
-                    o2.inPreferredConfig = Bitmap.Config.RGB_565;
-                    Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o2);
-                    if (bmp != null) HD_CACHE.put(hdUrl, bmp);
+                    Bitmap bmp = decodeHdBytes(data);
+                    if (bmp != null) {
+                        HD_CACHE.put(hdUrl, bmp);
+                        writeHdToDisk(act, hdUrl, data);
+                    }
                 }
             } catch (Exception ignored) {
             } finally {
@@ -1269,13 +1367,15 @@ public class ProCinemaHomeHelper {
                     renderPosterRow(seriesSection, seriesRow, series, 2);
                 }
 
+                pendingLazyRows.clear();
                 dynamicRowsBox.removeAllViews();
                 for (int i = 0; i < extraTitles.size(); i++) {
                     LinearLayout row = new LinearLayout(act);
                     LinearLayout sec = buildRowSection(extraTitles.get(i), row);
-                    renderPosterRow(sec, row, extraItems.get(i), extraTypes.get(i));
+                    renderPosterRow(sec, row, extraItems.get(i), extraTypes.get(i), i < 1);
                     dynamicRowsBox.addView(sec);
                 }
+                handler.postDelayed(lazyScrollFlush, 220L);
 
                 if (!movies.isEmpty() || !series.isEmpty()) {
                     loadTop10TmdbAsync(modeSnap, myEpoch, movies, series);
@@ -1988,7 +2088,29 @@ public class ProCinemaHomeHelper {
         }
     }
 
+    private void flushVisibleLazyRows() {
+        if (pendingLazyRows.isEmpty() || rowsScroll == null || act.isFinishing() || act.isDestroyed()) return;
+        int screenH = act.getResources().getDisplayMetrics().heightPixels;
+        int preloadBottom = Math.round(screenH * 1.65f);
+        int[] loc = new int[2];
+        java.util.Iterator<LazyRowEntry> it = pendingLazyRows.iterator();
+        while (it.hasNext()) {
+            LazyRowEntry e = it.next();
+            if (e.loaded) { it.remove(); continue; }
+            e.section.getLocationOnScreen(loc);
+            if (loc[1] <= preloadBottom) {
+                e.loaded = true;
+                e.loader.run();
+                it.remove();
+            }
+        }
+    }
+
     private void renderPosterRow(LinearLayout section, LinearLayout row, List<CatalogDb.Item> items, int type) {
+        renderPosterRow(section, row, items, type, true);
+    }
+
+    private void renderPosterRow(LinearLayout section, LinearLayout row, List<CatalogDb.Item> items, int type, boolean eagerLoad) {
         row.removeAllViews();
         if (items == null || items.isEmpty()) {
             section.setVisibility(View.GONE);
@@ -2006,14 +2128,25 @@ public class ProCinemaHomeHelper {
             card.addView(img, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            // Usa TMDB oficial HD w500 para Filmes e Séries (com cache SQLite)
-            TmdbClient.loadProPoster(act, type,
-                    type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name,
-                    it.grp, it.logo, img);
+            final String posterTitle = type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name;
+            final boolean[] posterLoaded = { eagerLoad };
+            if (eagerLoad) {
+                TmdbClient.loadProPoster(act, type, posterTitle, it.grp, it.logo, img);
+            } else {
+                pendingLazyRows.add(new LazyRowEntry(section, () -> {
+                    if (!posterLoaded[0]) {
+                        posterLoaded[0] = true;
+                        TmdbClient.loadProPoster(act, type, posterTitle, it.grp, it.logo, img);
+                    }
+                }));
+            }
 
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, dp(10));
-                if (has) smoothCenterInRow(card);
+                if (has) {
+                    smoothCenterInRow(card);
+                    if (!pendingLazyRows.isEmpty()) flushVisibleLazyRows();
+                }
             });
             if (isFirst) card.setOnKeyListener(this::handleLeftToSidebar);
             card.setOnClickListener(v -> cb.onOpenDetails(it));

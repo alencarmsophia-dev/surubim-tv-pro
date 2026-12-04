@@ -46,8 +46,22 @@ public class TmdbClient {
     private static final Pattern SE_RE = Pattern.compile("(?i)\\b(s\\d{1,2}e\\d{1,3}|t\\d{1,2}e\\d{1,3}|temporada\\s*\\d+)\\b.*$");
     private static final Pattern LEAD_JUNK = Pattern.compile("^[\\s•·∙●○▪▫.\\-|►▸»]+");
 
-    private static final ExecutorService EXEC = Executors.newFixedThreadPool(2);
-    private static final ExecutorService EXEC_SERIES = Executors.newFixedThreadPool(2);
+    private static final ExecutorService EXEC = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(() -> {
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
+            r.run();
+        }, "TmdbMovie");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final ExecutorService EXEC_SERIES = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(() -> {
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
+            r.run();
+        }, "TmdbSeries");
+        t.setDaemon(true);
+        return t;
+    });
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Object RATE_LOCK = new Object();
     private static final Object SERIES_RATE_LOCK = new Object();

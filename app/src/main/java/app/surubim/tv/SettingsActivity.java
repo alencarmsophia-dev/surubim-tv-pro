@@ -437,8 +437,9 @@ public class SettingsActivity extends AppCompatActivity {
                     }
                     ApiClient.prefs(this).edit().putString("pref_parental_pin", val).apply();
                     if (onDone != null) onDone.run();
-                }
-        );
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private void promptVerifyPin(String title, final Runnable onSuccess) {
@@ -455,13 +456,15 @@ public class SettingsActivity extends AppCompatActivity {
                     } else {
                         Toast.makeText(this, "PIN incorreto.", Toast.LENGTH_SHORT).show();
                     }
-                }
-        );
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private void clearImageCache() {
         AppExecutors.io(() -> {
             try {
+                ProCinemaHomeHelper.clearHdCache(this);
                 File dir = new File(getCacheDir(), "img_cache");
                 if (dir.exists() && dir.isDirectory()) {
                     File[] files = dir.listFiles();

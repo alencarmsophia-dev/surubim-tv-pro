@@ -511,15 +511,18 @@ public class HomeActivity extends AppCompatActivity {
         Runnable snooze = () -> ApiClient.prefs(this).edit()
                 .putLong("tv_upd_skip", code)
                 .putLong("tv_upd_until", System.currentTimeMillis() + 24L * 3600L * 1000L).apply();
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Atualização disponível")
-                .setMessage("Nova versão do Surubim TV Pro" + (name.isEmpty() ? "" : " (" + name + ")") + " pronta para instalar direto pelo app.")
-                .setPositiveButton("Baixar e instalar", (d, w) -> {
+        ProCinemaDialog.showConfirm(
+                this,
+                "Atualização disponível",
+                "Nova versão do Surubim TV Pro" + (name.isEmpty() ? "" : " (" + name + ")") + " pronta para instalar direto pelo app.",
+                "Baixar e instalar",
+                "Depois",
+                () -> {
                     snooze.run();
                     AppUpdater.downloadAndInstall(this, url, name);
-                })
-                .setNegativeButton("Depois", (d, w) -> snooze.run())
-                .show();
+                },
+                snooze
+        );
     }
 
     private int dp(int v) {
