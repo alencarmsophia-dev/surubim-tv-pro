@@ -130,6 +130,7 @@ public class ProCinemaHomeHelper {
     private TextView tvCountSeries;
     private TextView tvCountLive;
     private TextView tvSyncTip;
+    private TextView btnSyncRetry;
     private int tipIdx = 0;
     private final String[] syncTips = {
         "Dica: na tela inicial, pressione a seta esquerda em qualquer fileira para abrir Busca e Categorias.",
@@ -589,6 +590,16 @@ public class ProCinemaHomeHelper {
         tlp.topMargin = dp(22);
         center.addView(tvSyncTip, tlp);
 
+        btnSyncRetry = makeHeroActionBtn("Tentar novamente", true);
+        btnSyncRetry.setVisibility(View.GONE);
+        btnSyncRetry.setOnClickListener(v -> {
+            btnSyncRetry.setVisibility(View.GONE);
+            autoImportAllMissingAsync(true, true, true, true);
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        rlp.topMargin = dp(18);
+        center.addView(btnSyncRetry, rlp);
+
         ov.addView(center, new FrameLayout.LayoutParams(
                 dp(620), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         return ov;
@@ -933,6 +944,7 @@ public class ProCinemaHomeHelper {
     }
 
     public void loadRowsAsync() {
+        if (autoImportRunning) return;
         final int modeSnap = currentMode;
         // Timeout de segurança para o loader paciente nunca ficar preso
         handler.postDelayed(this::revealInitialStageSmooth, 2400L);
@@ -1407,66 +1419,93 @@ public class ProCinemaHomeHelper {
             }
         });
 
-        AppExecutors.io(() -> {
+        new Thread(() -> {
+            Exception lastErr = null;
+            boolean ok = false;
             try {
                 SharedPreferences sp = ApiClient.prefs(act);
                 String tok = sp.getString("token", "");
-                if (tok == null || tok.isEmpty()) return;
+                if (tok == null || tok.isEmpty()) throw new Exception("Sessão expirada. Faça login novamente.");
 
-                ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
-                if (res.code != 200 || res.json == null) return;
-                JSONObject cat = res.json.getJSONObject("catalog");
-                String url = cat.getString("url");
-                long sz = cat.optLong("size", 0L);
-                int ver = res.json.optInt("version", sp.getInt("version", 1));
-                CatalogDb db = CatalogDb.get(act);
+                for (int attempt = 1; attempt <= 2 && !ok; attempt++) {
+                    try {
+                        if (attempt > 1 && fullLock) {
+                            handler.post(() -> {
+                                if (!act.isFinishing()) tvSyncTitle.setText("Reconectando download (tentativa 2)...");
+                            });
+                        }
+                        ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
+                        if (res.code != 200 || res.json == null) {
+                            throw new Exception("Servidor indisponível (HTTP " + res.code + ")");
+                        }
+                        JSONObject cat = res.json.getJSONObject("catalog");
+                        String url = cat.getString("url");
+                        long sz = cat.optLong("size", 0L);
+                        int ver = res.json.optInt("version", sp.getInt("version", 1));
+                        CatalogDb db = CatalogDb.get(act);
 
-                if (fullLock) {
-                    // PASSAGEM ÚNICA 3x MAIS RÁPIDA: Filmes + Séries + Canais em 1 único download!
-                    db.importAllInSinglePass(url, sz, (mCnt, sCnt, lCnt, pct, stage) -> handler.post(() -> {
-                        if (act.isFinishing() || act.isDestroyed()) return;
-                        tvSyncTitle.setText(stage);
-                        updateSyncBar(pct);
-                        tvCountMovies.setText(String.format(Locale.getDefault(), "%,d", mCnt).replace(',', '.'));
-                        tvCountSeries.setText(String.format(Locale.getDefault(), "%,d", sCnt).replace(',', '.'));
-                        tvCountLive.setText(String.format(Locale.getDefault(), "%,d", lCnt).replace(',', '.'));
-                    }));
-                    sp.edit()
-                            .putBoolean("loaded_0", true)
-                            .putBoolean("loaded_1", true)
-                            .putBoolean("loaded_2", true)
-                            .putInt("version", ver)
-                            .apply();
-                } else {
-                    int[] order = { 1, 2, 0 };
-                    String[] names = { "Filmes", "Séries", "Canais" };
-                    boolean[] flags = { needMovies, needSeries, needLive };
-                    for (int i = 0; i < order.length; i++) {
-                        if (!flags[i] || act.isFinishing() || act.isDestroyed()) continue;
-                        final String nm = names[i];
-                        final int t = order[i];
-                        db.importOnlyType(url, t, sz, (n, pct) -> handler.post(() -> {
-                            if (tvBgSyncPill != null) {
-                                tvBgSyncPill.setText("Organizando " + nm + "... " + Math.max(5, pct) + "%");
+                        if (fullLock) {
+                            db.importAllInSinglePass(url, sz, (mCnt, sCnt, lCnt, pct, stage) -> handler.post(() -> {
+                                if (act.isFinishing() || act.isDestroyed()) return;
+                                tvSyncTitle.setText(stage);
+                                updateSyncBar(pct);
+                                tvCountMovies.setText(String.format(Locale.getDefault(), "%,d", mCnt).replace(',', '.'));
+                                tvCountSeries.setText(String.format(Locale.getDefault(), "%,d", sCnt).replace(',', '.'));
+                                tvCountLive.setText(String.format(Locale.getDefault(), "%,d", lCnt).replace(',', '.'));
+                            }));
+                            sp.edit()
+                                    .putBoolean("loaded_0", true)
+                                    .putBoolean("loaded_1", true)
+                                    .putBoolean("loaded_2", true)
+                                    .putInt("version", ver)
+                                    .apply();
+                        } else {
+                            int[] order = { 1, 2, 0 };
+                            String[] names = { "Filmes", "Séries", "Canais" };
+                            boolean[] flags = { needMovies, needSeries, needLive };
+                            for (int i = 0; i < order.length; i++) {
+                                if (!flags[i] || act.isFinishing() || act.isDestroyed()) continue;
+                                final String nm = names[i];
+                                final int t = order[i];
+                                db.importOnlyType(url, t, sz, (n, pct) -> handler.post(() -> {
+                                    if (tvBgSyncPill != null) {
+                                        tvBgSyncPill.setText("Organizando " + nm + "... " + Math.max(5, pct) + "%");
+                                    }
+                                }));
+                                sp.edit().putBoolean("loaded_" + t, true).putInt("version", ver).apply();
                             }
-                        }));
-                        sp.edit().putBoolean("loaded_" + t, true).putInt("version", ver).apply();
+                        }
+                        ok = true;
+                    } catch (Exception e) {
+                        lastErr = e;
+                        if (attempt < 2) {
+                            try { Thread.sleep(1500L); } catch (InterruptedException ignored) {}
+                        }
                     }
                 }
-
-                // Carrega toda a Home completa (Hero HD + Top 10 + Serviços + Filmes + Séries + Jogos) ANTES de abrir!
-                loadRowsAsync();
-                try { Thread.sleep(900L); } catch (InterruptedException ignored) {}
-            } catch (Exception ignored) {
             } finally {
                 autoImportRunning = false;
+                final boolean success = ok;
+                final String errMsg = (lastErr != null && lastErr.getMessage() != null) ? lastErr.getMessage() : "Falha na conexão";
                 handler.post(() -> {
                     if (act.isFinishing() || act.isDestroyed()) return;
                     if (tvBgSyncPill != null) tvBgSyncPill.setVisibility(View.GONE);
-                    finishOnboardingToHome();
+                    if (success) {
+                        loadRowsAsync();
+                        handler.postDelayed(this::finishOnboardingToHome, 650L);
+                    } else if (fullLock && syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
+                        tvSyncTitle.setText("Conexão interrompida");
+                        tvSyncSub.setText("Não foi possível concluir o download (" + errMsg + "). Verifique a internet e tente novamente.");
+                        if (btnSyncRetry != null) {
+                            btnSyncRetry.setVisibility(View.VISIBLE);
+                            btnSyncRetry.requestFocus();
+                        }
+                    } else {
+                        finishOnboardingToHome();
+                    }
                 });
             }
-        });
+        }, "SurubimCatalogImport").start();
     }
 
     private void updateSyncBar(int pct) {

@@ -279,15 +279,31 @@ public class CatalogDb extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         try { db.execSQL("PRAGMA synchronous = OFF"); } catch (Exception ignored) {}
         try { db.execSQL("PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
-        db.delete("items", null, null);
+        try { db.execSQL("PRAGMA cache_size = -16000"); } catch (Exception ignored) {}
+
+        if (cb != null) cb.onProgress(0, 0, 0, 4, "Conectando ao servidor do catálogo...");
 
         HttpURLConnection conn = (HttpURLConnection) new URL(catalogUrl).openConnection();
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(60000);
-        if (conn.getResponseCode() != 200) {
+        conn.setConnectTimeout(20000);
+        conn.setReadTimeout(90000);
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("User-Agent", "SurubimTVPro/1.1.2");
+        conn.setRequestProperty("Accept-Encoding", "identity");
+        int code = conn.getResponseCode();
+        if (code != 200) {
             conn.disconnect();
-            throw new Exception("Erro ao baixar catálogo (HTTP " + conn.getResponseCode() + ")");
+            throw new Exception("Servidor respondeu HTTP " + code);
         }
+
+        // Usa SEMPRE o Content-Length real do stream gzip (evita travar em 10% quando size é descomprimido!)
+        long httpLen = conn.getContentLengthLong();
+        long totalLen = httpLen > 0 ? httpLen : (expectedBytes > 0 ? expectedBytes : 0L);
+
+        // Remove índices antes da carga em massa (5x mais rápido na memória flash da Fire TV!)
+        try { db.execSQL("DROP INDEX IF EXISTS idx_type_grp"); } catch (Exception ignored) {}
+        try { db.execSQL("DROP INDEX IF EXISTS idx_type_series"); } catch (Exception ignored) {}
+        try { db.execSQL("DROP INDEX IF EXISTS idx_name"); } catch (Exception ignored) {}
+        db.delete("items", null, null);
 
         int liveCnt = 0;
         int movieCnt = 0;
@@ -295,7 +311,6 @@ public class CatalogDb extends SQLiteOpenHelper {
         int totalCnt = 0;
         int scanned = 0;
         Map<String, Boolean> grpBlockedCache = new HashMap<>();
-        long totalLen = expectedBytes > 0 ? expectedBytes : conn.getContentLengthLong();
         final long[] bytesRead = {0};
         long lastProgressMs = 0;
 
@@ -311,7 +326,7 @@ public class CatalogDb extends SQLiteOpenHelper {
         SQLiteStatement stmt = db.compileStatement(
                 "INSERT INTO items(type,name,url,logo,grp,series_name,season,episode) VALUES(?,?,?,?,?,?,?,?)");
 
-        db.beginTransactionNonExclusive();
+        db.beginTransaction();
         try (BufferedReader br = new BufferedReader(
                 new InputStreamReader(new GZIPInputStream(raw, 65536), StandardCharsets.UTF_8), 65536)) {
             String line;
@@ -319,15 +334,21 @@ public class CatalogDb extends SQLiteOpenHelper {
                 int len = line.length();
                 if (len < 6 || line.charAt(0) != '[') continue;
                 scanned++;
-                if ((scanned & 2047) == 0 && cb != null) {
+                if ((scanned & 1023) == 0 && cb != null) {
                     long now = System.currentTimeMillis();
                     if (now - lastProgressMs >= 140) {
                         lastProgressMs = now;
-                        int pct = totalLen > 0 ? (int) Math.min(88, (bytesRead[0] * 88L) / totalLen) : 45;
-                        String st = (pct < 30) ? "Baixando filmes e lançamentos..."
-                                : (pct < 68) ? "Organizando filmes, séries e canais..."
-                                : "Finalizando leitura do catálogo...";
-                        cb.onProgress(movieCnt, seriesCnt, liveCnt, Math.max(4, pct), st);
+                        int pct;
+                        if (totalLen > 0) {
+                            pct = (int) Math.min(84, Math.max(6, (bytesRead[0] * 84L) / totalLen));
+                        } else {
+                            // Estimativa suave caso servidor use transfer-encoding chunked
+                            pct = Math.min(82, 8 + (totalCnt / 1800));
+                        }
+                        String st = (pct < 28) ? "Baixando filmes e lançamentos..."
+                                : (pct < 65) ? "Organizando filmes, séries e canais..."
+                                : "Finalizando gravação do catálogo...";
+                        cb.onProgress(movieCnt, seriesCnt, liveCnt, pct, st);
                     }
                 }
                 char tc = line.charAt(1);
@@ -369,24 +390,28 @@ public class CatalogDb extends SQLiteOpenHelper {
                     else seriesCnt++;
                     totalCnt++;
 
-                    if (totalCnt % 25000 == 0) {
+                    if (totalCnt % 10000 == 0) {
                         db.setTransactionSuccessful();
-                        invalidateGroupsCache();
                         db.endTransaction();
-                        db.beginTransactionNonExclusive();
+                        db.beginTransaction();
                     }
                 } catch (Exception ignored) {}
             }
             db.setTransactionSuccessful();
         } finally {
-            db.endTransaction();
+            if (db.inTransaction()) db.endTransaction();
             stmt.close();
             conn.disconnect();
+            // Recria índices em bloco único (muito mais rápido e compacto!)
+            if (cb != null) cb.onProgress(movieCnt, seriesCnt, liveCnt, 88, "Otimizando busca instantânea...");
+            try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_type_grp ON items(type, grp)"); } catch (Exception ignored) {}
+            try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_type_series ON items(type, series_name)"); } catch (Exception ignored) {}
+            try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_name ON items(name)"); } catch (Exception ignored) {}
             try { db.execSQL("PRAGMA synchronous = NORMAL"); } catch (Exception ignored) {}
         }
 
         invalidateGroupsCache();
-        if (cb != null) cb.onProgress(movieCnt, seriesCnt, liveCnt, 92, "Indexando temporadas e episódios das séries...");
+        if (cb != null) cb.onProgress(movieCnt, seriesCnt, liveCnt, 94, "Indexando temporadas e episódios das séries...");
         rebuildSeriesIndex(db);
         if (cb != null) cb.onProgress(movieCnt, seriesCnt, liveCnt, 100, "Biblioteca completa organizada!");
         return new int[]{ liveCnt, movieCnt, seriesCnt };
