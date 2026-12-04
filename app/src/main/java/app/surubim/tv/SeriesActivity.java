@@ -761,7 +761,7 @@ public class SeriesActivity extends AppCompatActivity {
         i.putExtra("title", prefix + epTitle);
         i.putExtra("url", ep.url);
         i.putExtra("type", 2);
-        i.putExtra("group", ep.groupName != null ? ep.groupName : "");
+        i.putExtra("group", ep.grp != null ? ep.grp : "");
         i.putExtra("logo", (ep.logo != null && !ep.logo.isEmpty()) ? ep.logo : seriesLogo);
         i.putExtra("series_name", seriesName);
         if (progressMap != null && progressMap.containsKey(ep.url)) {
