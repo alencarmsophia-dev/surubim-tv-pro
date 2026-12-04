@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -22,7 +22,7 @@ jobs:
       - name: Verificar assinatura fixa (Keystore permanente)
         run: |
           if [ ! -f app/surubim-tv-pro-release.jks ]; then
-            echo "ERRO: app/surubim-tv-pro-release.jks nao encontrada no repositorio!"
+            echo "ERRO: app/surubim-tv-pro-release.jks nao encontrada no repositorio"
             exit 1
           fi
           keytool -list -keystore app/surubim-tv-pro-release.jks -storepass "${TV_PRO_KS_PASS:-SurubimTvPro2026Key}" | grep -E "Alias name|SHA-256"
@@ -48,9 +48,22 @@ jobs:
           name: Surubim-TV-Pro-apk
           path: Surubim-TV-Pro.apk
 
-      - name: Publicar Release no repositorio surubim-tv-pro
+      - name: Verificar token de publicacao
+        env:
+          PUB_TOKEN: ${{ secrets.ONLINE_PUSH_TOKEN || secrets.DOWNLOADS_TOKEN }}
+        run: |
+          if [ -z "$PUB_TOKEN" ]; then
+            echo "ERRO: Configure o Secret ONLINE_PUSH_TOKEN em Settings -> Secrets and variables -> Actions"
+            exit 1
+          fi
+
+      - name: Publicar APK no repositorio publico surubim-downloads
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: pro-v${{ steps.ver.outputs.name }}-b${{ github.run_number }}
+          repository: alencarmsophia-dev/surubim-downloads
+          token: ${{ secrets.ONLINE_PUSH_TOKEN || secrets.DOWNLOADS_TOKEN }}
+          tag_name: tv-pro-latest
           name: Surubim TV Pro v${{ steps.ver.outputs.name }} (build ${{ github.run_number }})
+          body: APK oficial do SURUBIM TV Pro
           files: Surubim-TV-Pro.apk
+          make_latest: 'false'
