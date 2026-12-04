@@ -460,6 +460,37 @@ public class SeriesActivity extends AppCompatActivity {
         return tv;
     }
 
+    private void styleSeasonPill(TextView tv, boolean selected, boolean focused) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(99));
+        if (focused) {
+            g.setColor(Color.parseColor("#FFFFFF"));
+            tv.setTextColor(Color.parseColor("#05070C"));
+        } else if (selected) {
+            g.setColor(Color.parseColor("#30FFFFFF"));
+            g.setStroke(dp(1), Color.parseColor("#AAFFFFFF"));
+            tv.setTextColor(Color.parseColor("#FFFFFF"));
+        } else {
+            g.setColor(Color.parseColor("#14FFFFFF"));
+            g.setStroke(dp(1), Color.parseColor("#22FFFFFF"));
+            tv.setTextColor(Color.parseColor("#94A3B8"));
+        }
+        tv.setBackground(g);
+    }
+
+    private void styleEpRow(LinearLayout row, boolean focused) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(10));
+        if (focused) {
+            g.setColor(Color.parseColor("#2AFFFFFF"));
+            g.setStroke(dp(2), Color.parseColor("#F1F5F9"));
+        } else {
+            g.setColor(Color.parseColor("#121723"));
+            g.setStroke(dp(1), Color.parseColor("#1EFFFFFF"));
+        }
+        row.setBackground(g);
+    }
+
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
