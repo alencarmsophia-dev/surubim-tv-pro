@@ -337,7 +337,7 @@ public class HomeActivity extends AppCompatActivity {
                     introView.stopIntro();
                     revealHomeSmooth();
                 }
-            }, 3550);
+            }, 5600);
         } else {
             introFinished = true;
             setContentView(wrapper);

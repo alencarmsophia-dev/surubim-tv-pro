@@ -103,13 +103,22 @@ public class ProCinemaHomeHelper {
     // Hero dentro do ScrollView (rola junto e sai de cena ao descer)
     private FrameLayout heroStage;
     private ImageView ivHeroBg;
+    private ImageView ivHeroBgB;
+    private boolean heroBgUseB = false;
     private ImageView ivHeroLogo;
     private TextView tvHeroTitle;
     private TextView tvHeroMeta;
     private TextView tvHeroOverview;
+    private LinearLayout heroBtnsBox;
     private TextView btnHeroPlay;
     private TextView btnHeroDetails;
     private LinearLayout dotsRow;
+    private int heroExpandedH;
+    private int heroCompactH;
+    private boolean stageCompact = false;
+    private ValueAnimator stageHeightAnim;
+    private Runnable pendingStagePreview;
+    private CatalogDb.Item activeStagePreviewItem;
 
     // Seções
     private LinearLayout cwSection;
@@ -136,8 +145,6 @@ public class ProCinemaHomeHelper {
     private int loadEpoch = 0;
     private final boolean[] modeWarmLoaded = { false, false, false };
     private final Map<String, CatalogDb.TmdbEntry> top10DetailsCache = new ConcurrentHashMap<>();
-    private TextView btnHeroPrev;
-    private TextView btnHeroNext;
 
     // Overlay dedicado de 1º Download da lista
     private FrameLayout syncOverlay;
@@ -181,7 +188,7 @@ public class ProCinemaHomeHelper {
     private final Runnable autoCarouselTick = new Runnable() {
         @Override public void run() {
             if (act.isFinishing() || act.isDestroyed()) return;
-            if (heroItems.size() > 1 && rowsScroll != null && rowsScroll.getScrollY() < dp(120)) {
+            if (!stageCompact && heroItems.size() > 1 && (syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE)) {
                 heroIdx = (heroIdx + 1) % heroItems.size();
                 bindHeroItem(heroItems.get(heroIdx), true, null);
                 renderDots();
@@ -221,14 +228,15 @@ public class ProCinemaHomeHelper {
         rowsContainer.setClipToPadding(false);
         rowsContainer.setPadding(0, 0, 0, dp(56));
 
-        // ==================== HERO HD 16:9 DENTRO DO SCROLL ====================
+        // ==================== PALCO FIXO NO TOPO ESTILO MAX (78% HERO <-> 44% DINÂMICO) ====================
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
-        int heroH = Math.max(dp(340), Math.min(dp(430), Math.round(screenH * 0.58f)));
+        heroExpandedH = Math.max(dp(380), Math.round(screenH * 0.78f));
+        heroCompactH = Math.max(dp(220), Math.round(screenH * 0.44f));
 
         heroStage = new FrameLayout(act);
         heroStage.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{ Color.parseColor("#0E1422"), Color.parseColor("#080B12"), Color.parseColor("#05070C") }
+                new int[]{ Color.parseColor("#0D1320"), Color.parseColor("#070A12"), Color.parseColor("#05070C") }
         ));
         heroStage.setClipChildren(true);
         heroStage.setClipToPadding(true);
@@ -237,7 +245,7 @@ public class ProCinemaHomeHelper {
             heroStage.setClipToOutline(true);
         }
 
-        // Container dedicado com recorte por hardware para o Ken Burns nunca vazar abaixo do Hero
+        // Container com recorte por hardware + 2 ImageViews para crossfade cinematográfico sem piscar preto
         FrameLayout heroImgClip = new FrameLayout(act);
         heroImgClip.setClipChildren(true);
         heroImgClip.setClipToPadding(true);
@@ -250,6 +258,13 @@ public class ProCinemaHomeHelper {
         ivHeroBg.setAlpha(0f);
         heroImgClip.addView(ivHeroBg, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        ivHeroBgB = new ImageView(act);
+        ivHeroBgB.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ivHeroBgB.setAlpha(0f);
+        heroImgClip.addView(ivHeroBgB, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         heroStage.addView(heroImgClip, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -258,14 +273,14 @@ public class ProCinemaHomeHelper {
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
                         Color.parseColor("#FA05070C"),
-                        Color.parseColor("#D805070C"),
-                        Color.parseColor("#6E05070C"),
-                        Color.parseColor("#1205070C"),
+                        Color.parseColor("#DE05070C"),
+                        Color.parseColor("#7805070C"),
+                        Color.parseColor("#1805070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroStage.addView(leftGrad, new FrameLayout.LayoutParams(
-                Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.62f),
+                Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.60f),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
         View botGrad = new View(act);
@@ -273,19 +288,19 @@ public class ProCinemaHomeHelper {
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
                         Color.parseColor("#FF05070C"),
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#D805070C"),
-                        Color.parseColor("#5205070C"),
+                        Color.parseColor("#FA05070C"),
+                        Color.parseColor("#B805070C"),
+                        Color.parseColor("#3805070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroStage.addView(botGrad, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroH * 0.52f), Gravity.BOTTOM));
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroCompactH * 0.65f), Gravity.BOTTOM));
 
         LinearLayout heroInfo = new LinearLayout(act);
         heroInfo.setOrientation(LinearLayout.VERTICAL);
         heroInfo.setGravity(Gravity.BOTTOM);
-        heroInfo.setPadding(dp(28), dp(28), dp(36), dp(24));
+        heroInfo.setPadding(dp(26), dp(20), dp(36), dp(22));
         heroInfo.setClipChildren(false);
         heroInfo.setClipToPadding(false);
 
@@ -293,86 +308,104 @@ public class ProCinemaHomeHelper {
         ivHeroLogo.setScaleType(ImageView.ScaleType.FIT_START);
         ivHeroLogo.setAdjustViewBounds(true);
         ivHeroLogo.setVisibility(View.GONE);
-        heroInfo.addView(ivHeroLogo, new LinearLayout.LayoutParams(dp(350), dp(82)));
+        heroInfo.addView(ivHeroLogo, new LinearLayout.LayoutParams(dp(330), dp(74)));
 
         tvHeroTitle = new TextView(act);
         tvHeroTitle.setText("SURUBIM TV PRO");
         tvHeroTitle.setTextColor(Color.parseColor("#F8FAFC"));
-        tvHeroTitle.setTextSize(32f);
+        tvHeroTitle.setTextSize(30f);
         tvHeroTitle.setMaxLines(2);
         tvHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
         tvHeroTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvHeroTitle.setShadowLayer(12f, 0f, 3f, Color.parseColor("#CC000000"));
-        heroInfo.addView(tvHeroTitle, new LinearLayout.LayoutParams(dp(490), ViewGroup.LayoutParams.WRAP_CONTENT));
+        heroInfo.addView(tvHeroTitle, new LinearLayout.LayoutParams(dp(470), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         tvHeroMeta = new TextView(act);
         tvHeroMeta.setText("Cinema  ·  Destaques em Alta");
-        tvHeroMeta.setTextColor(Color.parseColor("#CBD5E1"));
-        tvHeroMeta.setTextSize(13.5f);
+        tvHeroMeta.setTextColor(Color.parseColor("#E2E8F0"));
+        tvHeroMeta.setTextSize(13f);
         tvHeroMeta.setLetterSpacing(0.03f);
         tvHeroMeta.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvHeroMeta.setPadding(0, dp(10), 0, dp(6));
+        tvHeroMeta.setPadding(0, dp(8), 0, dp(5));
         heroInfo.addView(tvHeroMeta);
 
         tvHeroOverview = new TextView(act);
         tvHeroOverview.setText("");
-        tvHeroOverview.setTextColor(Color.parseColor("#B8C4D4"));
+        tvHeroOverview.setTextColor(Color.parseColor("#CBD5E1"));
         tvHeroOverview.setTextSize(13.5f);
-        tvHeroOverview.setMaxLines(2);
+        tvHeroOverview.setMaxLines(3);
         tvHeroOverview.setEllipsize(TextUtils.TruncateAt.END);
-        tvHeroOverview.setLineSpacing(dp(3), 1f);
-        heroInfo.addView(tvHeroOverview, new LinearLayout.LayoutParams(dp(490), ViewGroup.LayoutParams.WRAP_CONTENT));
+        tvHeroOverview.setLineSpacing(dp(2), 1f);
+        heroInfo.addView(tvHeroOverview, new LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Botões limpos estilo cinema (branco/vidro fosco — sem bordas amarelas genéricas nem cortes!)
-        LinearLayout heroBtns = new LinearLayout(act);
-        heroBtns.setOrientation(LinearLayout.HORIZONTAL);
-        heroBtns.setPadding(dp(4), dp(18), dp(4), dp(14));
-        heroBtns.setClipChildren(false);
-        heroBtns.setClipToPadding(false);
+        // Botões empilhados estilo Max (SEM setas! Esquerda/Direita trocam o destaque direto)
+        heroBtnsBox = new LinearLayout(act);
+        heroBtnsBox.setOrientation(LinearLayout.VERTICAL);
+        heroBtnsBox.setPadding(0, dp(14), 0, dp(4));
+        heroBtnsBox.setClipChildren(false);
+        heroBtnsBox.setClipToPadding(false);
 
-        btnHeroPlay = makeHeroActionBtn("▶  Assistir", true);
-        btnHeroPlay.setOnKeyListener(this::handleLeftToSidebar);
-        btnHeroPlay.setOnClickListener(v -> {
-            if (activeHeroItem != null) cb.onOpenContinueItem(activeHeroItem);
-            else cb.onOpenCategory(1);
+        final View.OnKeyListener heroCarouselKeys = (v, keyCode, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (heroItems.size() > 1) stepHero(1);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (heroItems.size() > 1 && heroIdx > 0) {
+                    stepHero(-1);
+                    return true;
+                }
+                if (cb != null) cb.onRequestOpenSidebar();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && v == btnHeroPlay) {
+                focusFirstShelfCard();
+                return true;
+            }
+            return false;
+        };
+
+        btnHeroDetails = makeHeroActionBtn("ⓘ  Ir para o título", false);
+        btnHeroDetails.setOnKeyListener(heroCarouselKeys);
+        btnHeroDetails.setOnFocusChangeListener((v, has) -> {
+            styleHeroAction(btnHeroDetails, false, has);
+            if (has) setStageCompact(false);
         });
-        heroBtns.addView(btnHeroPlay, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
-
-        btnHeroDetails = makeHeroActionBtn("Mais detalhes", false);
         btnHeroDetails.setOnClickListener(v -> {
             if (activeHeroItem != null) cb.onOpenDetails(activeHeroItem);
             else cb.onOpenCategory(2);
         });
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
-        dlp.leftMargin = dp(14);
-        heroBtns.addView(btnHeroDetails, dlp);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        dlp.bottomMargin = dp(8);
+        heroBtnsBox.addView(btnHeroDetails, dlp);
 
-        btnHeroPrev = makeHeroArrowBtn("‹");
-        btnHeroPrev.setOnClickListener(v -> stepHero(-1));
-        LinearLayout.LayoutParams pAlp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        pAlp.leftMargin = dp(18);
-        heroBtns.addView(btnHeroPrev, pAlp);
+        btnHeroPlay = makeHeroActionBtn("▶  Assistir agora", true);
+        btnHeroPlay.setOnKeyListener(heroCarouselKeys);
+        btnHeroPlay.setOnFocusChangeListener((v, has) -> {
+            styleHeroAction(btnHeroPlay, true, has);
+            if (has) setStageCompact(false);
+        });
+        btnHeroPlay.setOnClickListener(v -> {
+            if (activeHeroItem != null) cb.onOpenContinueItem(activeHeroItem);
+            else cb.onOpenCategory(1);
+        });
+        heroBtnsBox.addView(btnHeroPlay, new LinearLayout.LayoutParams(dp(206), dp(44)));
 
-        btnHeroNext = makeHeroArrowBtn("›");
-        btnHeroNext.setOnKeyListener(makeRowEdgeKeyListener(false, true));
-        btnHeroNext.setOnClickListener(v -> stepHero(1));
-        LinearLayout.LayoutParams nAlp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        nAlp.leftMargin = dp(8);
-        heroBtns.addView(btnHeroNext, nAlp);
-
-        heroInfo.addView(heroBtns);
-
-        dotsRow = new LinearLayout(act);
-        dotsRow.setOrientation(LinearLayout.HORIZONTAL);
-        dotsRow.setGravity(Gravity.CENTER_VERTICAL);
-        heroInfo.addView(dotsRow);
+        heroInfo.addView(heroBtnsBox);
 
         heroStage.addView(heroInfo, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.BOTTOM));
 
-        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heroH);
-        heroLp.bottomMargin = dp(14);
-        rowsContainer.addView(heroStage, heroLp);
+        // Bolinhas centralizadas na base do Hero (estilo Max)
+        dotsRow = new LinearLayout(act);
+        dotsRow.setOrientation(LinearLayout.HORIZONTAL);
+        dotsRow.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams dotsLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        dotsLp.bottomMargin = dp(12);
+        heroStage.addView(dotsRow, dotsLp);
 
         // ==================== FILEIRAS COM CAIXAS MAIORES E ZERO POLUIÇÃO ====================
         LinearLayout shelvesWrap = new LinearLayout(act);
@@ -431,10 +464,16 @@ public class ProCinemaHomeHelper {
         rowsScroll.addView(rowsContainer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Margem esquerda fixa = largura exata da sidebar (68dp) -> ZERO invasão nos ícones!
+        // Palco Hero FIXO no topo + Fileiras rolando abaixo com transição suave de altura (78% <-> 44%)
+        FrameLayout.LayoutParams heroStageLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, heroExpandedH, Gravity.TOP);
+        heroStageLp.leftMargin = dp(68);
+        rootStage.addView(heroStage, heroStageLp);
+
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         scrollLp.leftMargin = dp(68);
+        scrollLp.topMargin = heroExpandedH - dp(8);
         rootStage.addView(rowsScroll, scrollLp);
 
         // Pílula discreta de sync em segundo plano
@@ -533,7 +572,140 @@ public class ProCinemaHomeHelper {
         bindHeroItem(heroItems.get(heroIdx), true, null);
         renderDots();
         handler.removeCallbacks(autoCarouselTick);
-        handler.postDelayed(autoCarouselTick, 12000L);
+        handler.postDelayed(autoCarouselTick, 11000L);
+    }
+
+    private void styleHeroAction(TextView tv, boolean primary, boolean focused) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(dp(11));
+        if (primary) {
+            gd.setColor(Color.parseColor(focused ? "#FFFFFF" : "#D6E2F0"));
+            tv.setTextColor(Color.parseColor("#05070C"));
+        } else {
+            gd.setColor(Color.parseColor(focused ? "#38FFFFFF" : "#00000000"));
+            gd.setStroke(dp(1), Color.parseColor(focused ? "#CCFFFFFF" : "#00000000"));
+            tv.setTextColor(Color.parseColor(focused ? "#FFFFFF" : "#E2E8F0"));
+        }
+        tv.setBackground(gd);
+        tv.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
+                .setDuration(180L).setInterpolator(smoothInterp).start();
+    }
+
+    private void setStageCompact(final boolean compact) {
+        if (stageCompact == compact) return;
+        stageCompact = compact;
+        if (stageHeightAnim != null) stageHeightAnim.cancel();
+
+        final int targetH = compact ? heroCompactH : heroExpandedH;
+        final int curH = (heroStage.getLayoutParams() != null && heroStage.getLayoutParams().height > 0)
+                ? heroStage.getLayoutParams().height : (compact ? heroExpandedH : heroCompactH);
+
+        if (compact) {
+            handler.removeCallbacks(autoCarouselTick);
+            if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.GONE);
+            if (dotsRow != null) dotsRow.setVisibility(View.GONE);
+            if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
+            if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
+                ivHeroLogo.getLayoutParams().width = dp(245);
+                ivHeroLogo.getLayoutParams().height = dp(54);
+                ivHeroLogo.requestLayout();
+            }
+        } else {
+            if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.VISIBLE);
+            if (dotsRow != null) dotsRow.setVisibility(View.VISIBLE);
+            if (tvHeroOverview != null) tvHeroOverview.setMaxLines(3);
+            if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
+                ivHeroLogo.getLayoutParams().width = dp(330);
+                ivHeroLogo.getLayoutParams().height = dp(74);
+                ivHeroLogo.requestLayout();
+            }
+            if (rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
+            if (!heroItems.isEmpty()) {
+                CatalogDb.Item hIt = heroItems.get(heroIdx % heroItems.size());
+                if (activeStagePreviewItem != hIt) bindHeroItem(hIt, true, null);
+                handler.removeCallbacks(autoCarouselTick);
+                handler.postDelayed(autoCarouselTick, 11000L);
+            }
+        }
+
+        stageHeightAnim = ValueAnimator.ofInt(curH, targetH);
+        stageHeightAnim.setDuration(300L);
+        stageHeightAnim.setInterpolator(smoothInterp);
+        stageHeightAnim.addUpdateListener(anim -> {
+            int val = (int) anim.getAnimatedValue();
+            if (heroStage != null && heroStage.getLayoutParams() != null) {
+                heroStage.getLayoutParams().height = val;
+                heroStage.requestLayout();
+            }
+            if (rowsScroll != null && rowsScroll.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                ((FrameLayout.LayoutParams) rowsScroll.getLayoutParams()).topMargin = val - dp(8);
+                rowsScroll.requestLayout();
+            }
+        });
+        stageHeightAnim.start();
+    }
+
+    private void focusFirstShelfCard() {
+        LinearLayout[] candidateRows = { cwRow, top10Row, streamingRow, moviesRow, seriesRow };
+        LinearLayout[] candidateSecs = { cwSection, top10Section, streamingSection, moviesSection, seriesSection };
+        for (int i = 0; i < candidateRows.length; i++) {
+            if (candidateSecs[i] != null && candidateSecs[i].getVisibility() == View.VISIBLE
+                    && candidateRows[i] != null && candidateRows[i].getChildCount() > 0) {
+                View first = candidateRows[i].getChildAt(0);
+                if (first != null && first.requestFocus()) {
+                    setStageCompact(true);
+                    return;
+                }
+            }
+        }
+        if (dynamicRowsBox != null && dynamicRowsBox.getChildCount() > 0) {
+            View sec = dynamicRowsBox.getChildAt(0);
+            if (sec != null && sec.requestFocus()) setStageCompact(true);
+        }
+    }
+
+    private void previewItemOnStage(final CatalogDb.Item it, final List<CatalogDb.Item> rowItems, final int idx) {
+        setStageCompact(true);
+        if (it == null || it.type == 0) return;
+        if (pendingStagePreview != null) handler.removeCallbacks(pendingStagePreview);
+        pendingStagePreview = () -> {
+            if (act.isFinishing() || act.isDestroyed()) return;
+            bindStageVisual(it, true, null);
+            if (rowItems != null) {
+                for (int k = 1; k <= 2; k++) {
+                    if (idx + k < rowItems.size()) prefetchStageForItem(rowItems.get(idx + k));
+                }
+            }
+        };
+        handler.postDelayed(pendingStagePreview, 125L);
+    }
+
+    private void prefetchStageForItem(final CatalogDb.Item it) {
+        if (it == null || it.type == 0 || act.isFinishing() || act.isDestroyed()) return;
+        final String cn = CatalogDb.stripYear2000(
+                it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
+        TmdbClient.fetchDetails(act, it.type, cn, it.grp, entry -> {
+            if (entry != null && entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                prefetchHdIntoCache(entry.backdrop);
+            }
+        });
+    }
+
+    private void crossfadeHeroBackdrop(final String backdropUrl, final boolean animate, final Runnable onReady) {
+        final ImageView incoming = heroBgUseB ? ivHeroBgB : ivHeroBg;
+        final ImageView outgoing = heroBgUseB ? ivHeroBg : ivHeroBgB;
+        heroBgUseB = !heroBgUseB;
+        incoming.bringToFront();
+        loadHdBackdrop(backdropUrl, incoming, animate, () -> {
+            if (outgoing != null && outgoing != incoming) {
+                outgoing.animate().cancel();
+                outgoing.animate().alpha(0f).setDuration(animate ? 340L : 0L).start();
+            }
+            incoming.setScaleX(1.0f);
+            incoming.setScaleY(1.0f);
+            incoming.animate().scaleX(1.045f).scaleY(1.045f).setDuration(14000L).start();
+            if (onReady != null) onReady.run();
+        });
     }
 
     private TextView makeHeroArrowBtn(String symbol) {
@@ -1760,6 +1932,7 @@ public class ProCinemaHomeHelper {
                         }
                     };
                     handler.postDelayed(pendingExpand[0], 280L);
+                    previewItemOnStage(it, items, 0);
                 } else {
                     if (runningAnim[0] != null) runningAnim[0].cancel();
                     ViewGroup.LayoutParams cLp2 = card.getLayoutParams();
@@ -1990,16 +2163,16 @@ public class ProCinemaHomeHelper {
                         hsv.smoothScrollTo(Math.max(0, rightEdge - hsvW + margin), 0);
                     }
                 }
-                // Também desliza verticalmente com suavidade para enquadrar a fileira sem pulo brusco
+                // Enquadra suavemente a fileira logo abaixo do Banner Fixo no topo (estilo Max!)
                 if (rowsScroll != null && hsv.getParent() instanceof View) {
                     View sec = (View) hsv.getParent();
-                    int[] loc = new int[2];
-                    sec.getLocationOnScreen(loc);
-                    int screenH = act.getResources().getDisplayMetrics().heightPixels;
-                    if (loc[1] < dp(72) || loc[1] + sec.getHeight() > screenH - dp(24)) {
-                        int desiredY = Math.max(0, rowsScroll.getScrollY() + loc[1] - dp(110));
-                        rowsScroll.smoothScrollTo(0, desiredY);
-                    }
+                    int[] scrollLoc = new int[2];
+                    int[] secLoc = new int[2];
+                    rowsScroll.getLocationOnScreen(scrollLoc);
+                    sec.getLocationOnScreen(secLoc);
+                    int relTop = secLoc[1] - scrollLoc[1];
+                    int desiredY = Math.max(0, rowsScroll.getScrollY() + relTop - dp(8));
+                    rowsScroll.smoothScrollTo(0, desiredY);
                 }
                 return;
             }
@@ -2074,9 +2247,14 @@ public class ProCinemaHomeHelper {
             int barW = savedMs > 0L ? Math.max(dp(30), Math.min(dp(236), (int) (dp(244) * Math.min(0.95f, Math.max(0.15f, (savedMs / 3600000f)))))) : dp(72);
             card.addView(barFill, new FrameLayout.LayoutParams(barW, dp(3), Gravity.BOTTOM | Gravity.START));
 
+            final int cwIdx = i;
+            if (i < 3) prefetchStageForItem(it);
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, dp(10));
-                if (has) smoothCenterInRow(card);
+                if (has) {
+                    smoothCenterInRow(card);
+                    previewItemOnStage(it, items, cwIdx);
+                }
             });
             if (isFirst || isLast) card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> cb.onOpenContinueItem(it));
@@ -2141,10 +2319,13 @@ public class ProCinemaHomeHelper {
                 }));
             }
 
+            final int cardIdx = i;
+            if (eagerLoad && i < 3) prefetchStageForItem(it);
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, dp(10));
                 if (has) {
                     smoothCenterInRow(card);
+                    previewItemOnStage(it, items, cardIdx);
                     if (!pendingLazyRows.isEmpty()) flushVisibleLazyRows();
                 }
             });
@@ -2197,11 +2378,19 @@ public class ProCinemaHomeHelper {
     }
 
     private void bindHeroItem(final CatalogDb.Item it, boolean animate, final Runnable onReady) {
+        activeHeroItem = it;
+        if (btnHeroDetails != null && it != null) {
+            btnHeroDetails.setText(it.type == 2 ? "ⓘ  Ir para a série" : "ⓘ  Ir para o filme");
+        }
+        bindStageVisual(it, animate, onReady);
+    }
+
+    private void bindStageVisual(final CatalogDb.Item it, boolean animate, final Runnable onReady) {
         if (it == null || act.isFinishing() || act.isDestroyed()) {
             if (onReady != null) onReady.run();
             return;
         }
-        activeHeroItem = it;
+        activeStagePreviewItem = it;
         final String cleanTitle = CatalogDb.stripYear2000(
                 it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
         final String typeLabel = it.type == 2 ? "Série" : (it.type == 1 ? "Filme" : "Ao Vivo");
@@ -2213,7 +2402,7 @@ public class ProCinemaHomeHelper {
         tvHeroOverview.setText("");
 
         TmdbClient.fetchDetails(act, it.type, cleanTitle, it.grp, entry -> {
-            if (activeHeroItem != it || act.isFinishing() || act.isDestroyed()) return;
+            if (activeStagePreviewItem != it || act.isFinishing() || act.isDestroyed()) return;
             if (entry != null) {
                 StringBuilder meta = new StringBuilder(typeLabel);
                 if (it.grp != null && !it.grp.isEmpty()) meta.append("  ·  ").append(it.grp);
@@ -2224,13 +2413,7 @@ public class ProCinemaHomeHelper {
                     tvHeroOverview.setText(entry.overview);
                 }
                 if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                    loadHdBackdrop(entry.backdrop, ivHeroBg, animate, () -> {
-                        // Ken Burns sutil estilo Apple TV+ (zoom bem lento 1.00x -> 1.045x em 14s)
-                        ivHeroBg.setScaleX(1.0f);
-                        ivHeroBg.setScaleY(1.0f);
-                        ivHeroBg.animate().scaleX(1.045f).scaleY(1.045f).setDuration(14000L).start();
-                        if (onReady != null) onReady.run();
-                    });
+                    crossfadeHeroBackdrop(entry.backdrop, animate, onReady);
                     return;
                 }
             }
@@ -2238,7 +2421,7 @@ public class ProCinemaHomeHelper {
         });
 
         TmdbClient.fetchTitleLogoAsync(act, it.type, cleanTitle, it.grp, bmp -> {
-            if (activeHeroItem != it || act.isFinishing() || act.isDestroyed()) return;
+            if (activeStagePreviewItem != it || act.isFinishing() || act.isDestroyed()) return;
             if (bmp != null && !bmp.isRecycled()) {
                 ivHeroLogo.setImageBitmap(bmp);
                 ivHeroLogo.setVisibility(View.VISIBLE);

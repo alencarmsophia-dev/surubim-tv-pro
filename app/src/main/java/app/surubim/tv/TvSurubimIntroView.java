@@ -16,13 +16,13 @@ import android.view.View;
 public class TvSurubimIntroView extends View {
 
     private static final String WORD = "SURUBIM";
-    private static final float BLACK_HOLD_MS = 750f;
-    private static final float S_BUILD_MS = 1050f;
-    private static final float WORD_START_MS = 1550f;
-    private static final float LETTER_STEP_MS = 135f;
-    private static final float LETTER_DUR_MS = 420f;
-    private static final float SHEEN_START_MS = 2550f;
-    private static final float SHEEN_DUR_MS = 720f;
+    private static final float BLACK_HOLD_MS = 450f;
+    private static final float S_BUILD_MS = 1650f;
+    private static final float WORD_START_MS = 2300f;
+    private static final float LETTER_STEP_MS = 175f;
+    private static final float LETTER_DUR_MS = 560f;
+    private static final float SHEEN_START_MS = 3900f;
+    private static final float SHEEN_DUR_MS = 1050f;
 
     private static final float[][] PIECE_POLYS = {
         // Peça 1 (arco superior — 44 pontos)
@@ -94,7 +94,13 @@ public class TvSurubimIntroView extends View {
         return t < 0.5f ? 4f * t * t * t : 1f - (float) Math.pow(-2f * t + 2f, 3) / 2f;
     }
 
+    private float cachedPathX = -1f, cachedPathY = -1f, cachedPathW = -1f;
+
     private void buildSVectorPath(RectF r) {
+        if (Math.abs(r.left - cachedPathX) < 0.5f && Math.abs(r.top - cachedPathY) < 0.5f && Math.abs(r.width() - cachedPathW) < 0.5f) {
+            return;
+        }
+        cachedPathX = r.left; cachedPathY = r.top; cachedPathW = r.width();
         sVectorPath.reset();
         float x0 = r.left;
         float y0 = r.top;
