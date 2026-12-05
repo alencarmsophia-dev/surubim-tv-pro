@@ -264,14 +264,11 @@ public class TmdbClient {
         String clean = ty[0];
         String year = ty[1];
         final boolean isSeries = (type == 2);
-        // Para Séries, não usar o ano da categoria (ex.: "Lançamentos 2026"), pois first_air_date_year exige o ano da 1ª temporada!
-        if (!isSeries && year.isEmpty() && groupHint != null && !groupHint.isEmpty()) {
-            year = extractYearHint(groupHint);
-        }
+        // Nunca forçar o ano do nome da categoria (ex.: "Lançamentos 2026"), pois listas colocam clássicos lá e o TMDB mistura remakes
         if (clean.length() < 2) return null;
 
         final String kind = isSeries ? "tv" : "movie";
-        final String cacheKey = "v5:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        final String cacheKey = "v6:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
 
         CatalogDb.TmdbEntry memHit = MEM_CACHE.get(cacheKey);
         if (memHit != null) return memHit;
@@ -414,8 +411,7 @@ public class TmdbClient {
         // 1. Fast-path síncrono em RAM (0ms, sem fila, sem SQLite, sem piscar spinner!)
         String[] tyFast = cleanTitleAndYear(title);
         String yrFast = tyFast[1];
-        if (type != 2 && yrFast.isEmpty() && groupHint != null && !groupHint.isEmpty()) yrFast = extractYearHint(groupHint);
-        String fastKey = (type == 2 ? "v5:tv:" : "v5:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
+        String fastKey = (type == 2 ? "v6:tv:" : "v6:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
         CatalogDb.TmdbEntry memFast = MEM_CACHE.get(fastKey);
         if (memFast != null) {
             String chosenFast = (memFast.poster != null && !memFast.poster.isEmpty()) ? memFast.poster : fallbackLogo;
@@ -472,11 +468,11 @@ public class TmdbClient {
         List<String> omdbKeys = getOmdbKeys(ctx);
         if (omdbKeys.isEmpty()) return;
         String[] ty = cleanTitleAndYear(rawTitle);
-        String hintYear = !ty[1].isEmpty() ? ty[1] : extractYearHint(groupHint);
+        String hintYear = ty[1];
         String clean = ty[0], year = (entry.year != null && !entry.year.isEmpty()) ? entry.year : hintYear;
         if (clean.length() < 2) return;
         final String kind = (type == 2) ? "tv" : "movie";
-        final String cacheKey = (type == 2 ? "v4:" : "v3:") + kind + ":" + clean.toLowerCase(Locale.ROOT) + (hintYear.isEmpty() ? "" : (":" + hintYear));
+        final String cacheKey = "v6:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (hintYear.isEmpty() ? "" : (":" + hintYear));
 
         for (int i = 0; i < Math.min(omdbKeys.size(), 3); i++) {
             HttpURLConnection conn = null;
@@ -560,12 +556,9 @@ public class TmdbClient {
         String clean = ty[0];
         String year = ty[1];
         boolean isSeries = (type == 2);
-        if (!isSeries && year.isEmpty() && groupHint != null && !groupHint.isEmpty()) {
-            year = extractYearHint(groupHint);
-        }
         if (clean.length() < 2) return null;
         String kind = isSeries ? "tv" : "movie";
-        String key = "logo:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        String key = "logo2:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
         android.graphics.Bitmap bmp = LOGO_BMP_CACHE.get(key);
         return (bmp != null && !bmp.isRecycled()) ? bmp : null;
     }
@@ -589,16 +582,13 @@ public class TmdbClient {
         final String clean = ty[0];
         String year = ty[1];
         final boolean isSeries = (type == 2);
-        if (!isSeries && year.isEmpty() && groupHint != null && !groupHint.isEmpty()) {
-            year = extractYearHint(groupHint);
-        }
         if (clean.length() < 2) {
             MAIN.post(() -> cb.onLogo(null));
             return;
         }
         final String kind = isSeries ? "tv" : "movie";
         final String finalYear = year;
-        final String key = "logo:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (finalYear.isEmpty() ? "" : (":" + finalYear));
+        final String key = "logo2:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (finalYear.isEmpty() ? "" : (":" + finalYear));
 
         android.graphics.Bitmap memBmp = LOGO_BMP_CACHE.get(key);
         if (memBmp != null && !memBmp.isRecycled()) {
@@ -839,8 +829,7 @@ public class TmdbClient {
 
         String[] tyFast = cleanTitleAndYear(title);
         String yrFast = tyFast[1];
-        if (type != 2 && yrFast.isEmpty() && groupHint != null && !groupHint.isEmpty()) yrFast = extractYearHint(groupHint);
-        String fastKey = (type == 2 ? "v5:tv:" : "v5:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
+        String fastKey = (type == 2 ? "v6:tv:" : "v6:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
         CatalogDb.TmdbEntry memFast = MEM_CACHE.get(fastKey);
         if (memFast != null && memFast.poster != null && !memFast.poster.isEmpty()) {
             String pUrl = memFast.poster.replace("/t/p/w342", "/t/p/w500");
