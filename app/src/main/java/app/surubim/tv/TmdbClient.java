@@ -46,7 +46,7 @@ public class TmdbClient {
     private static final Pattern SE_RE = Pattern.compile("(?i)\\b(s\\d{1,2}e\\d{1,3}|t\\d{1,2}e\\d{1,3}|temporada\\s*\\d+)\\b.*$");
     private static final Pattern LEAD_JUNK = Pattern.compile("^[\\s•·∙●○▪▫.\\-|►▸»]+");
 
-    private static final ExecutorService EXEC = Executors.newFixedThreadPool(4, r -> {
+    private static final ExecutorService EXEC = Executors.newFixedThreadPool(AppExecutors.isLowMemoryDevice() ? 2 : 4, r -> {
         Thread t = new Thread(() -> {
             try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
             r.run();
@@ -54,7 +54,7 @@ public class TmdbClient {
         t.setDaemon(true);
         return t;
     });
-    private static final ExecutorService EXEC_SERIES = Executors.newFixedThreadPool(4, r -> {
+    private static final ExecutorService EXEC_SERIES = Executors.newFixedThreadPool(AppExecutors.isLowMemoryDevice() ? 2 : 4, r -> {
         Thread t = new Thread(() -> {
             try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
             r.run();
@@ -548,7 +548,11 @@ public class TmdbClient {
     }
 
     private static final LruCache<String, String> LOGO_URL_CACHE = new LruCache<>(200);
-    private static final LruCache<String, android.graphics.Bitmap> LOGO_BMP_CACHE = new LruCache<>(64);
+    private static final LruCache<String, android.graphics.Bitmap> LOGO_BMP_CACHE = new LruCache<>(AppExecutors.isLowMemoryDevice() ? 32 : 64);
+    private static final java.util.Set<String> LOGO_IN_FLIGHT = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
+    public static void trimMemoryCaches() {
+        try { LOGO_BMP_CACHE.trimToSize(8); } catch (Throwable ignored) {}
+    }
 
     public static android.graphics.Bitmap getCachedTitleLogo(int type, String rawTitle, String groupHint) {
         if ((type != 1 && type != 2) || rawTitle == null || rawTitle.trim().isEmpty()) return null;
@@ -569,7 +573,9 @@ public class TmdbClient {
     public static void prefetchTitleLogoAsync(Context ctx, int type, String rawTitle, String groupHint) {
         if (ctx == null || (type != 1 && type != 2) || rawTitle == null || rawTitle.trim().isEmpty()) return;
         if (getCachedTitleLogo(type, rawTitle, groupHint) != null) return;
-        fetchTitleLogoAsync(ctx, type, rawTitle, groupHint, bmp -> {});
+        String dedupKey = type + ":" + rawTitle.trim().toLowerCase(Locale.ROOT);
+        if (!LOGO_IN_FLIGHT.add(dedupKey)) return;
+        fetchTitleLogoAsync(ctx, type, rawTitle, groupHint, bmp -> LOGO_IN_FLIGHT.remove(dedupKey));
     }
 
     public static void fetchTitleLogoAsync(final Context ctx, final int type, final String rawTitle,

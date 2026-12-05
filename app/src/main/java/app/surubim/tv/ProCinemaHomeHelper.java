@@ -822,9 +822,11 @@ public class ProCinemaHomeHelper {
             if (act.isFinishing() || act.isDestroyed()) return;
             bindStageVisual(it, true, null);
             if (rowItems != null) {
-                for (int k = 1; k <= 3; k++) {
+                int ahead = AppExecutors.isLowMemoryDevice() ? 2 : 3;
+                for (int k = 1; k <= ahead; k++) {
                     if (idx + k < rowItems.size()) prefetchStageForItem(rowItems.get(idx + k));
                 }
+                if (idx - 1 >= 0) prefetchStageForItem(rowItems.get(idx - 1));
             }
         };
         handler.postDelayed(pendingStagePreview, 125L);
@@ -1395,11 +1397,32 @@ public class ProCinemaHomeHelper {
         }
     }
 
+    private static final java.util.Set<String> HD_IN_FLIGHT =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
+
+    public static void trimMemoryCaches() {
+        try { HD_CACHE.trimToSize(4); } catch (Throwable ignored) {}
+    }
+
+    public void pauseBackgroundWork() {
+        if (pendingStagePreview != null) {
+            handler.removeCallbacks(pendingStagePreview);
+            pendingStagePreview = null;
+        }
+        handler.removeCallbacks(syncTipTick);
+    }
+
+    public void resumeBackgroundWork() {
+        // Reativa apenas o necessario sem disparar rajadas de rede ao voltar do Player/Busca
+    }
+
     private void prefetchHdIntoCache(final String rawUrl) {
         if (rawUrl == null || rawUrl.isEmpty()) return;
         final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
         if (HD_CACHE.get(hdUrl) != null) return;
+        if (!HD_IN_FLIGHT.add(hdUrl)) return;
         AppExecutors.io(() -> {
+            try {
             Bitmap fromDisk = readHdFromDisk(act, hdUrl);
             if (fromDisk != null) {
                 HD_CACHE.put(hdUrl, fromDisk);
@@ -1428,6 +1451,9 @@ public class ProCinemaHomeHelper {
             } catch (Exception ignored) {
             } finally {
                 if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+            }
+            } finally {
+                HD_IN_FLIGHT.remove(hdUrl);
             }
         });
     }
@@ -2512,7 +2538,7 @@ public class ProCinemaHomeHelper {
             card.addView(barFill, new FrameLayout.LayoutParams(barW, dp(3), Gravity.BOTTOM | Gravity.START));
 
             final int cwIdx = i;
-            if (i < 5) prefetchStageForItem(it);
+            if (i < (AppExecutors.isLowMemoryDevice() ? 3 : 5)) prefetchStageForItem(it);
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, dp(10));
                 if (has) {
@@ -2584,7 +2610,7 @@ public class ProCinemaHomeHelper {
             }
 
             final int cardIdx = i;
-            if (eagerLoad && i < 5) prefetchStageForItem(it);
+            if (eagerLoad && i < (AppExecutors.isLowMemoryDevice() ? 3 : 5)) prefetchStageForItem(it);
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, dp(10));
                 if (has) {

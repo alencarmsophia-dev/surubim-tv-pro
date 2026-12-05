@@ -102,6 +102,7 @@ public class HomeActivity extends AppCompatActivity {
         refreshContinueWatching();
         if (homeRootView == null || homeRootView.getVisibility() == View.VISIBLE) maybeShowExpiryReminder();
         clockHandler.removeCallbacks(clockTick);
+        if (proHome != null) proHome.pauseBackgroundWork();
         clockHandler.post(clockTick);
     }
 
@@ -1123,6 +1124,23 @@ public class HomeActivity extends AppCompatActivity {
             homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             homeRootView.setVisibility(View.VISIBLE);
         }
+    }
+
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            ProCinemaHomeHelper.trimMemoryCaches();
+            TmdbClient.trimMemoryCaches();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        ProCinemaHomeHelper.trimMemoryCaches();
+        TmdbClient.trimMemoryCaches();
     }
 
 }

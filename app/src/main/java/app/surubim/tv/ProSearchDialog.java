@@ -164,6 +164,7 @@ public class ProSearchDialog {
 
         final Runnable[] doSearch = new Runnable[1];
         final Runnable[] pendingRun = new Runnable[1];
+        final int[] searchEpoch = { 0 };
 
         doSearch[0] = () -> {
             final String q = query.toString().trim();
@@ -177,7 +178,9 @@ public class ProSearchDialog {
             }
 
             if (pendingRun[0] != null) h.removeCallbacks(pendingRun[0]);
+            final int myEpoch = ++searchEpoch[0];
             pendingRun[0] = () -> AppExecutors.io(() -> {
+                if (searchEpoch[0] != myEpoch) return;
                 CatalogDb db = CatalogDb.get(act);
                 List<CatalogDb.Item> res = new ArrayList<>();
                 if (q.isEmpty()) {
@@ -203,7 +206,7 @@ public class ProSearchDialog {
                 final List<CatalogDb.Item> finalRes = res;
                 final String filterName = (ft == 1) ? "Filmes" : (ft == 2) ? "Séries" : (ft == 0) ? "Ao Vivo" : "Catálogo";
                 h.post(() -> {
-                    if (act.isFinishing() || act.isDestroyed()) return;
+                    if (act.isFinishing() || act.isDestroyed() || searchEpoch[0] != myEpoch) return;
                     grid.removeAllViews();
                     gridScroll.scrollTo(0, 0);
                     firstGridCardRef[0] = null;
@@ -300,7 +303,7 @@ public class ProSearchDialog {
                     }
                 });
             });
-            h.postDelayed(pendingRun[0], q.isEmpty() ? 0L : 170L);
+            h.postDelayed(pendingRun[0], q.isEmpty() ? 0L : (AppExecutors.isLowMemoryDevice() ? 240L : 170L));
         };
 
         // Teclado 6x6 100% determinístico em todas as 4 direções
