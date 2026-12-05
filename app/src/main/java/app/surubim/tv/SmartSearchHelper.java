@@ -430,8 +430,8 @@ public final class SmartSearchHelper {
                         + "&language=pt-BR&include_adult=false&page=1&query="
                         + URLEncoder.encode(rawQuery.trim(), "UTF-8");
                 conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                conn.setConnectTimeout(4000);
-                conn.setReadTimeout(4500);
+                conn.setConnectTimeout(7500);
+                conn.setReadTimeout(8500);
                 conn.setRequestProperty("Accept", "application/json");
                 int code = conn.getResponseCode();
                 if (code == 429) {

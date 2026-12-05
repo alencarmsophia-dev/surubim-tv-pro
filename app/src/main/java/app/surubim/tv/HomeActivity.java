@@ -349,7 +349,7 @@ public class HomeActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed()) return;
                 if (!profilePickedThisSession && !ProfileManager.getDisplayProfiles(HomeActivity.this).isEmpty()) {
                     // Aguarda até +5s (se necessário) para o 1º banner Top 10 TMDB já estar decodificado em RAM
-                    ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 5000L, () -> {
+                    ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 8500L, () -> {
                         if (isFinishing() || isDestroyed()) return;
                         introFinished = true;
                         introView.stopIntro();

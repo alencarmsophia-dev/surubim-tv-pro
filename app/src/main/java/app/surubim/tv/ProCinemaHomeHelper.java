@@ -914,8 +914,8 @@ public class ProCinemaHomeHelper {
                 HttpURLConnection c = null;
                 try {
                     c = (HttpURLConnection) new URL(hdUrl).openConnection();
-                    c.setConnectTimeout(5500);
-                    c.setReadTimeout(6000);
+                    c.setConnectTimeout(9500);
+                    c.setReadTimeout(11000);
                     c.setInstanceFollowRedirects(true);
                     if (c.getResponseCode() == 200) {
                         ByteArrayOutputStream baos = new ByteArrayOutputStream(32768);
@@ -1339,8 +1339,8 @@ public class ProCinemaHomeHelper {
                 HttpURLConnection c = null;
                 try {
                     c = (HttpURLConnection) new URL(hdUrl).openConnection();
-                    c.setConnectTimeout(5500);
-                    c.setReadTimeout(6000);
+                    c.setConnectTimeout(9500);
+                    c.setReadTimeout(11000);
                     c.setInstanceFollowRedirects(true);
                     if (c.getResponseCode() == 200) {
                         ByteArrayOutputStream baos = new ByteArrayOutputStream(32768);
@@ -1408,8 +1408,8 @@ public class ProCinemaHomeHelper {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(hdUrl).openConnection();
-                c.setConnectTimeout(5500);
-                c.setReadTimeout(6000);
+                c.setConnectTimeout(9500);
+                c.setReadTimeout(11000);
                 c.setInstanceFollowRedirects(true);
                 if (c.getResponseCode() == 200) {
                     ByteArrayOutputStream baos = new ByteArrayOutputStream(32768);
@@ -1656,7 +1656,7 @@ public class ProCinemaHomeHelper {
         final int modeSnap = currentMode;
         // Timeout de segurança para o loader paciente nunca ficar preso
         final int myEpoch = ++loadEpoch;
-        long maxWait = modeWarmLoaded[modeSnap] ? 2400L : 6200L;
+        long maxWait = modeWarmLoaded[modeSnap] ? 3800L : 10500L;
         handler.postDelayed(() -> { if (loadEpoch == myEpoch) { modeWarmLoaded[modeSnap] = true; revealInitialStageSmooth(); } }, maxWait);
 
         AppExecutors.io(() -> {
@@ -1793,8 +1793,8 @@ public class ProCinemaHomeHelper {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(ESPORTES_API).openConnection();
-                c.setConnectTimeout(6000);
-                c.setReadTimeout(6000);
+                c.setConnectTimeout(9500);
+                c.setReadTimeout(11000);
                 c.setRequestProperty("User-Agent", "SurubimTVPro");
                 if (c.getResponseCode() == 200) {
                     StringBuilder sb = new StringBuilder();
@@ -2273,9 +2273,13 @@ public class ProCinemaHomeHelper {
                     if (act.isFinishing() || act.isDestroyed()) return;
                     if (tvBgSyncPill != null) tvBgSyncPill.setVisibility(View.GONE);
                     if (success) {
-                        if (fullLock) updateSyncBar(100);
+                        if (fullLock) {
+                            tvSyncTitle.setText("Finalizando tela inicial");
+                            tvSyncSub.setText("Deixando todos os banners e capas prontos para você...");
+                            updateSyncBar(100);
+                        }
                         loadRowsAsync();
-                        handler.postDelayed(this::finishOnboardingToHome, fullLock ? 950L : 500L);
+                        handler.postDelayed(this::finishOnboardingToHome, fullLock ? 3800L : 800L);
                     } else if (fullLock && syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
                         tvSyncTitle.setText("Conexão interrompida");
                         tvSyncSub.setText("Não foi possível concluir o download (" + errMsg + "). Verifique a internet e tente novamente.");
@@ -2317,24 +2321,24 @@ public class ProCinemaHomeHelper {
                 if (i < series.size()) batch.add(series.get(i));
             }
             int total = Math.min(batch.size(), 10);
-            long deadline = System.currentTimeMillis() + 18000L;
+            long deadline = System.currentTimeMillis() + 32000L;
             for (int i = 0; i < total; i++) {
                 if (act.isFinishing() || act.isDestroyed() || System.currentTimeMillis() > deadline) break;
                 final CatalogDb.Item it = batch.get(i);
                 final String cleanName = (it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
                 final boolean isHeroCandidate = (i < 4);
-                final CountDownLatch latch = new CountDownLatch(1);
+                final CountDownLatch latch = new CountDownLatch(isHeroCandidate ? 2 : 1);
+                if (isHeroCandidate) {
+                    TmdbClient.fetchTitleLogoAsync(act, it.type, cleanName, it.grp, bmp -> latch.countDown());
+                }
                 TmdbClient.fetchDetails(act, it.type, cleanName, it.grp, d -> {
-                    if (isHeroCandidate) {
-                        TmdbClient.prefetchTitleLogoAsync(act, it.type, cleanName, it.grp);
-                        if (d != null && d.backdrop != null && !d.backdrop.isEmpty()) {
-                            loadHdBackdrop(d.backdrop, null, false, latch::countDown);
-                            return;
-                        }
+                    if (isHeroCandidate && d != null && d.backdrop != null && !d.backdrop.isEmpty()) {
+                        loadHdBackdrop(d.backdrop, null, false, latch::countDown);
+                        return;
                     }
                     latch.countDown();
                 });
-                try { latch.await(2600L, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+                try { latch.await(5000L, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
                 final int pctNow = 62 + Math.round(((i + 1) / (float) Math.max(1, total)) * 36f);
                 final String stepSub = (i < 4)
                         ? "Preparando banners principais e logomarcas em HD..."

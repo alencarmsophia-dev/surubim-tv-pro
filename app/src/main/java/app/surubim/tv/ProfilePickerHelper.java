@@ -431,8 +431,8 @@ public class ProfilePickerHelper {
             URL u = new URL("https://api.themoviedb.org/3/" + path + "/" + tmdbId
                     + "/images?include_image_language=pt,en,null&api_key=" + key);
             c = (HttpURLConnection) u.openConnection();
-            c.setConnectTimeout(3500);
-            c.setReadTimeout(3500);
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(9000);
             c.setRequestProperty("Accept", "application/json");
             if (c.getResponseCode() != 200) return "";
             BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream()));
@@ -480,8 +480,8 @@ public class ProfilePickerHelper {
                 try {
                     URL u = new URL(endpoints[e] + key);
                     c = (HttpURLConnection) u.openConnection();
-                    c.setConnectTimeout(4500);
-                    c.setReadTimeout(4500);
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(9000);
                     c.setRequestProperty("Accept", "application/json");
                     if (c.getResponseCode() == 200) {
                         workingKey = key;
@@ -565,8 +565,8 @@ public class ProfilePickerHelper {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(urlStr).openConnection();
-            c.setConnectTimeout(4500);
-            c.setReadTimeout(5500);
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(9000);
             if (c.getResponseCode() != 200) return null;
             InputStream is = c.getInputStream();
             BitmapFactory.Options opts = new BitmapFactory.Options();
@@ -1046,7 +1046,7 @@ public class ProfilePickerHelper {
             slideHandler.post(cycleTask[0]);
         } else {
             warmupTop10Banners(act);
-            waitUntilBannerReady(act, 5000L, () -> {
+            waitUntilBannerReady(act, 8500L, () -> {
                 if (!alive[0] || !dlg.isShowing()) return;
                 if (!cachedItemsMem.isEmpty()) {
                     items.clear();

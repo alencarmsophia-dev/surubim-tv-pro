@@ -49,8 +49,8 @@ public class ProUpdaterHelper {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(RELEASES_API).openConnection();
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(8000);
+                c.setConnectTimeout(12000);
+                c.setReadTimeout(14000);
                 c.setRequestProperty("Accept", "application/vnd.github+json");
                 c.setRequestProperty("User-Agent", "SurubimTVPro");
                 if (c.getResponseCode() != 200) {

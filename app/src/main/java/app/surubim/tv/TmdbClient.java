@@ -308,8 +308,8 @@ public class TmdbClient {
                     urlStr.append(type == 2 ? "&first_air_date_year=" : "&year=").append(year);
                 }
                 conn = (HttpURLConnection) new URL(urlStr.toString()).openConnection();
-                conn.setConnectTimeout(6000);
-                conn.setReadTimeout(7000);
+                conn.setConnectTimeout(9000);
+                conn.setReadTimeout(10500);
                 int code = conn.getResponseCode();
                 if (code == 429) {
                     if (isSeries) {
@@ -487,8 +487,8 @@ public class TmdbClient {
                         .append("&type=").append(type == 2 ? "series" : "movie");
                 if (!year.isEmpty()) u.append("&y=").append(year);
                 conn = (HttpURLConnection) new URL(u.toString()).openConnection();
-                conn.setConnectTimeout(5000);
-                conn.setReadTimeout(6000);
+                conn.setConnectTimeout(9000);
+                conn.setReadTimeout(10500);
                 if (conn.getResponseCode() != 200) continue;
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -655,8 +655,8 @@ public class TmdbClient {
                 urlStr.append(isSeries ? "&first_air_date_year=" : "&year=").append(year);
             }
             conn = (HttpURLConnection) new URL(urlStr.toString()).openConnection();
-            conn.setConnectTimeout(5500);
-            conn.setReadTimeout(6500);
+            conn.setConnectTimeout(9000);
+            conn.setReadTimeout(10500);
             if (conn.getResponseCode() != 200) return "";
             StringBuilder sb = new StringBuilder();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -680,8 +680,8 @@ public class TmdbClient {
             String imgUrl = "https://api.themoviedb.org/3/" + kind + "/" + tmdbId
                     + "/images?api_key=" + apiKey + "&include_image_language=pt,en,null";
             c2 = (HttpURLConnection) new URL(imgUrl).openConnection();
-            c2.setConnectTimeout(5500);
-            c2.setReadTimeout(6500);
+            c2.setConnectTimeout(9000);
+            c2.setReadTimeout(10500);
             if (c2.getResponseCode() != 200) return "";
             StringBuilder sb = new StringBuilder();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(c2.getInputStream(), StandardCharsets.UTF_8))) {
@@ -716,8 +716,8 @@ public class TmdbClient {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(urlStr).openConnection();
-            c.setConnectTimeout(6000);
-            c.setReadTimeout(7000);
+            c.setConnectTimeout(9000);
+            c.setReadTimeout(10500);
             if (c.getResponseCode() != 200) return null;
             android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
             opts.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
@@ -764,8 +764,8 @@ public class TmdbClient {
                     String media = (mode == 1) ? "movie" : (mode == 2 ? "tv" : "all");
                     String url = "https://api.themoviedb.org/3/trending/" + media + "/week?api_key=" + apiKey + "&language=pt-BR";
                     c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(6000);
-                    c.setReadTimeout(6000);
+                    c.setConnectTimeout(9000);
+                    c.setReadTimeout(10500);
                     if (c.getResponseCode() == 200) {
                         StringBuilder sb = new StringBuilder();
                         try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
@@ -873,8 +873,8 @@ public class TmdbClient {
                 u.append("tv".equals(endpoint) ? "&first_air_date_year=" : "&year=").append(year);
             }
             conn = (HttpURLConnection) new URL(u.toString()).openConnection();
-            conn.setConnectTimeout(5500);
-            conn.setReadTimeout(6500);
+            conn.setConnectTimeout(9000);
+            conn.setReadTimeout(10500);
             if (conn.getResponseCode() != 200) return null;
             StringBuilder sb = new StringBuilder();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -916,7 +916,7 @@ public class TmdbClient {
             String url = "https://www.omdbapi.com/?apikey=" + omdbKeys.get(0)
                     + "&t=" + q + "&type=" + (isSeries ? "series" : "movie");
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(5000);
+            c.setConnectTimeout(9000);
             c.setReadTimeout(5000);
             if (c.getResponseCode() != 200) return null;
             StringBuilder sb = new StringBuilder();
@@ -966,7 +966,7 @@ public class TmdbClient {
                 if (!keys.isEmpty()) {
                     String url = "https://api.themoviedb.org/3/trending/all/week?api_key=" + keys.get(0) + "&language=pt-BR";
                     c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(5000);
+                    c.setConnectTimeout(9000);
                     c.setReadTimeout(5000);
                     if (c.getResponseCode() == 200) {
                         StringBuilder sb = new StringBuilder();
