@@ -346,15 +346,22 @@ public class HomeActivity extends AppCompatActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             setContentView(wrapper);
-            clockHandler.postDelayed(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (!profilePickedThisSession && !ProfileManager.getDisplayProfiles(HomeActivity.this).isEmpty()) {
-                    // Aguarda até +5s (se necessário) para o 1º banner Top 10 TMDB já estar decodificado em RAM
-                    ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 8500L, () -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        introFinished = true;
-                        introView.stopIntro();
-                        introView.setVisibility(View.GONE);
+            // Pre-carrega suavemente o banner Top 10 dos Perfis enquanto o S + arco dourado giram (zero sobrecarga)
+            final boolean[] minBeatDone = { false };
+            final boolean[] bannerReady = { false };
+            final boolean[] launchedFinale = { false };
+            final boolean hasProfiles = !profilePickedThisSession && !ProfileManager.getDisplayProfiles(HomeActivity.this).isEmpty();
+
+            final Runnable maybeLaunchFinale = () -> {
+                if (launchedFinale[0] || isFinishing() || isDestroyed()) return;
+                if (!minBeatDone[0] || !bannerReady[0]) return;
+                launchedFinale[0] = true;
+                introView.triggerFinale(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    introFinished = true;
+                    introView.stopIntro();
+                    introView.setVisibility(View.GONE);
+                    if (hasProfiles) {
                         profilePickedThisSession = true;
                         ProfilePickerHelper.showStartupPickerDialog(
                                 HomeActivity.this,
@@ -366,13 +373,26 @@ public class HomeActivity extends AppCompatActivity {
                                 },
                                 () -> { refreshProfileBadge(); revealHomeSmooth(); }
                         );
-                    });
-                } else {
-                    introFinished = true;
-                    introView.stopIntro();
-                    revealHomeSmooth();
-                }
-            }, 5600);
+                    } else {
+                        revealHomeSmooth();
+                    }
+                });
+            };
+
+            // Tempo minimo para ver marca completa -> retracao -> S centralizado + arco dourado (3.7s)
+            clockHandler.postDelayed(() -> {
+                minBeatDone[0] = true;
+                maybeLaunchFinale.run();
+            }, 3700L);
+
+            if (hasProfiles) {
+                ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 6800L, () -> {
+                    bannerReady[0] = true;
+                    maybeLaunchFinale.run();
+                });
+            } else {
+                bannerReady[0] = true;
+            }
         } else {
             introFinished = true;
             setContentView(wrapper);
