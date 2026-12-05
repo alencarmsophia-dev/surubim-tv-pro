@@ -52,6 +52,7 @@ public class HomeActivity extends AppCompatActivity {
     private boolean introFinished = false;
     private LinearLayout homeRootView;
     private FrameLayout introOverlayView;
+    public static void markIntroShown() { introShown = true; }
     public static void resetSessionFlags() { introShown = false; profilePickedThisSession = false; expiryRemindedThisSession = false; }
     private FrameLayout btnProfileTop;
     private ProfilePickerHelper.AvatarCrestView topAvatarView;
