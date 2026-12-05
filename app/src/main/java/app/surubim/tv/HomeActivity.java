@@ -50,6 +50,8 @@ public class HomeActivity extends AppCompatActivity {
     private static boolean profilePickedThisSession = false;
     private static boolean expiryRemindedThisSession = false;
     private boolean introFinished = false;
+    private boolean syncLocked = false;
+    private boolean updateCheckScheduled = false;
     private LinearLayout homeRootView;
     private FrameLayout introOverlayView;
     public static void markIntroShown() { introShown = true; }
@@ -82,7 +84,6 @@ public class HomeActivity extends AppCompatActivity {
         QrBitmapHelper.init(this);
         buildUi();
         checkVersionAsync();
-        checkTvAppUpdateAsync();
         ProfilePickerHelper.warmupTop10Banners(this);
         CloudSyncHelper.pullAsync(this, this::onProfilesSynced);
         CatalogDb.get(this).warmGroupsCacheAsync();
@@ -137,14 +138,31 @@ public class HomeActivity extends AppCompatActivity {
             return;
         }
         if (proSidebar != null && proSidebar.hasFocus()) {
-            proSidebar.setExpanded(false);
-            if (firstTile != null) firstTile.requestFocus();
+            ProCinemaDialog.showConfirm(
+                    this,
+                    "SURUBIM TV PRO",
+                    "Sair do aplicativo?",
+                    "Deseja encerrar o Surubim TV Pro agora?",
+                    "Continuar assistindo",
+                    null,
+                    "Sair",
+                    () -> {
+                        resetSessionFlags();
+                        finishAffinity();
+                        android.os.Process.killProcess(android.os.Process.myPid());
+                    }
+            );
             return;
         }
         if (proHome != null && proHome.getMode() != ProCinemaHomeHelper.MODE_HOME) {
             proHome.setMode(ProCinemaHomeHelper.MODE_HOME);
             if (proSidebar != null) proSidebar.setActiveKey("home");
             if (firstTile != null) firstTile.requestFocus();
+            return;
+        }
+        if (proSidebar != null && proSidebar.getVisibility() == View.VISIBLE) {
+            proSidebar.setExpanded(true);
+            proSidebar.focusActiveItem();
             return;
         }
         ProCinemaDialog.showConfirm(
@@ -277,6 +295,7 @@ public class HomeActivity extends AppCompatActivity {
             @Override public void onOpenDetails(CatalogDb.Item it) { openContentDetails(it); }
             @Override public void onShowContinueOptions(CatalogDb.Item it) { showContinueOptionsDialog(it); }
             @Override public void onSyncLockChanged(boolean locked) {
+                syncLocked = locked;
                 if (proSidebar != null) {
                     if (locked) {
                         proSidebar.setExpanded(false);
@@ -288,6 +307,9 @@ public class HomeActivity extends AppCompatActivity {
                     }
                 }
                 if (tvClock != null) tvClock.setVisibility(locked ? View.GONE : View.VISIBLE);
+                if (!locked && introFinished && (homeRootView == null || homeRootView.getVisibility() == View.VISIBLE)) {
+                    scheduleTvAppUpdateCheck();
+                }
             }
         });
         FrameLayout cinemaStage = proHome.buildStage();
@@ -404,6 +426,9 @@ public class HomeActivity extends AppCompatActivity {
             introFinished = true;
             setContentView(wrapper);
             if (firstTile != null) firstTile.post(() -> firstTile.requestFocus());
+            if (profilePickedThisSession || ProfileManager.getDisplayProfiles(this).isEmpty()) {
+                scheduleTvAppUpdateCheck();
+            }
         }
     }
 
@@ -562,6 +587,17 @@ public class HomeActivity extends AppCompatActivity {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
         } catch (Exception e) { return Long.MAX_VALUE; }
+    }
+
+    private void scheduleTvAppUpdateCheck() {
+        if (updateCheckScheduled || syncLocked || isFinishing() || isDestroyed()) return;
+        updateCheckScheduled = true;
+        clockHandler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed() || syncLocked) return;
+            if (homeRootView != null && homeRootView.getVisibility() != View.VISIBLE) return;
+            if (introOverlayView != null && introOverlayView.getVisibility() == View.VISIBLE) return;
+            checkTvAppUpdateAsync();
+        }, 5000L);
     }
 
     private void checkTvAppUpdateAsync() {
@@ -1013,6 +1049,7 @@ public class HomeActivity extends AppCompatActivity {
         }
         if (firstTile != null) firstTile.post(() -> firstTile.requestFocus());
         maybeShowExpiryReminder();
+        scheduleTvAppUpdateCheck();
     }
 
     private void onProfilesSynced() {
