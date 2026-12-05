@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Streams M3U externos ainda podem usar HTTP -->
     <base-config cleartextTrafficPermitted="true" />
-    <!-- Servidor oficial do Surubim exige HTTPS estrito (login, JWT, sync e catalogo) -->
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">surubim-online.vercel.app</domain>
+        <domain includeSubdomains="true">api.themoviedb.org</domain>
+        <domain includeSubdomains="true">image.tmdb.org</domain>
+        <domain includeSubdomains="true">api.github.com</domain>
+        <domain includeSubdomains="true">github.com</domain>
     </domain-config>
 </network-security-config>

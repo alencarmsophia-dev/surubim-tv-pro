@@ -71,6 +71,12 @@ public class CatalogDb extends SQLiteOpenHelper {
     }
 
     @Override
+    public void onConfigure(SQLiteDatabase db) {
+        super.onConfigure(db);
+        try { db.enableWriteAheadLogging(); } catch (Throwable ignored) {}
+    }
+
+    @Override
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE items (" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT," +

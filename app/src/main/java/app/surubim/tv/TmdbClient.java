@@ -1019,7 +1019,13 @@ public class TmdbClient {
             java.io.File f = logoCacheFile(ctx, key);
             if (!f.exists() || f.length() < 64) return null;
             f.setLastModified(System.currentTimeMillis());
+            android.graphics.BitmapFactory.Options b = new android.graphics.BitmapFactory.Options();
+            b.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), b);
+            int sample = 1;
+            while (b.outWidth > 0 && (b.outWidth / sample) > 640) sample *= 2;
             android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = sample;
             o.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
             return android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
         } catch (Exception ignored) {

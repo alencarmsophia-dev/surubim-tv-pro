@@ -37,6 +37,7 @@ public final class LocalRemoteServer {
 
     private final Context appCtx;
     private volatile ServerSocket serverSocket;
+    private final java.util.concurrent.ConcurrentHashMap<String, long[]> PIN_FAIL_MAP = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile Thread acceptThread;
     private volatile ExecutorService pool;
     private volatile boolean running = false;
@@ -227,7 +228,17 @@ public final class LocalRemoteServer {
             Map<String, String> query = parseQuery(queryStr);
 
             String reqPin = query.get("p");
+            String clientKey = (sock.getInetAddress() != null) ? sock.getInetAddress().getHostAddress() : "local";
+            long nowMs = System.currentTimeMillis();
+            long[] st = PIN_FAIL_MAP.get(clientKey);
+            if (st != null && st[1] > nowMs) {
+                sendJson(out, 429, "{\"ok\":false,\"error\":\"Muitas tentativas. Aguarde 60 segundos.\"}");
+                return;
+            }
             if (reqPin == null || !reqPin.equals(this.pin)) {
+                long fails = (st != null) ? (st[0] + 1L) : 1L;
+                long lockUntil = (fails >= 5L) ? (nowMs + 60000L) : 0L;
+                PIN_FAIL_MAP.put(clientKey, new long[]{ fails >= 5L ? 0L : fails, lockUntil });
                 if ("/".equals(path)) {
                     sendResponse(out, 403, "text/html; charset=utf-8",
                             ("<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Surubim TV Pro</title>" +
@@ -239,6 +250,7 @@ public final class LocalRemoteServer {
                 }
                 return;
             }
+            PIN_FAIL_MAP.remove(clientKey);
 
             String body = "";
             if ("POST".equals(method) && contentLength > 0) {
