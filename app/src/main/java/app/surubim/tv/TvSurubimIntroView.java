@@ -69,6 +69,13 @@ public class TvSurubimIntroView extends View {
     private final Path sVectorPath = new Path();
     private final RectF logoRect = new RectF();
     private final RectF spinRect = new RectF();
+    private final Paint vignettePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float[] charW = new float[WORD.length()];
+    private float cachedWordW = -1f;
+    private SweepGradient cachedSpinShader;
+    private float cachedSpinCx = -1f, cachedSpinCy = -1f;
+    private LinearGradient cachedVignetteShader;
+    private int cachedVigH = -1;
 
     private long startNs = 0L;
     private long finaleStartNs = 0L;
@@ -247,12 +254,15 @@ public class TvSurubimIntroView extends View {
         float gap = 22f * dp;
         float letterExtra = 9.5f * dp;
 
-        float[] charW = new float[WORD.length()];
-        float wordW = 0f;
-        for (int i = 0; i < WORD.length(); i++) {
-            charW[i] = textPaint.measureText(WORD, i, i + 1);
-            wordW += charW[i] + (i < WORD.length() - 1 ? letterExtra : 0f);
+        if (cachedWordW < 0f) {
+            float acc = 0f;
+            for (int i = 0; i < WORD.length(); i++) {
+                charW[i] = textPaint.measureText(WORD, i, i + 1);
+                acc += charW[i] + (i < WORD.length() - 1 ? letterExtra : 0f);
+            }
+            cachedWordW = acc;
         }
+        float wordW = cachedWordW;
         float totalW = baseLogo + gap + wordW;
         float startX = (w - totalW) * 0.5f;
 
@@ -339,9 +349,13 @@ public class TvSurubimIntroView extends View {
                 float angle = ((elapsedMs - SPINNER_START_MS) * 0.34f) % 360f;
                 canvas.save();
                 canvas.rotate(angle, cx, scy);
-                spinPaint.setShader(new SweepGradient(cx, scy,
-                        new int[]{ 0x00E8BC66, 0x44E8BC66, 0xFFF6DA93 },
-                        new float[]{ 0f, 0.55f, 1f }));
+                if (cachedSpinShader == null || Math.abs(cx - cachedSpinCx) > 1f || Math.abs(scy - cachedSpinCy) > 1f) {
+                    cachedSpinCx = cx; cachedSpinCy = scy;
+                    cachedSpinShader = new SweepGradient(cx, scy,
+                            new int[]{ 0x00E8BC66, 0x44E8BC66, 0xFFF6DA93 },
+                            new float[]{ 0f, 0.55f, 1f });
+                }
+                spinPaint.setShader(cachedSpinShader);
                 spinPaint.setAlpha(Math.round(spAlpha * 240f));
                 canvas.drawArc(spinRect, 20f, 255f, false, spinPaint);
                 canvas.restore();
@@ -378,16 +392,20 @@ public class TvSurubimIntroView extends View {
 
                 int c = rColor[i];
                 int aInt = Math.round(alpha * 245f);
-                int cCore = (c & 0x00FFFFFF) | (aInt << 24);
-                int cEdge = (c & 0x00FFFFFF) | (Math.round(aInt * 0.25f) << 24);
-                ribbonPaint.setShader(new LinearGradient(
-                        rx, ryTop, rx, ryTop + rh,
-                        new int[]{ cEdge, cCore, cCore, cEdge },
-                        new float[]{ 0f, 0.24f, 0.76f, 1f },
-                        Shader.TileMode.CLAMP
-                ));
+                ribbonPaint.setColor((c & 0x00FFFFFF) | (aInt << 24));
                 canvas.drawRect(rx - rw * 0.5f, ryTop, rx + rw * 0.5f, ryTop + rh, ribbonPaint);
             }
+            if (cachedVignetteShader == null || cachedVigH != h) {
+                cachedVigH = h;
+                cachedVignetteShader = new LinearGradient(
+                        0f, 0f, 0f, h,
+                        new int[]{ 0xCC05070C, 0x0005070C, 0x0005070C, 0xCC05070C },
+                        new float[]{ 0f, 0.22f, 0.78f, 1f },
+                        Shader.TileMode.CLAMP
+                );
+                vignettePaint.setShader(cachedVignetteShader);
+            }
+            canvas.drawRect(0f, 0f, w, h, vignettePaint);
         }
 
         if (running) postInvalidateOnAnimation();

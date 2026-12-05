@@ -568,12 +568,22 @@ public class ProfilePickerHelper {
             c.setConnectTimeout(8000);
             c.setReadTimeout(9000);
             if (c.getResponseCode() != 200) return null;
-            InputStream is = c.getInputStream();
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream(32768);
+            try (InputStream is = c.getInputStream()) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+            }
+            byte[] data = baos.toByteArray();
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+            int sample = 1;
+            while (bounds.outWidth > 0 && ((bounds.outWidth / sample) > 1280 || (bounds.outHeight / sample) > 720)) sample *= 2;
             BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
             opts.inPreferredConfig = cfg;
-            Bitmap bmp = BitmapFactory.decodeStream(is, null, opts);
-            is.close();
-            return bmp;
+            return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
         } catch (Exception ignored) {
             return null;
         } finally {

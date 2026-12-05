@@ -1311,14 +1311,14 @@ public class PlayerActivity extends AppCompatActivity {
             maxB = bufProf == 2 ? 40000 : (bufProf == 1 ? 30000 : 25000);
             playB = bufProf == 2 ? 2500 : 2000;
             rebufB = bufProf == 2 ? 4500 : 3500;
-            bufBytes = (bufProf == 2 ? 24 : 16) * 1024 * 1024;
+            bufBytes = (AppExecutors.isLowMemoryDevice() ? 14 : (bufProf == 2 ? 24 : 16)) * 1024 * 1024;
         } else {
             // Filmes e Séries: inicia rápido (2s) e pré-carrega 25s-50s com teto seguro de 32-40 MB (zero OOM na Fire TV!)
             minB = bufProf == 2 ? 35000 : (bufProf == 1 ? 30000 : 25000);
             maxB = bufProf == 2 ? 70000 : (bufProf == 1 ? 60000 : 50000);
             playB = 2000;
             rebufB = 3500;
-            bufBytes = (bufProf == 2 ? 40 : 32) * 1024 * 1024;
+            bufBytes = (AppExecutors.isLowMemoryDevice() ? (bufProf == 2 ? 24 : 20) : (bufProf == 2 ? 40 : 32)) * 1024 * 1024;
         }
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(minB, maxB, playB, rebufB)
@@ -1333,7 +1333,9 @@ public class PlayerActivity extends AppCompatActivity {
                 .setReadTimeoutMs(15000)
                 .setUserAgent("Mozilla/5.0 (Linux; Android TV) SurubimTV/2.5");
 
-        player = new ExoPlayer.Builder(this)
+        androidx.media3.exoplayer.DefaultRenderersFactory renderersFactory =
+                new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+        player = new ExoPlayer.Builder(this, renderersFactory)
                 .setLoadControl(loadControl)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory))
                 .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()

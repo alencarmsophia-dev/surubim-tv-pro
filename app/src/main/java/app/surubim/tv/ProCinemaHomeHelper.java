@@ -84,7 +84,7 @@ public class ProCinemaHomeHelper {
     private final Interpolator smoothInterp = (Build.VERSION.SDK_INT >= 21) ? new PathInterpolator(0.22f, 1f, 0.36f, 1f) : new DecelerateInterpolator(2.0f);
 
     // Cache em RAM dedicado para backdrops HD 1280x720 (sem downsampling de thumbnail!)
-    private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<>(24);
+    private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<>(AppExecutors.isLowMemoryDevice() ? 12 : 24);
     private static final Handler MAIN_H = new Handler(Looper.getMainLooper());
     private static final DecelerateInterpolator SHARED_INTERP = new DecelerateInterpolator(1.8f);
     private static final class LazyRowEntry {
