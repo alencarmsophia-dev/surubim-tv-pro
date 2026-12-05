@@ -14,17 +14,18 @@ import android.media.MediaPlayer;
 import android.view.View;
 
 /**
- * Entrada Cinematografica Oficial — SURUBIM TV Pro (v1.8.2):
- * 1. Revelacao limpa da marca completa ([S] SURUBIM + linha dourada) sobre obsidiana pura
- * 2. Retracao suave das letras da direita para a esquerda (M->S) enquanto o S oficial desliza para o centro
- * 3. S oficial centralizado + arco dourado minimalista girando enquanto a TMDB/Perfis pre-carregam sem sobrecarga
- * 4. Finale assinatura SURUBIM: cortina vertical dourada/obsidiana + som original sintetizado (R.raw.surubim_intro_cinema)
+ * Entrada Cinematografica Oficial — SURUBIM TV Pro (v1.8.4):
+ * 1. Marca completa ([S] SURUBIM + linha dourada) sobre obsidiana pura
+ * 2. Retracao letra por letra (M->S) enquanto o S oficial desliza para o centro
+ * 3. S centralizado + arco dourado minimalista (~7.3s) pre-carregando TMDB/Home sem sobrecarregar APIs
+ * 4. Transformacao real do proprio S: o vetor do S estica verticalmente em feixes luminosos,
+ *    fragmenta-se em 64 faixas cinematograficas com paralaxe, brilho vertical e espectro dourado/ambar/safira,
+ *    e se abre organicamente para revelar o Seletor de Perfis enquanto o som marcante continua ate o fim natural.
  */
 public class TvSurubimIntroView extends View {
 
     private static final String WORD = "SURUBIM";
 
-    // Cronograma de fases (ms)
     private static final float REVEAL_START_MS = 180f;
     private static final float REVEAL_DUR_MS = 650f;
     private static final float COLLAPSE_START_MS = 1450f;
@@ -33,9 +34,9 @@ public class TvSurubimIntroView extends View {
     private static final float GLIDE_START_MS = 1620f;
     private static final float GLIDE_DUR_MS = 820f;
     private static final float SPINNER_START_MS = 2500f;
-    private static final float FINALE_DUR_MS = 1450f;
+    private static final float FINALE_DUR_MS = 1750f;
 
-    // Poligonos vetoriais oficiais do S-Peixe Play SURUBIM (5 pecas, nitidez infinita em 720p/1080p/4K)
+    // 5 pecas vetoriais oficiais do S-Peixe Play SURUBIM
     private static final float[][] PIECE_POLYS = {
         { 0.4824f, 0.0541f, 0.5898f, 0.0557f, 0.7246f, 0.0733f, 0.8320f, 0.0951f, 0.8524f, 0.1035f, 0.8580f, 0.1152f, 0.8496f, 0.1317f, 0.8379f, 0.1412f, 0.7871f, 0.1627f, 0.7246f, 0.1767f, 0.6543f, 0.1830f, 0.6094f, 0.2272f, 0.5781f, 0.2447f, 0.5371f, 0.2584f, 0.5098f, 0.2627f, 0.5000f, 0.2627f, 0.4975f, 0.2598f, 0.5195f, 0.2432f, 0.5430f, 0.2196f, 0.5533f, 0.2031f, 0.5586f, 0.1832f, 0.5156f, 0.1807f, 0.4688f, 0.1865f, 0.4277f, 0.1967f, 0.3965f, 0.2103f, 0.3662f, 0.2324f, 0.3490f, 0.2559f, 0.3412f, 0.2734f, 0.3350f, 0.3066f, 0.3350f, 0.3242f, 0.3412f, 0.3555f, 0.3497f, 0.3770f, 0.3477f, 0.3790f, 0.3273f, 0.3672f, 0.2949f, 0.3348f, 0.2728f, 0.2891f, 0.2666f, 0.2598f, 0.2666f, 0.2344f, 0.2806f, 0.1777f, 0.3057f, 0.1367f, 0.3359f, 0.1065f, 0.3574f, 0.0912f, 0.4160f, 0.0658f, 0.4824f, 0.0541f },
         { 0.2695f, 0.1147f, 0.2731f, 0.1152f, 0.2721f, 0.1191f, 0.2416f, 0.1699f, 0.2318f, 0.2012f, 0.2275f, 0.2305f, 0.2276f, 0.2617f, 0.2315f, 0.2871f, 0.2455f, 0.3281f, 0.2695f, 0.3661f, 0.3019f, 0.3965f, 0.3522f, 0.4277f, 0.3525f, 0.5918f, 0.3496f, 0.5947f, 0.2988f, 0.5709f, 0.2559f, 0.5436f, 0.2080f, 0.5000f, 0.1791f, 0.4609f, 0.1596f, 0.4238f, 0.1436f, 0.3691f, 0.1416f, 0.3027f, 0.1498f, 0.2637f, 0.1596f, 0.2363f, 0.1771f, 0.2031f, 0.2041f, 0.1680f, 0.2375f, 0.1367f, 0.2695f, 0.1147f },
@@ -44,12 +45,20 @@ public class TvSurubimIntroView extends View {
         { 0.6055f, 0.6010f, 0.6172f, 0.6029f, 0.6484f, 0.6166f, 0.6747f, 0.6348f, 0.6963f, 0.6562f, 0.7213f, 0.6973f, 0.7295f, 0.7285f, 0.7295f, 0.7793f, 0.7174f, 0.8223f, 0.6914f, 0.8641f, 0.6543f, 0.8991f, 0.6133f, 0.9225f, 0.5840f, 0.9342f, 0.5332f, 0.9443f, 0.4824f, 0.9443f, 0.4395f, 0.9381f, 0.3789f, 0.9186f, 0.3086f, 0.8842f, 0.2871f, 0.8780f, 0.2539f, 0.8803f, 0.1895f, 0.9069f, 0.1442f, 0.9141f, 0.1725f, 0.8633f, 0.1822f, 0.8340f, 0.1865f, 0.8086f, 0.1865f, 0.7598f, 0.1822f, 0.7402f, 0.1725f, 0.7109f, 0.1465f, 0.6637f, 0.1660f, 0.6693f, 0.2168f, 0.6983f, 0.2578f, 0.7414f, 0.2871f, 0.7918f, 0.3047f, 0.8053f, 0.3574f, 0.8154f, 0.4062f, 0.8193f, 0.4961f, 0.8154f, 0.5469f, 0.8053f, 0.5918f, 0.7897f, 0.6289f, 0.7641f, 0.6471f, 0.7422f, 0.6572f, 0.7188f, 0.6568f, 0.7129f, 0.6504f, 0.7084f, 0.6055f, 0.7041f, 0.5508f, 0.6940f, 0.5117f, 0.6842f, 0.4877f, 0.6738f, 0.5098f, 0.6576f, 0.6055f, 0.6010f }
     };
 
-    // Paleta assinatura das faixas de luz verticais do finale SURUBIM (ouro, champanhe, ambar e azul meia-noite)
-    private static final int[] CURTAIN_COLORS = {
-        0xFFF6DA93, 0xFFD9A441, 0xFF9C6D1E, 0xFF1E3252,
-        0xFFE8BC66, 0xFF0E182A, 0xFFFBE6B2, 0xFFC59030,
-        0xFF223B60, 0xFFD9A441, 0xFF0B1220, 0xFFF4D586
+    // 64 faixas deterministicas que nascem de DENTRO da largura exata do S e se expandem em espectro cinema!
+    private static final int RIBBON_COUNT = 64;
+    private static final int[] SPECTRUM_PALETTE = {
+        0xFFFFF4D2, 0xFFF6DA93, 0xFFE8BC66, 0xFFD9A441,
+        0xFFB87C22, 0xFF8C5314, 0xFFC96A2B, 0xFF284878,
+        0xFF3A6FA8, 0xFF182C4C, 0xFFFBE6B2, 0xFF05070C
     };
+
+    private final float[] rOriginNorm = new float[RIBBON_COUNT]; // -0.45 .. +0.45 dentro do proprio S
+    private final float[] rTargetNorm = new float[RIBBON_COUNT]; // -1.18 .. +1.18 por toda a tela
+    private final float[] rWidthDp = new float[RIBBON_COUNT];
+    private final float[] rSpeed = new float[RIBBON_COUNT];
+    private final float[] rDelay = new float[RIBBON_COUNT];
+    private final int[] rColor = new int[RIBBON_COUNT];
 
     private final float dp;
     private final Paint sPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -81,7 +90,40 @@ public class TvSurubimIntroView extends View {
         spinPaint.setStrokeWidth(2.6f * dp);
         spinPaint.setStrokeCap(Paint.Cap.ROUND);
         ribbonPaint.setStyle(Paint.Style.FILL);
+        initRibbons();
         setLayerType(LAYER_TYPE_HARDWARE, null);
+    }
+
+    private void initRibbons() {
+        // Distribuicao deterministica organica (clusters luminosos + fendas escuras cinematograficas)
+        int seed = 1337;
+        for (int i = 0; i < RIBBON_COUNT; i++) {
+            seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+            float u1 = (seed % 1000) / 1000f;
+            seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+            float u2 = (seed % 1000) / 1000f;
+            seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+            float u3 = (seed % 1000) / 1000f;
+
+            float frac = (i / (float) (RIBBON_COUNT - 1)) * 2f - 1f; // -1 .. +1
+            // Nasce estritamente dentro da largura horizontal do S (-0.42 .. +0.42)
+            rOriginNorm[i] = frac * 0.42f + (u1 - 0.5f) * 0.04f;
+            // Expande para fora com leve aceleracao nas bordas (efeito lente anamorfica)
+            float sign = frac < 0f ? -1f : 1f;
+            float mag = (float) Math.pow(Math.abs(frac), 0.78);
+            rTargetNorm[i] = sign * mag * (1.08f + u2 * 0.24f);
+            // Mistura fios finos brilhantes (2-5dp) com faixas medias (8-22dp)
+            rWidthDp[i] = (u3 < 0.55f) ? (2.2f + u1 * 3.8f) : (7.5f + u2 * 16.5f);
+            rSpeed[i] = 0.78f + u3 * 0.48f;
+            // Centro rompe primeiro, laterais acompanham em cascata organica
+            rDelay[i] = 0.08f + (1f - Math.abs(frac)) * 0.07f + u1 * 0.08f;
+            // Centro mais dourado/champanhe; bordas ganham ambar, cobre e safira profunda
+            if (Math.abs(frac) < 0.35f) {
+                rColor[i] = SPECTRUM_PALETTE[i % 5];
+            } else {
+                rColor[i] = SPECTRUM_PALETTE[(i + (int)(u2 * 12)) % SPECTRUM_PALETTE.length];
+            }
+        }
     }
 
     public void startIntro() {
@@ -104,7 +146,7 @@ public class TvSurubimIntroView extends View {
 
     public void stopIntro() {
         running = false;
-        // Nao interrompe o audio: deixa a cauda sonora continuar suavemente dentro do Seletor de Perfis!
+        // Nao corta o audio — deixa a cauda sonora continuar suavemente no Seletor de Perfis!
     }
 
     private void playSignatureAudio() {
@@ -117,7 +159,7 @@ public class TvSurubimIntroView extends View {
             final MediaPlayer mp = MediaPlayer.create(ctx.getApplicationContext(), rawId);
             if (mp != null) {
                 sActiveAudio = mp;
-                mp.setVolume(0.88f, 0.88f);
+                mp.setVolume(0.92f, 0.92f);
                 mp.setOnCompletionListener(done -> releaseStaticAudio());
                 mp.setOnErrorListener((errMp, what, extra) -> { releaseStaticAudio(); return true; });
                 mp.start();
@@ -149,28 +191,19 @@ public class TvSurubimIntroView extends View {
         super.onDetachedFromWindow();
     }
 
-    private static float clamp01(float v) {
-        return Math.max(0f, Math.min(1f, v));
-    }
-
-    private static float easeOutCubic(float t) {
-        float inv = 1f - clamp01(t);
-        return 1f - inv * inv * inv;
-    }
-
-    private static float easeInOutCubic(float t) {
-        t = clamp01(t);
-        return t < 0.5f ? 4f * t * t * t : 1f - (float) Math.pow(-2f * t + 2f, 3) / 2f;
-    }
+    private static float clamp01(float v) { return Math.max(0f, Math.min(1f, v)); }
+    private static float easeOutCubic(float t) { float inv = 1f - clamp01(t); return 1f - inv * inv * inv; }
+    private static float easeInOutCubic(float t) { t = clamp01(t); return t < 0.5f ? 4f * t * t * t : 1f - (float) Math.pow(-2f * t + 2f, 3) / 2f; }
+    private static float easeInQuart(float t) { t = clamp01(t); return t * t * t * t; }
 
     private void buildSVectorPath(RectF r) {
         sVectorPath.reset();
-        float x0 = r.left, y0 = r.top, sz = r.width();
+        float x0 = r.left, y0 = r.top, szW = r.width(), szH = r.height();
         for (float[] coords : PIECE_POLYS) {
             if (coords.length >= 4) {
-                sVectorPath.moveTo(x0 + coords[0] * sz, y0 + coords[1] * sz);
+                sVectorPath.moveTo(x0 + coords[0] * szW, y0 + coords[1] * szH);
                 for (int k = 2; k < coords.length; k += 2) {
-                    sVectorPath.lineTo(x0 + coords[k] * sz, y0 + coords[k + 1] * sz);
+                    sVectorPath.lineTo(x0 + coords[k] * szW, y0 + coords[k + 1] * szH);
                 }
                 sVectorPath.close();
             }
@@ -208,6 +241,7 @@ public class TvSurubimIntroView extends View {
             }
         }
 
+        float cx = w * 0.5f;
         float cy = h * 0.5f;
         float baseLogo = 90f * dp;
         float gap = 22f * dp;
@@ -222,14 +256,14 @@ public class TvSurubimIntroView extends View {
         float totalW = baseLogo + gap + wordW;
         float startX = (w - totalW) * 0.5f;
 
-        // 1. Letras SURUBIM + linha dourada (aparecem limpas e retraem da direita para a esquerda M -> S)
+        // 1. Letras SURUBIM + linha dourada (retraem da direita para esquerda M -> S)
         float wordX = startX + baseLogo + gap;
         float baseline = cy + 12f * dp;
         float lineRetract = easeInOutCubic((elapsedMs - COLLAPSE_START_MS) / 760f);
 
         float curX = wordX;
         for (int i = 0; i < WORD.length(); i++) {
-            int revIdx = (WORD.length() - 1) - i; // M=0, I=1, ..., S=6
+            int revIdx = (WORD.length() - 1) - i;
             float hideStart = COLLAPSE_START_MS + revIdx * LETTER_STEP_MS;
             float hideT = easeOutCubic((elapsedMs - hideStart) / LETTER_HIDE_MS);
             float alpha = revealT * (1f - hideT);
@@ -245,7 +279,6 @@ public class TvSurubimIntroView extends View {
             curX += charW[i] + letterExtra;
         }
 
-        // Linha dourada fina abaixo do nome SURUBIM
         float lineAlpha = revealT * (1f - lineRetract);
         if (lineAlpha > 0.01f) {
             float lw = wordW * (1f - lineRetract);
@@ -260,27 +293,33 @@ public class TvSurubimIntroView extends View {
             canvas.drawRect(wordX, ly, wordX + lw, ly + 1.8f * dp, linePaint);
         }
 
-        // 2. Simbolo S oficial desliza para o centro e cresce suavemente
+        // 2. O PROPRIO S OFICIAL — no finale, estica verticalmente (scaleY 1 -> 15x) e se transforma nos feixes!
         float logoScale = (0.94f + 0.06f * revealT) * (1f + 0.18f * glideT);
-        if (finaleTriggered) {
-            logoScale *= (1f + 0.28f * easeOutCubic(finaleT));
-        }
-        float curLogoSz = baseLogo * logoScale;
-        float targetCenterX = (w - curLogoSz) * 0.5f;
+        float curLogoW = baseLogo * logoScale;
+        float curLogoH = curLogoW;
+        float targetCenterX = cx - curLogoW * 0.5f;
         float curLeft = startX + (targetCenterX - startX) * glideT;
-        float curTop = cy - curLogoSz * 0.5f - (10f * dp * glideT);
+        float curTop = cy - curLogoH * 0.5f - (10f * dp * glideT);
 
         float sAlpha = revealT;
         if (finaleTriggered) {
-            sAlpha *= (1f - easeOutCubic((finaleT - 0.18f) / 0.45f));
+            // Fase A do finale (0.00 -> 0.32): o proprio S estica verticalmente em coluna luminosa e dissolve nos 64 feixes!
+            float stretchT = easeInQuart(clamp01(finaleT / 0.34f));
+            float stretchY = 1f + stretchT * 14.5f;
+            float stretchX = 1f + easeOutCubic(clamp01(finaleT / 0.28f)) * 0.35f;
+            curLogoW *= stretchX;
+            curLogoH *= stretchY;
+            curLeft = cx - curLogoW * 0.5f;
+            curTop = cy - curLogoH * 0.5f;
+            sAlpha *= (1f - easeOutCubic(clamp01((finaleT - 0.16f) / 0.22f)));
         }
 
         if (sAlpha > 0.01f) {
-            logoRect.set(curLeft, curTop, curLeft + curLogoSz, curTop + curLogoSz);
+            logoRect.set(curLeft, curTop, curLeft + curLogoW, curTop + curLogoH);
             buildSVectorPath(logoRect);
             sPaint.setShader(new LinearGradient(
                     logoRect.left, logoRect.top, logoRect.right, logoRect.bottom,
-                    new int[]{ 0xFFF7E09E, 0xFFD9A441, 0xFFAA7720, 0xFFF2CF7E },
+                    new int[]{ 0xFFFFF4D2, 0xFFD9A441, 0xFFAA7720, 0xFFF2CF7E },
                     new float[]{ 0f, 0.38f, 0.72f, 1f },
                     Shader.TileMode.CLAMP
             ));
@@ -288,20 +327,19 @@ public class TvSurubimIntroView extends View {
             canvas.drawPath(sVectorPath, sPaint);
         }
 
-        // 3. Arco dourado minimalista abaixo do S enquanto a TMDB/Perfis pre-carregam
+        // 3. Arco dourado minimalista abaixo do S durante o pre-carregamento
         if (elapsedMs >= SPINNER_START_MS) {
             float spIn = easeOutCubic((elapsedMs - SPINNER_START_MS) / 360f);
-            float spOut = finaleTriggered ? (1f - easeOutCubic(finaleT / 0.22f)) : 1f;
+            float spOut = finaleTriggered ? (1f - easeOutCubic(clamp01(finaleT / 0.12f))) : 1f;
             float spAlpha = spIn * spOut;
             if (spAlpha > 0.01f) {
                 float r = 16f * dp;
-                float scx = w * 0.5f;
-                float scy = cy + curLogoSz * 0.5f + 32f * dp;
-                spinRect.set(scx - r, scy - r, scx + r, scy + r);
+                float scy = cy + (baseLogo * 1.18f) * 0.5f + 30f * dp;
+                spinRect.set(cx - r, scy - r, cx + r, scy + r);
                 float angle = ((elapsedMs - SPINNER_START_MS) * 0.34f) % 360f;
                 canvas.save();
-                canvas.rotate(angle, scx, scy);
-                spinPaint.setShader(new SweepGradient(scx, scy,
+                canvas.rotate(angle, cx, scy);
+                spinPaint.setShader(new SweepGradient(cx, scy,
                         new int[]{ 0x00E8BC66, 0x44E8BC66, 0xFFF6DA93 },
                         new float[]{ 0f, 0.55f, 1f }));
                 spinPaint.setAlpha(Math.round(spAlpha * 240f));
@@ -310,21 +348,45 @@ public class TvSurubimIntroView extends View {
             }
         }
 
-        // 4. Finale assinatura SURUBIM: cortina vertical dourada/obsidiana abrindo para os lados
+        // 4. 64 feixes luminosos que NASCEM da coluna esticada do proprio S e varrem toda a tela em paralaxe!
         if (finaleTriggered && finaleT > 0.08f) {
-            float ct = clamp01((finaleT - 0.08f) / 0.88f);
-            float spread = easeOutCubic(ct);
-            float fade = (ct < 0.35f) ? easeOutCubic(ct / 0.35f) : (1f - easeOutCubic((ct - 0.35f) / 0.65f));
-            float centerX = w * 0.5f;
-            int count = CURTAIN_COLORS.length;
-            for (int i = 0; i < count; i++) {
-                float normIdx = (i / (float) (count - 1)) * 2f - 1f; // -1 .. +1
-                float rx = centerX + normIdx * (w * 0.54f * spread);
-                float rw = (10f + (i % 3) * 14f) * dp * (0.4f + 1.4f * spread);
-                int baseCol = CURTAIN_COLORS[i];
-                int a = Math.round(fade * ((i % 2 == 0) ? 215f : 155f));
-                ribbonPaint.setColor((baseCol & 0x00FFFFFF) | (a << 24));
-                canvas.drawRect(rx - rw * 0.5f, 0f, rx + rw * 0.5f, h, ribbonPaint);
+            float sBaseHalfW = (baseLogo * 1.18f) * 0.52f;
+            float screenHalfW = w * 0.56f;
+            for (int i = 0; i < RIBBON_COUNT; i++) {
+                float localT = clamp01((finaleT - rDelay[i]) / (0.82f / rSpeed[i]));
+                if (localT <= 0f) continue;
+
+                // Cresce verticalmente de dentro do S ate cobrir 100% da altura da TV
+                float heightT = easeOutCubic(clamp01(localT / 0.28f));
+                float rh = (baseLogo * 1.2f) + (h - baseLogo * 1.2f) * heightT;
+                float ryTop = cy - rh * 0.5f;
+
+                // Expande horizontalmente da posicao exata dentro do S para fora com paralaxe
+                float expandT = easeInOutCubic(localT);
+                float xStart = cx + rOriginNorm[i] * sBaseHalfW * 2f;
+                float xEnd = cx + rTargetNorm[i] * screenHalfW;
+                float rx = xStart + (xEnd - xStart) * expandT;
+
+                // Largura respira e cresce conforme se aproxima da lente da camera
+                float rw = rWidthDp[i] * dp * (0.35f + 1.85f * expandT);
+
+                // Alpha nasce suave junto com o S esticado, brilha forte no meio e dissolve limpamente no fim
+                float aIn = easeOutCubic(clamp01(localT / 0.18f));
+                float aOut = 1f - easeInOutCubic(clamp01((finaleT - 0.64f) / 0.36f));
+                float alpha = aIn * aOut;
+                if (alpha <= 0.01f) continue;
+
+                int c = rColor[i];
+                int aInt = Math.round(alpha * 245f);
+                int cCore = (c & 0x00FFFFFF) | (aInt << 24);
+                int cEdge = (c & 0x00FFFFFF) | (Math.round(aInt * 0.25f) << 24);
+                ribbonPaint.setShader(new LinearGradient(
+                        rx, ryTop, rx, ryTop + rh,
+                        new int[]{ cEdge, cCore, cCore, cEdge },
+                        new float[]{ 0f, 0.24f, 0.76f, 1f },
+                        Shader.TileMode.CLAMP
+                ));
+                canvas.drawRect(rx - rw * 0.5f, ryTop, rx + rw * 0.5f, ryTop + rh, ribbonPaint);
             }
         }
 
