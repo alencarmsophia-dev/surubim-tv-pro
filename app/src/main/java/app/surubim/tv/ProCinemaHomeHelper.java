@@ -2327,8 +2327,8 @@ public class ProCinemaHomeHelper {
                 TmdbClient.fetchDetails(act, it.type, cleanName, it.grp, d -> {
                     if (isHeroCandidate) {
                         TmdbClient.prefetchTitleLogoAsync(act, it.type, cleanName, it.grp);
-                        if (d != null && d.backdropUrl != null && !d.backdropUrl.isEmpty()) {
-                            loadHdBackdrop(d.backdropUrl, null, false, latch::countDown);
+                        if (d != null && d.backdrop != null && !d.backdrop.isEmpty()) {
+                            loadHdBackdrop(d.backdrop, null, false, latch::countDown);
                             return;
                         }
                     }
