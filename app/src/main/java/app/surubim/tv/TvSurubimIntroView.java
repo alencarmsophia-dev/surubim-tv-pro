@@ -33,7 +33,7 @@ public class TvSurubimIntroView extends View {
     private static final float GLIDE_START_MS = 1620f;
     private static final float GLIDE_DUR_MS = 820f;
     private static final float SPINNER_START_MS = 2500f;
-    private static final float FINALE_DUR_MS = 920f;
+    private static final float FINALE_DUR_MS = 1450f;
 
     // Poligonos vetoriais oficiais do S-Peixe Play SURUBIM (5 pecas, nitidez infinita em 720p/1080p/4K)
     private static final float[][] PIECE_POLYS = {
@@ -67,7 +67,7 @@ public class TvSurubimIntroView extends View {
     private boolean finaleTriggered = false;
     private boolean finaleDoneFired = false;
     private Runnable onFinaleDone;
-    private MediaPlayer soundPlayer;
+    private static MediaPlayer sActiveAudio;
 
     public TvSurubimIntroView(Context ctx) {
         super(ctx);
@@ -104,35 +104,36 @@ public class TvSurubimIntroView extends View {
 
     public void stopIntro() {
         running = false;
-        releaseAudio();
+        // Nao interrompe o audio: deixa a cauda sonora continuar suavemente dentro do Seletor de Perfis!
     }
 
     private void playSignatureAudio() {
         try {
-            releaseAudio();
+            releaseStaticAudio();
             Context ctx = getContext();
             if (ctx == null) return;
             int rawId = ctx.getResources().getIdentifier("surubim_intro_cinema", "raw", ctx.getPackageName());
             if (rawId == 0) return;
-            soundPlayer = MediaPlayer.create(ctx.getApplicationContext(), rawId);
-            if (soundPlayer != null) {
-                soundPlayer.setVolume(0.85f, 0.85f);
-                soundPlayer.setOnCompletionListener(mp -> releaseAudio());
-                soundPlayer.setOnErrorListener((mp, what, extra) -> { releaseAudio(); return true; });
-                soundPlayer.start();
+            final MediaPlayer mp = MediaPlayer.create(ctx.getApplicationContext(), rawId);
+            if (mp != null) {
+                sActiveAudio = mp;
+                mp.setVolume(0.88f, 0.88f);
+                mp.setOnCompletionListener(done -> releaseStaticAudio());
+                mp.setOnErrorListener((errMp, what, extra) -> { releaseStaticAudio(); return true; });
+                mp.start();
             }
         } catch (Throwable ignored) {
-            releaseAudio();
+            releaseStaticAudio();
         }
     }
 
-    private void releaseAudio() {
-        if (soundPlayer != null) {
+    private static void releaseStaticAudio() {
+        if (sActiveAudio != null) {
             try {
-                if (soundPlayer.isPlaying()) soundPlayer.stop();
-                soundPlayer.release();
+                if (sActiveAudio.isPlaying()) sActiveAudio.stop();
+                sActiveAudio.release();
             } catch (Throwable ignored) {}
-            soundPlayer = null;
+            sActiveAudio = null;
         }
     }
 

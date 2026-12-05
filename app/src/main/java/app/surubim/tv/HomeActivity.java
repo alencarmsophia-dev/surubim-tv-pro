@@ -360,7 +360,6 @@ public class HomeActivity extends AppCompatActivity {
                     if (isFinishing() || isDestroyed()) return;
                     introFinished = true;
                     introView.stopIntro();
-                    introView.setVisibility(View.GONE);
                     if (hasProfiles) {
                         profilePickedThisSession = true;
                         ProfilePickerHelper.showStartupPickerDialog(
@@ -373,20 +372,27 @@ public class HomeActivity extends AppCompatActivity {
                                 },
                                 () -> { refreshProfileBadge(); revealHomeSmooth(); }
                         );
+                        // Dissolve suavemente o overlay da vinheta (650ms) sem cortar o audio nem dar corte seco
+                        introView.animate().alpha(0f).setDuration(650L).withEndAction(() -> {
+                            introView.setVisibility(View.GONE);
+                        }).start();
                     } else {
-                        revealHomeSmooth();
+                        introView.animate().alpha(0f).setDuration(650L).withEndAction(() -> {
+                            introView.setVisibility(View.GONE);
+                            revealHomeSmooth();
+                        }).start();
                     }
                 });
             };
 
-            // Tempo minimo para ver marca completa -> retracao -> S centralizado + arco dourado (3.7s)
+            // Tempo ideal (~7.3s no S centralizado + arco dourado) para pre-carregar TMDB, banners e logos da Home sem sobrecarga
             clockHandler.postDelayed(() -> {
                 minBeatDone[0] = true;
                 maybeLaunchFinale.run();
-            }, 3700L);
+            }, 9800L);
 
             if (hasProfiles) {
-                ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 6800L, () -> {
+                ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 11800L, () -> {
                     bannerReady[0] = true;
                     maybeLaunchFinale.run();
                 });
