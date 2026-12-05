@@ -44,6 +44,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -2179,22 +2181,13 @@ public class ProCinemaHomeHelper {
                 ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(act);
                 String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "Principal";
                 tvSyncProfileBadge.setText("Perfil: " + pName + "  ·  Preparo único do 1º acesso");
-                tvSyncTitle.setText("Preparando sua experiência");
-                tvSyncSub.setText("Este carregamento acontece apenas na primeira vez. Nas próximas entradas, tudo abre instantaneamente.");
+                tvSyncTitle.setText("Baixando seu catálogo");
+                tvSyncSub.setText("Carregamento único do primeiro acesso. Aguarde enquanto preparamos tudo para você.");
                 updateSyncBar(5);
                 tvCountMovies.setText("0");
                 tvCountSeries.setText("0");
                 tvCountLive.setText("0");
-
-                // Carrega backdrop HD cinematográfico ao fundo com Ken Burns bem suave
-                TmdbClient.fetchFirstTrendingBackdropUrl(act, hdUrl -> {
-                    if (hdUrl != null && !hdUrl.isEmpty() && syncOverlay.getVisibility() == View.VISIBLE) {
-                        loadHdBackdrop(hdUrl, ivSyncBackdrop, true, () -> {
-                            ivSyncBackdrop.setAlpha(0.38f);
-                            ivSyncBackdrop.animate().scaleX(1.07f).scaleY(1.07f).setDuration(18000L).start();
-                        });
-                    }
-                });
+                if (ivSyncBackdrop != null) ivSyncBackdrop.setVisibility(View.GONE);
 
                 handler.removeCallbacks(syncTipTick);
                 handler.postDelayed(syncTipTick, 4800L);
@@ -2232,8 +2225,9 @@ public class ProCinemaHomeHelper {
                         if (fullLock) {
                             db.importAllInSinglePass(url, sz, (mCnt, sCnt, lCnt, pct, stage) -> handler.post(() -> {
                                 if (act.isFinishing() || act.isDestroyed()) return;
-                                tvSyncTitle.setText(stage);
-                                updateSyncBar(pct);
+                                tvSyncTitle.setText("Baixando seu catálogo");
+                                int scaled = 5 + Math.round((Math.max(0, Math.min(100, pct)) / 100f) * 53f);
+                                updateSyncBar(scaled);
                                 tvCountMovies.setText(String.format(Locale.getDefault(), "%,d", mCnt).replace(',', '.'));
                                 tvCountSeries.setText(String.format(Locale.getDefault(), "%,d", sCnt).replace(',', '.'));
                                 tvCountLive.setText(String.format(Locale.getDefault(), "%,d", lCnt).replace(',', '.'));
@@ -2244,6 +2238,9 @@ public class ProCinemaHomeHelper {
                                     .putBoolean("loaded_2", true)
                                     .putInt("version", ver)
                                     .apply();
+
+                            // Etapa 2 minimalista: Organizando capas, banners e logos TMDB com suavidade (sem pesar a API)
+                            warmUpFirstHomeVisualsGentle(db);
                         } else {
                             int[] order = { 1, 2, 0 };
                             String[] names = { "Filmes", "Séries", "Canais" };
@@ -2276,8 +2273,9 @@ public class ProCinemaHomeHelper {
                     if (act.isFinishing() || act.isDestroyed()) return;
                     if (tvBgSyncPill != null) tvBgSyncPill.setVisibility(View.GONE);
                     if (success) {
+                        if (fullLock) updateSyncBar(100);
                         loadRowsAsync();
-                        handler.postDelayed(this::finishOnboardingToHome, 650L);
+                        handler.postDelayed(this::finishOnboardingToHome, fullLock ? 950L : 500L);
                     } else if (fullLock && syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
                         tvSyncTitle.setText("Conexão interrompida");
                         tvSyncSub.setText("Não foi possível concluir o download (" + errMsg + "). Verifique a internet e tente novamente.");
@@ -2291,6 +2289,64 @@ public class ProCinemaHomeHelper {
                 });
             }
         }, "SurubimCatalogImport").start();
+    }
+
+
+    /**
+     * Etapa 2 do primeiro acesso: mantem a tela minimalista exibindo "Organizando seu cinema"
+     * enquanto pre-carrega suavemente (sem sobrecarregar a API TMDB) os banners HD, logos PNG
+     * e capas iniciais para a Home abrir 100% montada e organizada.
+     */
+    private void warmUpFirstHomeVisualsGentle(final CatalogDb db) {
+        if (db == null || act.isFinishing() || act.isDestroyed()) return;
+        handler.post(() -> {
+            if (act.isFinishing() || act.isDestroyed()) return;
+            handler.removeCallbacks(syncTipTick);
+            tvSyncTitle.setText("Organizando seu cinema");
+            tvSyncSub.setText("Carregando banners em alta definição, logomarcas e capas iniciais...");
+            updateSyncBar(60);
+        });
+        try {
+            LinkedHashSet<String> used = new LinkedHashSet<>();
+            List<CatalogDb.Item> movies = pickCuratedItems(db, 1, 6, used);
+            List<CatalogDb.Item> series = pickCuratedItems(db, 2, 6, used);
+            List<CatalogDb.Item> batch = new ArrayList<>();
+            int maxPairs = Math.max(movies.size(), series.size());
+            for (int i = 0; i < maxPairs; i++) {
+                if (i < movies.size()) batch.add(movies.get(i));
+                if (i < series.size()) batch.add(series.get(i));
+            }
+            int total = Math.min(batch.size(), 10);
+            long deadline = System.currentTimeMillis() + 18000L;
+            for (int i = 0; i < total; i++) {
+                if (act.isFinishing() || act.isDestroyed() || System.currentTimeMillis() > deadline) break;
+                final CatalogDb.Item it = batch.get(i);
+                final String cleanName = (it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
+                final boolean isHeroCandidate = (i < 4);
+                final CountDownLatch latch = new CountDownLatch(1);
+                TmdbClient.fetchDetails(act, it.type, cleanName, it.grp, d -> {
+                    if (isHeroCandidate) {
+                        TmdbClient.prefetchTitleLogoAsync(act, it.type, cleanName, it.grp);
+                        if (d != null && d.backdropUrl != null && !d.backdropUrl.isEmpty()) {
+                            loadHdBackdrop(d.backdropUrl, null, false, latch::countDown);
+                            return;
+                        }
+                    }
+                    latch.countDown();
+                });
+                try { latch.await(2600L, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+                final int pctNow = 62 + Math.round(((i + 1) / (float) Math.max(1, total)) * 36f);
+                final String stepSub = (i < 4)
+                        ? "Preparando banners principais e logomarcas em HD..."
+                        : "Organizando fileiras de filmes e séries...";
+                handler.post(() -> {
+                    if (act.isFinishing() || act.isDestroyed()) return;
+                    tvSyncSub.setText(stepSub);
+                    updateSyncBar(pctNow);
+                });
+                try { Thread.sleep(110L); } catch (InterruptedException ignored) {}
+            }
+        } catch (Throwable ignored) {}
     }
 
     private void updateSyncBar(int pct) {

@@ -78,6 +78,7 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        QrBitmapHelper.init(this);
         buildUi();
         checkVersionAsync();
         checkTvAppUpdateAsync();

@@ -259,6 +259,12 @@ public class QrBitmapHelper {
 
     private static Bitmap getLogoBitmap() {
         if (sCachedLogo != null && !sCachedLogo.isRecycled()) return sCachedLogo;
+        if (sAppCtx == null) {
+            try {
+                Object app = Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);
+                if (app instanceof Context) sAppCtx = ((Context) app).getApplicationContext();
+            } catch (Throwable ignored) {}
+        }
         if (sAppCtx == null) return null;
         try {
             int resId = sAppCtx.getResources().getIdentifier("surubim_s_qr_mark", "drawable", sAppCtx.getPackageName());
