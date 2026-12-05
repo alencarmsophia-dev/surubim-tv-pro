@@ -191,12 +191,18 @@ public class SeriesActivity extends AppCompatActivity {
         btnClear = makeStackBtn("✕  LIMPAR PROGRESSO", false);
         btnClear.setVisibility(View.GONE);
         btnClear.setOnClickListener(v -> {
-            String fb = allEpisodes.isEmpty() ? "" : allEpisodes.get(0).url;
-            CatalogDb.get(this).clearProgressForSeries(seriesName, fb);
-            CloudSyncHelper.pushAsync(this);
-            Toast.makeText(this, "Progresso da série limpo.", Toast.LENGTH_SHORT).show();
-            loadEpisodesAsync();
-            btnResume.requestFocus();
+            final String fb = allEpisodes.isEmpty() ? "" : allEpisodes.get(0).url;
+            final String targetSeries = seriesName;
+            AppExecutors.io(() -> {
+                CatalogDb.get(this).clearProgressForSeries(targetSeries, fb);
+                CloudSyncHelper.pushAsync(this);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Progresso da série limpo.", Toast.LENGTH_SHORT).show();
+                    loadEpisodesAsync();
+                    btnResume.requestFocus();
+                });
+            });
         });
         LinearLayout.LayoutParams b4Lp = new LinearLayout.LayoutParams(dp(248), dp(44));
         b4Lp.topMargin = dp(10);
@@ -782,10 +788,16 @@ public class SeriesActivity extends AppCompatActivity {
     }
 
     private void toggleFav() {
-        boolean nowFav = CatalogDb.get(this).toggleFavorite(buildFavItem(allEpisodes));
-        CloudSyncHelper.pushAsync(this);
-        btnFav.setText(nowFav ? "★  NA MINHA LISTA" : "+  MINHA LISTA");
-        Toast.makeText(this, nowFav ? "Adicionada à Minha Lista" : "Removida da Minha Lista", Toast.LENGTH_SHORT).show();
+        final CatalogDb.Item favItem = buildFavItem(allEpisodes);
+        AppExecutors.io(() -> {
+            final boolean nowFav = CatalogDb.get(this).toggleFavorite(favItem);
+            CloudSyncHelper.pushAsync(this);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                btnFav.setText(nowFav ? "★  NA MINHA LISTA" : "+  MINHA LISTA");
+                Toast.makeText(this, nowFav ? "Adicionada à Minha Lista" : "Removida da Minha Lista", Toast.LENGTH_SHORT).show();
+            });
+        });
     }
 
     private TextView makeStackBtn(String text, final boolean primary) {

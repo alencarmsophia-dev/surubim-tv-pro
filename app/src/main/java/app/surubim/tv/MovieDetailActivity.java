@@ -193,11 +193,17 @@ public class MovieDetailActivity extends AppCompatActivity {
         btnClearProg = makeStackBtn("✕  Limpar progresso", false);
         btnClearProg.setVisibility(View.GONE);
         btnClearProg.setOnClickListener(v -> {
-            CatalogDb.get(this).clearProgress(movieUrl);
-            CloudSyncHelper.pushAsync(this);
-            Toast.makeText(this, "Progresso limpo.", Toast.LENGTH_SHORT).show();
-            refreshButtons();
-            btnPlay.requestFocus();
+            final String targetUrl = movieUrl;
+            AppExecutors.io(() -> {
+                CatalogDb.get(this).clearProgress(targetUrl);
+                CloudSyncHelper.pushAsync(this);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Progresso limpo.", Toast.LENGTH_SHORT).show();
+                    refreshButtons();
+                    btnPlay.requestFocus();
+                });
+            });
         });
         LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(dp(250), dp(44));
         b3Lp.topMargin = dp(10);
@@ -379,10 +385,16 @@ public class MovieDetailActivity extends AppCompatActivity {
     }
 
     private void toggleFav() {
-        boolean nowFav = CatalogDb.get(this).toggleFavorite(buildItem());
-        CloudSyncHelper.pushAsync(this);
-        btnFav.setText(nowFav ? "★  Na Minha Lista" : "+  Minha Lista");
-        Toast.makeText(this, nowFav ? "Adicionado à Minha Lista" : "Removido da Minha Lista", Toast.LENGTH_SHORT).show();
+        final CatalogDb.Item favItem = buildItem();
+        AppExecutors.io(() -> {
+            final boolean nowFav = CatalogDb.get(this).toggleFavorite(favItem);
+            CloudSyncHelper.pushAsync(this);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                btnFav.setText(nowFav ? "★  Na Minha Lista" : "+  Minha Lista");
+                Toast.makeText(this, nowFav ? "Adicionado à Minha Lista" : "Removido da Minha Lista", Toast.LENGTH_SHORT).show();
+            });
+        });
     }
 
     private void launchPlayer() {

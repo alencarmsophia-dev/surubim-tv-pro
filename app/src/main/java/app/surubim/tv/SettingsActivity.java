@@ -78,7 +78,7 @@ public class SettingsActivity extends AppCompatActivity {
         top.addView(title);
         root.addView(top);
 
-        // Corpo em 2 colunas: Opções de IPTV (esquerda) + Conta & Sistema (direita)
+        // Corpo em 2 colunas: Opções de Streaming (esquerda) + Conta & Sistema (direita)
         LinearLayout cols = new LinearLayout(this);
         cols.setOrientation(LinearLayout.HORIZONTAL);
         root.addView(cols, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
