@@ -962,6 +962,7 @@ public class ProfilePickerHelper {
                 avatarFocusBox.setOnKeyListener((v, keyCode, ev) -> {
                     if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                         pencilBtn.setFocusable(true);
+                if (Build.VERSION.SDK_INT >= 26) pencilBtn.setDefaultFocusHighlightEnabled(false);
                         pencilBtn.requestFocus();
                         return true;
                     }

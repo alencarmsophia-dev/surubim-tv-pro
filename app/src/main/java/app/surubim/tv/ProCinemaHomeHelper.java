@@ -357,7 +357,7 @@ public class ProCinemaHomeHelper {
         LinearLayout heroInfo = heroInfoBox;
         heroInfo.setOrientation(LinearLayout.VERTICAL);
         heroInfo.setGravity(Gravity.BOTTOM);
-        heroInfo.setPadding(dp(26), dp(20), dp(36), dp(22));
+        heroInfo.setPadding(dp(40), dp(20), dp(36), dp(22));
         heroInfo.setClipChildren(false);
         heroInfo.setClipToPadding(false);
 
@@ -686,7 +686,7 @@ public class ProCinemaHomeHelper {
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.GONE);
             if (dotsRow != null) dotsRow.setVisibility(View.GONE);
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
-            if (heroInfoBox != null) heroInfoBox.setPadding(dp(26), dp(12), dp(36), dp(14));
+            if (heroInfoBox != null) heroInfoBox.setPadding(dp(40), dp(12), dp(36), dp(14));
             if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
                 ivHeroLogo.getLayoutParams().width = dp(245);
                 ivHeroLogo.getLayoutParams().height = dp(54);
@@ -696,7 +696,7 @@ public class ProCinemaHomeHelper {
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.VISIBLE);
             if (dotsRow != null) dotsRow.setVisibility(View.VISIBLE);
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(3);
-            if (heroInfoBox != null) heroInfoBox.setPadding(dp(26), dp(20), dp(36), dp(22));
+            if (heroInfoBox != null) heroInfoBox.setPadding(dp(40), dp(20), dp(36), dp(22));
             if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
                 ivHeroLogo.getLayoutParams().width = dp(330);
                 ivHeroLogo.getLayoutParams().height = dp(74);
@@ -2046,9 +2046,9 @@ public class ProCinemaHomeHelper {
         }
         top10Section.setVisibility(View.VISIBLE);
 
-        final int collapsedW = dp(152);
-        final int expandedW = dp(324);
-        final int cardH = dp(224);
+        final int collapsedW = dp(144);
+        final int expandedW = dp(312);
+        final int cardH = dp(214);
 
         // Espaço generoso à direita para o #10 expandir inteiro sem nunca cortar!
         top10Row.setPadding(dp(6), dp(14), dp(210), dp(16));
@@ -2847,16 +2847,26 @@ public class ProCinemaHomeHelper {
 
         final Runnable paint = () -> {
             boolean f = btn.hasFocus();
-            GradientDrawable gd = new GradientDrawable();
-            gd.setCornerRadius(dp(10));
-            if (primary) {
-                gd.setColor(Color.parseColor(f ? "#FFFFFF" : "#263145"));
-                gd.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#44FFFFFF"));
-                btn.setTextColor(Color.parseColor(f ? "#05070C" : "#F8FAFC"));
+            boolean kids = ProfileManager.isKidsMode(act);
+            GradientDrawable gd;
+            if (primary && f) {
+                gd = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        kids ? new int[]{ Color.parseColor("#7DD3FC"), Color.parseColor("#2DD4BF") }
+                             : new int[]{ Color.parseColor("#F6D98E"), Color.parseColor("#D9A441") });
+                gd.setCornerRadius(dp(24));
+                btn.setTextColor(Color.parseColor("#05070C"));
             } else {
-                gd.setColor(Color.parseColor(f ? "#38FFFFFF" : "#1AFFFFFF"));
-                gd.setStroke(dp(1), Color.parseColor(f ? "#CCFFFFFF" : "#2EFFFFFF"));
-                btn.setTextColor(Color.parseColor("#F8FAFC"));
+                gd = new GradientDrawable();
+                gd.setCornerRadius(dp(24));
+                if (primary) {
+                    gd.setColor(Color.parseColor(kids ? "#2238BDF8" : "#1FE5B85C"));
+                    gd.setStroke(dp(1), Color.parseColor(kids ? "#887DD3FC" : "#80E5B85C"));
+                    btn.setTextColor(Color.parseColor(kids ? "#E0F2FE" : "#FDF8EC"));
+                } else {
+                    gd.setColor(Color.parseColor(f ? "#24FFFFFF" : "#12FFFFFF"));
+                    gd.setStroke(dp(1), Color.parseColor(f ? (kids ? "#7DD3FC" : "#E5B85C") : "#24FFFFFF"));
+                    btn.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#CBD5E1"));
+                }
             }
             btn.setBackground(gd);
         };

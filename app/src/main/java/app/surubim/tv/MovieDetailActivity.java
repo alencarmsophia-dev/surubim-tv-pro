@@ -180,13 +180,13 @@ public class MovieDetailActivity extends AppCompatActivity {
 
         btnPlay = makeStackBtn("▶  Assistir", true);
         btnPlay.setOnClickListener(v -> launchPlayer());
-        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(dp(250), dp(46));
+        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(dp(256), dp(46));
         b1Lp.topMargin = dp(8);
         col.addView(btnPlay, b1Lp);
 
         btnFav = makeStackBtn("+  Minha Lista", false);
         btnFav.setOnClickListener(v -> toggleFav());
-        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(dp(250), dp(44));
+        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(dp(256), dp(44));
         b2Lp.topMargin = dp(10);
         col.addView(btnFav, b2Lp);
 
@@ -205,7 +205,7 @@ public class MovieDetailActivity extends AppCompatActivity {
                 });
             });
         });
-        LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(dp(250), dp(44));
+        LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(dp(256), dp(44));
         b3Lp.topMargin = dp(10);
         col.addView(btnClearProg, b3Lp);
 

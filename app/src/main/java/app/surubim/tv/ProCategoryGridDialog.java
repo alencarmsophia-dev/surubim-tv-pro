@@ -199,6 +199,7 @@ public class ProCategoryGridDialog {
             card.setFocusableInTouchMode(true);
             card.setClickable(true);
             card.setPadding(dp(act, 2), dp(act, 2), dp(act, 2), dp(act, 2));
+            if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
             styleCard(act, card, false);
 
             ImageView iv = new ImageView(act);

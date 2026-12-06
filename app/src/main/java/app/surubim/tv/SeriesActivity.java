@@ -205,7 +205,7 @@ public class SeriesActivity extends AppCompatActivity {
                 });
             });
         });
-        LinearLayout.LayoutParams b4Lp = new LinearLayout.LayoutParams(dp(248), dp(44));
+        LinearLayout.LayoutParams b4Lp = new LinearLayout.LayoutParams(dp(256), dp(44));
         b4Lp.topMargin = dp(10);
         col.addView(btnClear, b4Lp);
 
@@ -519,14 +519,20 @@ public class SeriesActivity extends AppCompatActivity {
         // Corpo em 2 colunas: Temporadas (esquerda) + Episódios (direita)
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // --- COLUNA ESQUERDA: TEMPORADAS ---
         ScrollView sScroll = new ScrollView(this);
         sScroll.setVerticalScrollBarEnabled(false);
+        sScroll.setClipChildren(false);
+        sScroll.setClipToPadding(false);
         final LinearLayout sCol = new LinearLayout(this);
         sCol.setOrientation(LinearLayout.VERTICAL);
-        sCol.setPadding(0, dp(4), dp(22), dp(16));
+        sCol.setClipChildren(false);
+        sCol.setClipToPadding(false);
+        sCol.setPadding(dp(2), dp(4), dp(22), dp(16));
         sScroll.addView(sCol);
         body.addView(sScroll, new LinearLayout.LayoutParams(dp(232), ViewGroup.LayoutParams.MATCH_PARENT));
 

@@ -1057,6 +1057,7 @@ public class HomeActivity extends AppCompatActivity {
         btnClose.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         btnClose.setTextColor(Color.parseColor("#120E08"));
         btnClose.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnClose.setDefaultFocusHighlightEnabled(false);
         btnClose.setClickable(true);
         GradientDrawable bCloseBg = new GradientDrawable();
         bCloseBg.setColor(Color.parseColor("#D9A441"));
@@ -1075,6 +1076,7 @@ public class HomeActivity extends AppCompatActivity {
         btnRenew.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         btnRenew.setTextColor(Color.parseColor("#E6ECF6"));
         btnRenew.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnRenew.setDefaultFocusHighlightEnabled(false);
         btnRenew.setClickable(true);
         GradientDrawable bRenBg = new GradientDrawable();
         bRenBg.setColor(Color.parseColor("#151C2C"));

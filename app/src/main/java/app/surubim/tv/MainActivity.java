@@ -205,6 +205,7 @@ public class MainActivity extends AppCompatActivity {
         btnGoSearch.setPadding(dp(8), dp(8), dp(8), dp(8));
         btnGoSearch.setColorFilter(Color.parseColor("#9AA6BC"), PorterDuff.Mode.SRC_IN);
         btnGoSearch.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnGoSearch.setDefaultFocusHighlightEnabled(false);
         btnGoSearch.setNextFocusLeftId(searchId);
         btnGoSearch.setNextFocusRightId(clrId);
         btnGoSearch.setOnFocusChangeListener((v, has) -> {
@@ -224,6 +225,7 @@ public class MainActivity extends AppCompatActivity {
         btnClrSearch.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         btnClrSearch.setBackgroundColor(Color.TRANSPARENT);
         btnClrSearch.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnClrSearch.setDefaultFocusHighlightEnabled(false);
         btnClrSearch.setVisibility(View.GONE);
         btnClrSearch.setNextFocusLeftId(goId);
         btnClrSearch.setOnFocusChangeListener((v, has) -> {
