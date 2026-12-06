@@ -264,14 +264,12 @@ public class ProCinemaHomeHelper {
         heroImgLayer.setClipChildren(true);
         heroImgLayer.setClipToPadding(true);
 
-        ivHeroBg = new ImageView(act);
-        ivHeroBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ivHeroBg = new FocalCropImageView(act, 0.24f);
         ivHeroBg.setAlpha(0f);
         heroImgLayer.addView(ivHeroBg, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        ivHeroBgB = new ImageView(act);
-        ivHeroBgB.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ivHeroBgB = new FocalCropImageView(act, 0.24f);
         ivHeroBgB.setAlpha(0f);
         heroImgLayer.addView(ivHeroBgB, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -3014,6 +3012,58 @@ public class ProCinemaHomeHelper {
             }
             return false;
         };
+    }
+
+    /**
+     * ImageView de enquadramento cinematográfico (horizontal centralizado, foco vertical elevado em ~24%):
+     * evita cortar cabeças/rostos no topo do banner quando o palco Hero está compacto.
+     */
+    private static final class FocalCropImageView extends ImageView {
+        private final float verticalBias;
+        private final android.graphics.Matrix m = new android.graphics.Matrix();
+
+        FocalCropImageView(android.content.Context ctx, float verticalBias) {
+            super(ctx);
+            this.verticalBias = verticalBias;
+            setScaleType(ScaleType.MATRIX);
+        }
+
+        @Override
+        protected boolean setFrame(int l, int t, int r, int b) {
+            boolean changed = super.setFrame(l, t, r, b);
+            applyFocalMatrix();
+            return changed;
+        }
+
+        @Override
+        public void setImageDrawable(android.graphics.drawable.Drawable drawable) {
+            super.setImageDrawable(drawable);
+            applyFocalMatrix();
+        }
+
+        @Override
+        public void setImageBitmap(android.graphics.Bitmap bm) {
+            super.setImageBitmap(bm);
+            applyFocalMatrix();
+        }
+
+        private void applyFocalMatrix() {
+            android.graphics.drawable.Drawable d = getDrawable();
+            if (d == null) return;
+            int dw = d.getIntrinsicWidth();
+            int dh = d.getIntrinsicHeight();
+            int vw = getWidth() - getPaddingLeft() - getPaddingRight();
+            int vh = getHeight() - getPaddingTop() - getPaddingBottom();
+            if (dw <= 0 || dh <= 0 || vw <= 0 || vh <= 0) return;
+
+            float scale = Math.max((float) vw / (float) dw, (float) vh / (float) dh);
+            float dx = (vw - dw * scale) * 0.5f;
+            float dy = (vh - dh * scale) * verticalBias;
+            m.reset();
+            m.setScale(scale, scale);
+            m.postTranslate(dx, dy);
+            setImageMatrix(m);
+        }
     }
 
     private int dp(int v) {
