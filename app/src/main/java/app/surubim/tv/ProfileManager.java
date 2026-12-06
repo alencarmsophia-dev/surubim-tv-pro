@@ -21,10 +21,11 @@ public class ProfileManager {
         public String user;
         public String pass;
         public boolean isBase;
+        public boolean isKids;
         public String avatar;
     }
 
-    public static final String[] COLORS = { "gold", "sapphire", "emerald", "ruby", "amethyst" };
+    public static final String[] COLORS = { "gold", "sapphire", "emerald", "ruby", "amethyst", "kids" };
     public static final String[] AVATARS = { "lion", "astro", "cat", "fox", "robot", "owl", "mono" };
 
     private static final Pattern PATH_CREDS = Pattern.compile(
@@ -33,6 +34,7 @@ public class ProfileManager {
     );
 
     public static int primaryColor(String key) {
+        if ("kids".equals(key)) return Color.parseColor("#38BDF8");
         if ("sapphire".equals(key)) return Color.parseColor("#3B82F6");
         if ("emerald".equals(key)) return Color.parseColor("#10B981");
         if ("ruby".equals(key)) return Color.parseColor("#E11D48");
@@ -41,6 +43,7 @@ public class ProfileManager {
     }
 
     public static int accentLightColor(String key) {
+        if ("kids".equals(key)) return Color.parseColor("#7DD3FC");
         if ("sapphire".equals(key)) return Color.parseColor("#93C5FD");
         if ("emerald".equals(key)) return Color.parseColor("#6EE7B7");
         if ("ruby".equals(key)) return Color.parseColor("#FDA4AF");
@@ -49,6 +52,7 @@ public class ProfileManager {
     }
 
     public static int darkSurfaceColor(String key) {
+        if ("kids".equals(key)) return Color.parseColor("#071E33");
         if ("sapphire".equals(key)) return Color.parseColor("#0D182B");
         if ("emerald".equals(key)) return Color.parseColor("#0A1D16");
         if ("ruby".equals(key)) return Color.parseColor("#210C12");
@@ -84,7 +88,9 @@ public class ProfileManager {
                 p.user = o.optString("u", "");
                 p.pass = o.optString("p", "");
                 p.isBase = o.optBoolean("is_base", i == 0);
-                                p.avatar = getAvatarId(ctx, p.id);
+                p.isKids = o.optBoolean("is_kids", false);
+                if (p.isKids) p.color = "kids";
+                p.avatar = getAvatarId(ctx, p.id);
 if (!p.user.isEmpty() && !p.pass.isEmpty()) out.add(p);
             }
         } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
@@ -107,6 +113,12 @@ if (!p.user.isEmpty() && !p.pass.isEmpty()) out.add(p);
         String id = getActiveProfileId(ctx);
         for (Profile p : list) if (id.equals(p.id)) return p;
         return list.get(0);
+    }
+
+    public static boolean isKidsMode(Context ctx) {
+        if (ctx == null) return false;
+        Profile p = getActiveProfile(ctx);
+        return p != null && p.isKids;
     }
 
     /**

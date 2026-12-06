@@ -230,7 +230,8 @@ public class HomeActivity extends AppCompatActivity {
                 } else if ("mylist".equals(key)) {
                     if (proSidebar != null) proSidebar.setExpanded(false);
                     AppExecutors.io(() -> {
-                        final java.util.List<CatalogDb.Item> favs = CatalogDb.get(HomeActivity.this).getFavorites();
+                        final java.util.List<CatalogDb.Item> rawFavs = CatalogDb.get(HomeActivity.this).getFavorites();
+                        final java.util.List<CatalogDb.Item> favs = KidsContentFilter.filterList(HomeActivity.this, rawFavs);
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
                             if (favs == null || favs.isEmpty()) {
@@ -244,6 +245,7 @@ public class HomeActivity extends AppCompatActivity {
                         });
                     });
                 } else if ("sports".equals(key)) {
+                    if (ProfileManager.isKidsMode(HomeActivity.this)) return;
                     TvSportsHubHelper.open(HomeActivity.this);
                 } else if ("settings".equals(key)) {
                     startActivity(new Intent(HomeActivity.this, SettingsActivity.class));
@@ -252,6 +254,7 @@ public class HomeActivity extends AppCompatActivity {
                     ProfilePickerHelper.showPickerDialog(HomeActivity.this, () -> {
                         refreshProfileBadge();
                         refreshContinueWatching();
+                        if (proHome != null) proHome.loadRowsAsync();
                     });
                 }
             }
@@ -289,7 +292,7 @@ public class HomeActivity extends AppCompatActivity {
                 i.putExtra("category_type", type);
                 startActivity(i);
             }
-            @Override public void onOpenSports() { TvSportsHubHelper.open(HomeActivity.this); }
+            @Override public void onOpenSports() { if (!ProfileManager.isKidsMode(HomeActivity.this)) TvSportsHubHelper.open(HomeActivity.this); }
             @Override public void onOpenPair() { showPairCodeModal(); }
             @Override public void onOpenContinueItem(CatalogDb.Item it) { openContinueItem(it); }
             @Override public void onOpenDetails(CatalogDb.Item it) { openContentDetails(it); }
@@ -391,6 +394,7 @@ public class HomeActivity extends AppCompatActivity {
                                     refreshHeader();
                                     refreshProfileBadge();
                                     refreshContinueWatching();
+                                    if (proHome != null) proHome.loadRowsAsync();
                                     revealHomeSmooth();
                                 },
                                 () -> { refreshProfileBadge(); revealHomeSmooth(); }

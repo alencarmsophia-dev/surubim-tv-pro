@@ -897,8 +897,8 @@ public class ProfilePickerHelper {
 
                 // Nome do perfil (aparece nítido ao lado direito quando focado)
                 final TextView tvName = new TextView(act);
-                tvName.setText(pr.name);
-                tvName.setTextColor(Color.parseColor("#FFFFFF"));
+                tvName.setText(pr.isKids ? (pr.name + "  ·  KIDS") : pr.name);
+                tvName.setTextColor(Color.parseColor(pr.isKids ? "#7DD3FC" : "#FFFFFF"));
                 tvName.setTextSize(21f);
                 tvName.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 tvName.setShadowLayer(12f, 0f, 2f, Color.parseColor("#CC000000"));

@@ -182,28 +182,29 @@ public class ProSearchDialog {
             pendingRun[0] = () -> AppExecutors.io(() -> {
                 if (searchEpoch[0] != myEpoch) return;
                 CatalogDb db = CatalogDb.get(act);
+                final boolean kidsMode = ProfileManager.isKidsMode(act);
                 List<CatalogDb.Item> res = new ArrayList<>();
                 if (q.isEmpty()) {
                     if (ft == -1) {
-                        res.addAll(db.queryPage(1, null, 12, 0));
-                        res.addAll(db.queryPage(2, null, 12, 0));
+                        res.addAll(db.queryPage(1, null, kidsMode ? 80 : 12, 0));
+                        res.addAll(db.queryPage(2, null, kidsMode ? 80 : 12, 0));
                     } else if (ft == 1) {
-                        res.addAll(db.queryPage(1, null, 24, 0));
+                        res.addAll(db.queryPage(1, null, kidsMode ? 120 : 24, 0));
                     } else if (ft == 2) {
-                        res.addAll(db.queryPage(2, null, 24, 0));
-                    } else if (ft == 0) {
+                        res.addAll(db.queryPage(2, null, kidsMode ? 120 : 24, 0));
+                    } else if (ft == 0 && !kidsMode) {
                         res.addAll(db.queryPage(0, null, 24, 0));
                     }
                 } else {
                     if (ft == -1) {
-                        res.addAll(db.searchByType(1, q, 12));
-                        res.addAll(db.searchByType(2, q, 12));
-                        res.addAll(db.searchByType(0, q, 8));
-                    } else {
-                        res.addAll(db.searchByType(ft, q, 28));
+                        res.addAll(db.searchByType(1, q, kidsMode ? 40 : 12));
+                        res.addAll(db.searchByType(2, q, kidsMode ? 40 : 12));
+                        if (!kidsMode) res.addAll(db.searchByType(0, q, 8));
+                    } else if (ft != 0 || !kidsMode) {
+                        res.addAll(db.searchByType(ft, q, kidsMode ? 60 : 28));
                     }
                 }
-                final List<CatalogDb.Item> finalRes = res;
+                final List<CatalogDb.Item> finalRes = kidsMode ? KidsContentFilter.filterList(act, res) : res;
                 final String filterName = (ft == 1) ? "Filmes" : (ft == 2) ? "Séries" : (ft == 0) ? "Ao Vivo" : "Catálogo";
                 h.post(() -> {
                     if (act.isFinishing() || act.isDestroyed() || searchEpoch[0] != myEpoch) return;

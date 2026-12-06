@@ -111,6 +111,7 @@ public class ProCinemaHomeHelper {
     private ImageView ivHeroBgB;
     private boolean heroBgUseB = false;
     private ImageView ivHeroLogo;
+    private TextView tvKidsBadge;
     private TextView tvHeroTitle;
     private TextView tvHeroMeta;
     private TextView tvHeroOverview;
@@ -362,6 +363,25 @@ public class ProCinemaHomeHelper {
 
         ivHeroLogo = new ImageView(act);
         ivHeroLogo.setScaleType(ImageView.ScaleType.FIT_START);
+        // Selo vibrante SURUBIM KIDS (visível apenas no Perfil Kids)
+        tvKidsBadge = new TextView(act);
+        tvKidsBadge.setText("SURUBIM KIDS  ·  ATÉ 12 ANOS");
+        tvKidsBadge.setTextColor(Color.parseColor("#E0F2FE"));
+        tvKidsBadge.setTextSize(10.5f);
+        tvKidsBadge.setLetterSpacing(0.14f);
+        tvKidsBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvKidsBadge.setPadding(dp(12), dp(4), dp(12), dp(4));
+        GradientDrawable kbBg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{ Color.parseColor("#CC0284C7"), Color.parseColor("#CC0D9488") });
+        kbBg.setCornerRadius(dp(99));
+        kbBg.setStroke(dp(1), Color.parseColor("#887DD3FC"));
+        tvKidsBadge.setBackground(kbBg);
+        tvKidsBadge.setVisibility(View.GONE);
+        LinearLayout.LayoutParams kbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        kbLp.bottomMargin = dp(8);
+        heroInfo.addView(tvKidsBadge, kbLp);
+
         ivHeroLogo.setAdjustViewBounds(true);
         ivHeroLogo.setVisibility(View.GONE);
         heroInfo.addView(ivHeroLogo, new LinearLayout.LayoutParams(dp(330), dp(74)));
@@ -1596,6 +1616,7 @@ public class ProCinemaHomeHelper {
     }
 
     private List<CatalogDb.Item> pickCuratedItems(CatalogDb db, int type, int limit, LinkedHashSet<String> globalExclude) {
+        final boolean kidsMode = ProfileManager.isKidsMode(act);
         List<CatalogDb.Item> out = new ArrayList<>();
         LinkedHashSet<String> localSeen = new LinkedHashSet<>();
         List<String> allGroups = db.getGroups(type);
@@ -1607,14 +1628,23 @@ public class ProCinemaHomeHelper {
                 if (g == null || g.trim().isEmpty()) continue;
                 String gl = g.toLowerCase(Locale.ROOT);
                 if (gl.equals("todos") || gl.equals("geral") || gl.equals("all") || gl.contains("sem categoria")) continue;
-                boolean isKids = gl.contains("kids") || gl.contains("infantil") || gl.contains("anima") || gl.contains("desenho");
-                if (!isKids && (gl.contains("lança") || gl.contains("lanca") || gl.contains("2026") || gl.contains("2025")
-                        || gl.contains("2024") || gl.contains("destaque") || gl.contains("top")
-                        || gl.contains("popular") || gl.contains("cinema") || gl.contains("ação") || gl.contains("acao")
-                        || gl.contains("suspense") || gl.contains("drama"))) {
-                    priority.add(g);
-                } else if (!isKids) {
-                    others.add(g);
+                if (kidsMode) {
+                    if (!KidsContentFilter.isKidsGroupAllowed(g)) continue;
+                    if (gl.contains("anima") || gl.contains("disney") || gl.contains("pixar") || gl.contains("dreamworks")) {
+                        priority.add(g);
+                    } else {
+                        others.add(g);
+                    }
+                } else {
+                    boolean isKids = gl.contains("kids") || gl.contains("infantil") || gl.contains("anima") || gl.contains("desenho");
+                    if (!isKids && (gl.contains("lança") || gl.contains("lanca") || gl.contains("2026") || gl.contains("2025")
+                            || gl.contains("2024") || gl.contains("destaque") || gl.contains("top")
+                            || gl.contains("popular") || gl.contains("cinema") || gl.contains("ação") || gl.contains("acao")
+                            || gl.contains("suspense") || gl.contains("drama"))) {
+                        priority.add(g);
+                    } else if (!isKids) {
+                        others.add(g);
+                    }
                 }
             }
         }
@@ -1624,10 +1654,11 @@ public class ProCinemaHomeHelper {
 
         int perGroup = Math.max(3, limit / Math.max(1, Math.min(5, ordered.size())));
         for (String g : ordered) {
-            List<CatalogDb.Item> page = db.queryPage(type, g, perGroup + 6, 0);
+            List<CatalogDb.Item> page = db.queryPage(type, g, kidsMode ? (perGroup + 18) : (perGroup + 6), 0);
             if (page == null) continue;
             int addedHere = 0;
             for (CatalogDb.Item it : page) {
+                if (kidsMode && !KidsContentFilter.isAllowed(it)) continue;
                 String uid = itemUid(it);
                 if ((globalExclude == null || !globalExclude.contains(uid)) && localSeen.add(uid)) {
                     out.add(it);
@@ -1640,9 +1671,10 @@ public class ProCinemaHomeHelper {
         }
 
         if (out.size() < limit) {
-            List<CatalogDb.Item> fallback = db.queryPage(type, null, limit * 3, 0);
+            List<CatalogDb.Item> fallback = db.queryPage(type, null, kidsMode ? (limit * 12) : (limit * 3), 0);
             if (fallback != null) {
                 for (CatalogDb.Item it : fallback) {
+                    if (kidsMode && !KidsContentFilter.isAllowed(it)) continue;
                     String uid = itemUid(it);
                     if ((globalExclude == null || !globalExclude.contains(uid)) && localSeen.add(uid)) {
                         out.add(it);
@@ -1665,9 +1697,10 @@ public class ProCinemaHomeHelper {
         final int modeSnap = currentMode;
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(act);
-            final List<CatalogDb.Item> cw = (modeSnap == MODE_MOVIES) ? db.getContinueByType(1, 10)
+            final List<CatalogDb.Item> cwRaw = (modeSnap == MODE_MOVIES) ? db.getContinueByType(1, 10)
                     : (modeSnap == MODE_SERIES) ? db.getContinueByType(2, 10)
                     : db.getContinueWatching(10);
+            final List<CatalogDb.Item> cw = KidsContentFilter.filterList(act, cwRaw);
             handler.post(() -> {
                 if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
                 renderContinueRow(cw, db);
@@ -1704,14 +1737,16 @@ public class ProCinemaHomeHelper {
             // Dedup global entre seções para ZERO títulos repetidos na Home!
             final LinkedHashSet<String> globalUsed = new LinkedHashSet<>();
 
-            final List<CatalogDb.Item> cw = (modeSnap == MODE_MOVIES) ? db.getContinueByType(1, 10)
+            final boolean kidsMode = ProfileManager.isKidsMode(act);
+            final List<CatalogDb.Item> cwRaw = (modeSnap == MODE_MOVIES) ? db.getContinueByType(1, 10)
                     : (modeSnap == MODE_SERIES) ? db.getContinueByType(2, 10)
                     : db.getContinueWatching(10);
+            final List<CatalogDb.Item> cw = kidsMode ? KidsContentFilter.filterList(act, cwRaw) : cwRaw;
 
             final List<CatalogDb.Item> movies = (modeSnap == MODE_SERIES) ? new ArrayList<>() : pickCuratedItems(db, 1, 14, globalUsed);
             final List<CatalogDb.Item> series = (modeSnap == MODE_MOVIES) ? new ArrayList<>() : pickCuratedItems(db, 2, 14, globalUsed);
 
-            // Categorias extras sem repetir itens já exibidos nas fileiras acima
+            // Categorias extras sem repetir itens já exibidos nas fileiras acima (blindado no Modo Kids)
             final List<String> extraTitles = new ArrayList<>();
             final List<List<CatalogDb.Item>> extraItems = new ArrayList<>();
             final List<Integer> extraTypes = new ArrayList<>();
@@ -1723,10 +1758,12 @@ public class ProCinemaHomeHelper {
                     if (g == null || g.trim().isEmpty()) continue;
                     String glCheck = g.trim().toLowerCase(Locale.ROOT);
                     if (glCheck.equals("todos") || glCheck.equals("geral") || glCheck.equals("all") || glCheck.contains("sem categoria")) continue;
+                    if (kidsMode && !KidsContentFilter.isKidsGroupAllowed(g)) continue;
                     List<CatalogDb.Item> raw = db.queryPage(grpType, g, 24, 0);
                     List<CatalogDb.Item> unique = new ArrayList<>();
                     if (raw != null) {
                         for (CatalogDb.Item it : raw) {
+                            if (kidsMode && !KidsContentFilter.isAllowed(it)) continue;
                             String uid = itemUid(it);
                             if (globalUsed.add(uid)) unique.add(it);
                             if (unique.size() >= 12) break;
@@ -1753,9 +1790,13 @@ public class ProCinemaHomeHelper {
 
             handler.post(() -> {
                 if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
+                if (tvKidsBadge != null) tvKidsBadge.setVisibility(kidsMode ? View.VISIBLE : View.GONE);
+                setSectionHeaderTitle(top10Section, kidsMode ? "Top 10 Kids" : "Top 10 em Alta");
+                setSectionHeaderTitle(moviesSection, kidsMode ? "Animações e Filmes Kids" : "Filmes em Destaque");
+                setSectionHeaderTitle(seriesSection, kidsMode ? "Desenhos e Séries Kids" : "Séries em Destaque");
                 renderContinueRow(cw, db);
                 if (streamingSection != null) {
-                    streamingSection.setVisibility((movies.isEmpty() && series.isEmpty()) ? View.GONE : View.VISIBLE);
+                    streamingSection.setVisibility((kidsMode || (movies.isEmpty() && series.isEmpty())) ? View.GONE : View.VISIBLE);
                 }
                 if (modeSnap == MODE_SERIES) {
                     moviesSection.setVisibility(View.GONE);
@@ -1784,7 +1825,7 @@ public class ProCinemaHomeHelper {
                     top10Section.setVisibility(View.GONE);
                 }
 
-                if (modeSnap == MODE_HOME) {
+                if (modeSnap == MODE_HOME && !kidsMode) {
                     loadTodayGamesAsync();
                 } else {
                     sportsSection.setVisibility(View.GONE);
@@ -1956,6 +1997,7 @@ public class ProCinemaHomeHelper {
                         }
                         if (hits != null && !hits.isEmpty()) {
                             CatalogDb.Item best = hits.get(0);
+                            if (ProfileManager.isKidsMode(act) && !KidsContentFilter.isAllowed(best)) continue;
                             if (seen.add(itemUid(best))) top10.add(best);
                         }
                     }
@@ -2394,6 +2436,12 @@ public class ProCinemaHomeHelper {
         if (stageHeightAnim != null) { stageHeightAnim.cancel(); stageHeightAnim = null; }
         pendingLazyRows.clear();
         pendingStagePreview = null;
+    }
+
+    private void setSectionHeaderTitle(LinearLayout sec, String title) {
+        if (sec != null && sec.getChildCount() > 0 && sec.getChildAt(0) instanceof TextView) {
+            ((TextView) sec.getChildAt(0)).setText(title);
+        }
     }
 
     private LinearLayout buildRowSection(String title, LinearLayout rowContainer) {

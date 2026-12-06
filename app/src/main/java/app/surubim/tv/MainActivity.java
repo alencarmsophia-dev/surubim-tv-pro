@@ -516,6 +516,7 @@ public class MainActivity extends AppCompatActivity {
             else built.add(SPECIAL_CONT);
             for (String g : dbGroups) {
                 if (hideAdult && AdultContentFilter.isAdultGroup(g)) continue;
+            if (ProfileManager.isKidsMode(this) && !KidsContentFilter.isKidsGroupAllowed(g)) continue;
                 built.add(g);
             }
             final boolean capAll = (categoryType != 0);
@@ -769,10 +770,17 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private List<CatalogDb.Item> filterAdultItems(List<CatalogDb.Item> src) {
-        if (src == null || src.isEmpty() || !AdultContentFilter.isEnabled(this)) return src;
+        if (src == null || src.isEmpty()) return src;
+        boolean kids = ProfileManager.isKidsMode(this);
+        boolean hideAdult = AdultContentFilter.isEnabled(this);
+        if (!kids && !hideAdult) return src;
         List<CatalogDb.Item> out = new ArrayList<>(src.size());
         for (CatalogDb.Item it : src) {
-            if (!AdultContentFilter.isAdultItem(it)) out.add(it);
+            if (kids) {
+                if (KidsContentFilter.isAllowed(it)) out.add(it);
+            } else if (!AdultContentFilter.isAdultItem(it)) {
+                out.add(it);
+            }
         }
         return out;
     }

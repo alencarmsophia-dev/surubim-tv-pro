@@ -256,12 +256,21 @@ public class ProSidebarView extends FrameLayout {
 
     public void updateProfile(ProfileManager.Profile ap) {
         if (profileRow == null || profileAvatar == null || profileNameTv == null) return;
+        boolean kids = (ap != null && ap.isKids);
         if (ap != null) {
             profileAvatar.update(ap.color, ap.name, ap.avatar);
-            profileNameTv.setText(ap.name);
+            profileNameTv.setText(kids ? (ap.name + " · KIDS") : ap.name);
+            profileNameTv.setTextColor(Color.parseColor(kids ? "#7DD3FC" : "#F8FAFC"));
             profileRow.setVisibility(View.VISIBLE);
         } else {
             profileRow.setVisibility(View.GONE);
+        }
+        // No Perfil Kids: oculta 100% Canais ao Vivo e Esportes
+        for (int i = 0; i < itemKeys.size() && i < navItems.size(); i++) {
+            String k = itemKeys.get(i);
+            if ("live".equals(k) || "sports".equals(k)) {
+                navItems.get(i).setVisibility(kids ? View.GONE : View.VISIBLE);
+            }
         }
     }
 
