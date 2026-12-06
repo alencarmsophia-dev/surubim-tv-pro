@@ -238,7 +238,7 @@ public class ProCinemaHomeHelper {
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
         heroExpandedH = Math.max(dp(380), Math.round(screenH * 0.78f));
         screenWidthPx = act.getResources().getDisplayMetrics().widthPixels;
-        heroCompactH = Math.max(dp(240), Math.round(screenH * 0.47f));
+        heroCompactH = Math.max(dp(212), Math.round(screenH * 0.42f));
 
         heroStage = new FrameLayout(act);
         // Fundo sólido idêntico ao das fileiras (#05070C) para fusão 100% invisível sem retângulo visível
@@ -468,7 +468,7 @@ public class ProCinemaHomeHelper {
         LinearLayout shelvesWrap = new LinearLayout(act);
         shelvesWrap.setOrientation(LinearLayout.VERTICAL);
         shelvesWrap.setBackgroundColor(Color.parseColor("#05070C"));
-        shelvesWrap.setPadding(dp(24), dp(4), dp(28), dp(28));
+        shelvesWrap.setPadding(dp(34), dp(6), dp(40), dp(64));
         shelvesWrap.setClipChildren(false);
         shelvesWrap.setClipToPadding(false);
 
@@ -2588,7 +2588,7 @@ public class ProCinemaHomeHelper {
         for (int i = 0; i < items.size(); i++) {
             final CatalogDb.Item it = items.get(i);
             final boolean isFirst = (i == 0);
-            final FrameLayout card = makeCleanCard(dp(156), dp(232), dp(10));
+            final FrameLayout card = makeCleanCard(dp(144), dp(214), dp(10));
 
             ImageView img = new ImageView(act);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -2632,7 +2632,7 @@ public class ProCinemaHomeHelper {
                 : (type == 2 ? "Séries" : "Filmes");
         final String grpFilter = (!items.isEmpty() && !secTitle.contains("Destaque")) ? items.get(0).grp : null;
 
-        final FrameLayout moreCard = makeCleanCard(dp(156), dp(232), dp(10));
+        final FrameLayout moreCard = makeCleanCard(dp(144), dp(214), dp(10));
         LinearLayout moreBox = new LinearLayout(act);
         moreBox.setOrientation(LinearLayout.VERTICAL);
         moreBox.setGravity(Gravity.CENTER);
@@ -2930,6 +2930,19 @@ public class ProCinemaHomeHelper {
         return null;
     }
 
+    private View findFirstFocusable(View v) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return null;
+        if (v.isFocusable()) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findFirstFocusable(vg.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     private View findFirstCardInShelf(View shelf) {
         HorizontalScrollView hsv = findShelfScroll(shelf);
         if (hsv == null || hsv.getChildCount() == 0) return null;
@@ -2937,8 +2950,8 @@ public class ProCinemaHomeHelper {
         if (!(inner instanceof ViewGroup)) return null;
         ViewGroup row = (ViewGroup) inner;
         for (int i = 0; i < row.getChildCount(); i++) {
-            View c = row.getChildAt(i);
-            if (c != null && c.getVisibility() == View.VISIBLE && c.isFocusable()) return c;
+            View found = findFirstFocusable(row.getChildAt(i));
+            if (found != null) return found;
         }
         return null;
     }
