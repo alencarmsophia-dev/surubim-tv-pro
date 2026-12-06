@@ -93,17 +93,31 @@ public class ProCategoryGridDialog {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         final Runnable[] loadPage = new Runnable[1];
+        final int[] shownCount = { 0 };
         loadPage[0] = () -> AppExecutors.io(() -> {
-            final List<CatalogDb.Item> batch = CatalogDb.get(act).queryPage(type, groupName, PAGE, offset[0]);
+            final List<CatalogDb.Item> rawBatch = CatalogDb.get(act).queryPage(type, groupName, PAGE, offset[0]);
+            final boolean kidsMode = ProfileManager.isKidsMode(act);
+            final boolean hideAdult = AdultContentFilter.isEnabled(act);
+            final List<CatalogDb.Item> batch = new java.util.ArrayList<>();
+            if (rawBatch != null) {
+                for (CatalogDb.Item it : rawBatch) {
+                    if (kidsMode) {
+                        if (KidsContentFilter.isAllowed(it)) batch.add(it);
+                    } else if (!hideAdult || !AdultContentFilter.isAdultItem(it)) {
+                        batch.add(it);
+                    }
+                }
+            }
+            final int rawSize = rawBatch != null ? rawBatch.size() : 0;
             h.post(() -> {
                 if (!dlg.isShowing()) return;
-                if (batch == null || batch.isEmpty()) {
+                if (rawSize == 0) {
                     btnMore.setVisibility(View.GONE);
                     return;
                 }
                 View firstAdded = null;
                 for (int bi = 0; bi < batch.size(); bi++) {
-                    final int colIdx = (offset[0] + bi) % 5;
+                    final int colIdx = (shownCount[0] + bi) % 5;
                     final CatalogDb.Item it = batch.get(bi);
                     final FrameLayout card = new FrameLayout(act);
                     card.setFocusable(true);
@@ -134,9 +148,10 @@ public class ProCategoryGridDialog {
                     grid.addView(card, glp);
                     if (firstAdded == null) firstAdded = card;
                 }
-                if (offset[0] == 0 && firstAdded != null) firstAdded.requestFocus();
-                offset[0] += batch.size();
-                btnMore.setVisibility(batch.size() >= PAGE ? View.VISIBLE : View.GONE);
+                if (shownCount[0] == 0 && firstAdded != null) firstAdded.requestFocus();
+                shownCount[0] += batch.size();
+                offset[0] += rawSize;
+                btnMore.setVisibility(rawSize >= PAGE ? View.VISIBLE : View.GONE);
             });
         });
 

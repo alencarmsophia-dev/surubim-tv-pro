@@ -213,6 +213,7 @@ public class HomeActivity extends AppCompatActivity {
                     if (proSidebar != null) { proSidebar.setActiveKey("home"); proSidebar.setExpanded(false); }
                     if (firstTile != null) firstTile.requestFocus();
                 } else if ("live".equals(key)) {
+                    if (ProfileManager.isKidsMode(HomeActivity.this)) return;
                     startActivity(new Intent(HomeActivity.this, MainActivity.class).putExtra("category_type", 0));
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
                 } else if ("movies".equals(key)) {
@@ -1182,6 +1183,7 @@ public class HomeActivity extends AppCompatActivity {
                     refreshHeader();
                     refreshProfileBadge();
                     refreshContinueWatching();
+                    if (proHome != null) proHome.loadRowsAsync();
                     revealHomeSmooth();
                 },
                 () -> { refreshProfileBadge(); revealHomeSmooth(); }

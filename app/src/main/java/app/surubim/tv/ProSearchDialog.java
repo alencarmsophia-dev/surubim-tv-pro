@@ -461,6 +461,11 @@ public class ProSearchDialog {
                 if (Build.VERSION.SDK_INT >= 26) btn.setDefaultFocusHighlightEnabled(false);
 
                 filterBtns[idx] = btn;
+                if (idx == 3 && ProfileManager.isKidsMode(act)) {
+                    btn.setVisibility(View.INVISIBLE);
+                    btn.setFocusable(false);
+                    btn.setClickable(false);
+                }
                 styleNetflixFilterBtn(act, btn, filterType[0] == fVals[idx], false, interp);
 
                 btn.setOnFocusChangeListener((v, has) ->
@@ -486,8 +491,11 @@ public class ProSearchDialog {
                         return true;
                     }
                     if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        if (col == 0) filterBtns[idx + 1].requestFocus();
-                        else if (firstGridCardRef[0] != null) firstGridCardRef[0].requestFocus();
+                        if (col == 0 && filterBtns[idx + 1] != null && filterBtns[idx + 1].isFocusable()) {
+                            filterBtns[idx + 1].requestFocus();
+                        } else if (firstGridCardRef[0] != null) {
+                            firstGridCardRef[0].requestFocus();
+                        }
                         return true;
                     }
                     if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
@@ -497,7 +505,11 @@ public class ProSearchDialog {
                         return true;
                     }
                     if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                        if (row == 0) filterBtns[idx + 2].requestFocus();
+                        if (row == 0) {
+                            TextView tgt = (filterBtns[idx + 2] != null && filterBtns[idx + 2].isFocusable())
+                                    ? filterBtns[idx + 2] : filterBtns[2];
+                            if (tgt != null && tgt.isFocusable()) tgt.requestFocus();
+                        }
                         return true; // Trava na última linha de filtros!
                     }
                     return false;
