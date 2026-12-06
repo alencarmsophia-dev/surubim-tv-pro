@@ -417,8 +417,8 @@ public class MovieDetailActivity extends AppCompatActivity {
         tv.setText(text);
         tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         tv.setPadding(dp(22), 0, dp(22), 0);
-        tv.setTextSize(13.5f);
-        tv.setLetterSpacing(0.04f);
+        tv.setTextSize(primary ? 14f : 13.5f);
+        tv.setLetterSpacing(0.03f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setFocusable(true);
         tv.setClickable(true);
@@ -426,16 +426,24 @@ public class MovieDetailActivity extends AppCompatActivity {
 
         final Runnable paint = () -> {
             boolean f = tv.hasFocus();
-            GradientDrawable gd = new GradientDrawable();
-            gd.setCornerRadius(dp(11));
-            if (primary) {
-                gd.setColor(Color.parseColor(f ? "#FFFFFF" : "#263145"));
-                gd.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#44FFFFFF"));
-                tv.setTextColor(Color.parseColor(f ? "#05070C" : "#F8FAFC"));
+            GradientDrawable gd;
+            if (primary && f) {
+                gd = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{ Color.parseColor("#F6D98E"), Color.parseColor("#D9A441") });
+                gd.setCornerRadius(dp(24));
+                tv.setTextColor(Color.parseColor("#05070C"));
             } else {
-                gd.setColor(Color.parseColor(f ? "#38FFFFFF" : "#18FFFFFF"));
-                gd.setStroke(dp(1), Color.parseColor(f ? "#D8FFFFFF" : "#2AFFFFFF"));
-                tv.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#CBD5E1"));
+                gd = new GradientDrawable();
+                gd.setCornerRadius(dp(24));
+                if (primary) {
+                    gd.setColor(Color.parseColor("#1FE5B85C"));
+                    gd.setStroke(dp(1), Color.parseColor("#80E5B85C"));
+                    tv.setTextColor(Color.parseColor("#FDF8EC"));
+                } else {
+                    gd.setColor(Color.parseColor(f ? "#24FFFFFF" : "#10FFFFFF"));
+                    gd.setStroke(dp(1), Color.parseColor(f ? "#E5B85C" : "#22FFFFFF"));
+                    tv.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#CBD5E1"));
+                }
             }
             tv.setBackground(gd);
         };
@@ -443,8 +451,8 @@ public class MovieDetailActivity extends AppCompatActivity {
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
             tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
-                    .setDuration(200L).setInterpolator(smoothInterp).start();
-            if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 8f : 1f);
+                    .setDuration(190L).setInterpolator(smoothInterp).start();
+            if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 10f : 1f);
         });
         return tv;
     }

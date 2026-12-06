@@ -2898,15 +2898,98 @@ public class ProCinemaHomeHelper {
         return false;
     }
 
+    private List<View> getOrderedVisibleShelves() {
+        List<View> list = new ArrayList<>();
+        LinearLayout[] fixed = { cwSection, top10Section, streamingSection, moviesSection, seriesSection };
+        for (LinearLayout s : fixed) {
+            if (s != null && s.getVisibility() == View.VISIBLE && findFirstCardInShelf(s) != null) {
+                list.add(s);
+            }
+        }
+        if (dynamicRowsBox != null) {
+            for (int k = 0; k < dynamicRowsBox.getChildCount(); k++) {
+                View ch = dynamicRowsBox.getChildAt(k);
+                if (ch != null && ch.getVisibility() == View.VISIBLE && findFirstCardInShelf(ch) != null) {
+                    list.add(ch);
+                }
+            }
+        }
+        if (sportsSection != null && sportsSection.getVisibility() == View.VISIBLE && findFirstCardInShelf(sportsSection) != null) {
+            list.add(sportsSection);
+        }
+        return list;
+    }
+
+    private HorizontalScrollView findShelfScroll(View shelf) {
+        if (!(shelf instanceof ViewGroup)) return null;
+        ViewGroup vg = (ViewGroup) shelf;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View ch = vg.getChildAt(i);
+            if (ch instanceof HorizontalScrollView) return (HorizontalScrollView) ch;
+        }
+        return null;
+    }
+
+    private View findFirstCardInShelf(View shelf) {
+        HorizontalScrollView hsv = findShelfScroll(shelf);
+        if (hsv == null || hsv.getChildCount() == 0) return null;
+        View inner = hsv.getChildAt(0);
+        if (!(inner instanceof ViewGroup)) return null;
+        ViewGroup row = (ViewGroup) inner;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View c = row.getChildAt(i);
+            if (c != null && c.getVisibility() == View.VISIBLE && c.isFocusable()) return c;
+        }
+        return null;
+    }
+
+    private int findShelfIndexOf(List<View> shelves, View card) {
+        if (card == null) return -1;
+        android.view.ViewParent p = card.getParent();
+        while (p != null) {
+            if (p instanceof View) {
+                int idx = shelves.indexOf(p);
+                if (idx >= 0) return idx;
+            }
+            p = p.getParent();
+        }
+        return -1;
+    }
+
+    private boolean focusFirstCardOfShelf(View shelf) {
+        if (shelf == null) return false;
+        HorizontalScrollView hsv = findShelfScroll(shelf);
+        View first = findFirstCardInShelf(shelf);
+        if (first == null) return false;
+        if (hsv != null) hsv.scrollTo(0, 0);
+        first.requestFocus();
+        if (hsv != null) hsv.post(() -> hsv.scrollTo(0, 0));
+        return true;
+    }
+
     private View.OnKeyListener makeRowEdgeKeyListener(final boolean isFirst, final boolean isLast) {
         return (v, keyCode, ev) -> {
             if (ev.getAction() == KeyEvent.ACTION_DOWN) {
-                if (keyCode == KeyEvent.KEYCODE_DPAD_UP && stageCompact && isCardInTopVisibleShelf(v)) {
-                    expandHeroAndFocusPlay();
-                    return true;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (stageCompact && isCardInTopVisibleShelf(v)) {
+                        expandHeroAndFocusPlay();
+                        return true;
+                    }
+                    List<View> shelves = getOrderedVisibleShelves();
+                    int idx = findShelfIndexOf(shelves, v);
+                    if (idx > 0 && focusFirstCardOfShelf(shelves.get(idx - 1))) {
+                        return true;
+                    }
                 }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && isCardInBottomVisibleShelf(v)) {
-                    return true; // Trava na última fileira — nunca escapa para o menu lateral!
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (isCardInBottomVisibleShelf(v)) {
+                        return true; // Trava na última fileira — nunca escapa para o menu lateral!
+                    }
+                    List<View> shelves = getOrderedVisibleShelves();
+                    int idx = findShelfIndexOf(shelves, v);
+                    if (idx >= 0 && idx + 1 < shelves.size() && focusFirstCardOfShelf(shelves.get(idx + 1))) {
+                        return true;
+                    }
                 }
                 if (isFirst && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                     if (cb != null) cb.onFocusSidebar();

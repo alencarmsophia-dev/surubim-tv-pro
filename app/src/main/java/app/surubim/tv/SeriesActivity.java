@@ -44,6 +44,7 @@ public class SeriesActivity extends AppCompatActivity {
 
     private String seriesName = "";
     private String seriesLogo = "";
+    private String seriesBackdropUrl = "";
     private final List<CatalogDb.Item> allEpisodes = new ArrayList<>();
     private Map<String, Long> progressMap;
     private CatalogDb.Item resumeEpisode = null;
@@ -166,29 +167,29 @@ public class SeriesActivity extends AppCompatActivity {
         });
         col.addView(tvOverview, new LinearLayout.LayoutParams(dp(480), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        btnResume = makeStackBtn("▶  ASSISTIR", true);
+        btnResume = makeStackBtn("▶   Assistir", true);
         btnResume.setOnClickListener(v -> {
             if (resumeEpisode != null) playEpisode(resumeEpisode);
             else if (!allEpisodes.isEmpty()) playEpisode(allEpisodes.get(0));
             else Toast.makeText(this, "Carregando episódios...", Toast.LENGTH_SHORT).show();
         });
-        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(dp(248), dp(46));
+        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(dp(256), dp(46));
         b1Lp.topMargin = dp(24);
         col.addView(btnResume, b1Lp);
 
-        btnEpisodes = makeStackBtn("☰  MAIS EPISÓDIOS", false);
+        btnEpisodes = makeStackBtn("≡   Episódios", false);
         btnEpisodes.setOnClickListener(v -> openEpisodesDrawer());
-        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(dp(248), dp(44));
+        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(dp(256), dp(44));
         b2Lp.topMargin = dp(10);
         col.addView(btnEpisodes, b2Lp);
 
-        btnFav = makeStackBtn("+  MINHA LISTA", false);
+        btnFav = makeStackBtn("+   Minha Lista", false);
         btnFav.setOnClickListener(v -> toggleFav());
-        LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(dp(248), dp(44));
+        LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(dp(256), dp(44));
         b3Lp.topMargin = dp(10);
         col.addView(btnFav, b3Lp);
 
-        btnClear = makeStackBtn("✕  LIMPAR PROGRESSO", false);
+        btnClear = makeStackBtn("✕   Limpar progresso", false);
         btnClear.setVisibility(View.GONE);
         btnClear.setOnClickListener(v -> {
             final String fb = allEpisodes.isEmpty() ? "" : allEpisodes.get(0).url;
@@ -305,6 +306,7 @@ public class SeriesActivity extends AppCompatActivity {
                 renderSeriesMetaPills();
                 if (entry.overview != null && !entry.overview.isEmpty()) tvOverview.setText(entry.overview);
                 if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                    seriesBackdropUrl = entry.backdrop;
                     ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () ->
                             handler.postDelayed(this::revealSeriesSmooth, 60L));
                     return;
@@ -360,10 +362,10 @@ public class SeriesActivity extends AppCompatActivity {
                     String tag = (chosen.season > 0 && chosen.episode > 0)
                             ? String.format(Locale.US, "T%d E%d", chosen.season, chosen.episode)
                             : "EP. 1";
-                    btnResume.setText((fHasProg ? "▶  CONTINUAR " : "▶  ASSISTIR ") + tag);
+                    btnResume.setText((fHasProg ? "▶   Continuar " : "▶   Assistir ") + tag);
                 }
                 btnClear.setVisibility(fHasProg ? View.VISIBLE : View.GONE);
-                btnFav.setText(isFav ? "★  NA MINHA LISTA" : "+  MINHA LISTA");
+                btnFav.setText(isFav ? "★   Na Minha Lista" : "+   Minha Lista");
             });
         });
     }
@@ -467,25 +469,51 @@ public class SeriesActivity extends AppCompatActivity {
         root.setBackgroundColor(Color.parseColor("#EB05070C"));
         root.setPadding(dp(48), dp(28), dp(48), dp(24));
 
-        // Cabeçalho limpo
+        // Cabeçalho editorial minimalista SURUBIM
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(0, 0, 0, dp(20));
+        topBar.setGravity(Gravity.BOTTOM);
+        topBar.setPadding(0, 0, 0, dp(16));
+
+        LinearLayout titleBox = new LinearLayout(this);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+
+        TextView eye = new TextView(this);
+        eye.setText("TEMPORADAS & EPISÓDIOS");
+        eye.setTextColor(Color.parseColor("#E5B85C"));
+        eye.setTextSize(10.5f);
+        eye.setLetterSpacing(0.18f);
+        eye.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        titleBox.addView(eye);
 
         TextView hdr = new TextView(this);
         hdr.setText(CatalogDb.stripYear2000(seriesName));
         hdr.setTextColor(Color.parseColor("#F8FAFC"));
         hdr.setTextSize(24f);
         hdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        topBar.addView(hdr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hdr.setPadding(0, dp(3), 0, 0);
+        titleBox.addView(hdr);
+        topBar.addView(titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView subCount = new TextView(this);
-        subCount.setText(allEpisodes.size() + " episódios disponíveis");
-        subCount.setTextColor(Color.parseColor("#94A3B8"));
-        subCount.setTextSize(13f);
+        subCount.setText(allEpisodes.size() + (allEpisodes.size() == 1 ? " episódio" : " episódios"));
+        subCount.setTextColor(Color.parseColor("#F4D58D"));
+        subCount.setTextSize(12f);
+        subCount.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        subCount.setPadding(dp(14), dp(6), dp(14), dp(6));
+        GradientDrawable scPill = new GradientDrawable();
+        scPill.setCornerRadius(dp(99));
+        scPill.setColor(Color.parseColor("#1CE5B85C"));
+        scPill.setStroke(dp(1), Color.parseColor("#44E5B85C"));
+        subCount.setBackground(scPill);
         topBar.addView(subCount);
         root.addView(topBar);
+
+        View topDiv = new View(this);
+        topDiv.setBackgroundColor(Color.parseColor("#18FFFFFF"));
+        LinearLayout.LayoutParams tdLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        tdLp.bottomMargin = dp(18);
+        root.addView(topDiv, tdLp);
 
         // Corpo em 2 colunas: Temporadas (esquerda) + Episódios (direita)
         LinearLayout body = new LinearLayout(this);
@@ -546,88 +574,139 @@ public class SeriesActivity extends AppCompatActivity {
                 LinearLayout row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(14), dp(12), dp(18), dp(12));
+                row.setPadding(dp(12), dp(10), dp(18), dp(10));
 
-                // Badge numérico elegante (E01, E02...)
+                Long saved = progressMap != null ? progressMap.get(ep.url) : null;
+                boolean watched = saved != null && saved >= 24L * 60L * 1000L;
+                boolean inProg = saved != null && saved > 15000L && !watched;
+
+                // Miniatura 16:9 cinematográfica do episódio (capa do ep ou backdrop HD da série)
+                FrameLayout thumbWrap = new FrameLayout(this);
+                GradientDrawable thBg = new GradientDrawable();
+                thBg.setCornerRadius(dp(10));
+                thBg.setColor(Color.parseColor("#090E1A"));
+                thumbWrap.setBackground(thBg);
+                if (Build.VERSION.SDK_INT >= 21) {
+                    thumbWrap.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                        @Override public void getOutline(View view, android.graphics.Outline outline) {
+                            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(10));
+                        }
+                    });
+                    thumbWrap.setClipToOutline(true);
+                }
+
+                ImageView ivThumb = new ImageView(this);
+                ivThumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                String thumbUrl = (ep.logo != null && ep.logo.startsWith("http")) ? ep.logo
+                        : ((seriesBackdropUrl != null && !seriesBackdropUrl.isEmpty()) ? seriesBackdropUrl : seriesLogo);
+                if (thumbUrl != null && thumbUrl.startsWith("http")) {
+                    ImageLoader.get(this).load(thumbUrl, ivThumb);
+                }
+                thumbWrap.addView(ivThumb, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                // Vinheta escura sutil na base da miniatura para leitura do badge
+                View thScrim = new View(this);
+                thScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{ Color.parseColor("#1405070C"), Color.parseColor("#C405070C") }));
+                thumbWrap.addView(thScrim, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                // Círculo de Play centralizado na capa (acende em dourado SURUBIM no foco)
+                final TextView playBadge = new TextView(this);
+                playBadge.setText("▶");
+                playBadge.setTextSize(11.5f);
+                playBadge.setGravity(Gravity.CENTER);
+                playBadge.setPadding(dp(2), 0, 0, 0);
+                thumbWrap.addView(playBadge, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+
+                // Pílula numérica E01 no canto inferior esquerdo da capa
                 TextView badge = new TextView(this);
                 badge.setText(String.format(Locale.US, "E%02d", epNum));
-                badge.setTextColor(Color.parseColor("#F8FAFC"));
-                badge.setTextSize(15f);
+                badge.setTextColor(Color.parseColor("#F4D58D"));
+                badge.setTextSize(10.5f);
+                badge.setLetterSpacing(0.06f);
                 badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                badge.setGravity(Gravity.CENTER);
+                badge.setPadding(dp(7), dp(2), dp(7), dp(2));
                 GradientDrawable bBg = new GradientDrawable();
-                bBg.setCornerRadius(dp(10));
-                bBg.setColor(Color.parseColor("#0A0F1A"));
-                bBg.setStroke(dp(1), Color.parseColor("#24FFFFFF"));
+                bBg.setCornerRadius(dp(6));
+                bBg.setColor(Color.parseColor("#CC05070C"));
                 badge.setBackground(bBg);
-                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(64), dp(48));
-                blp.rightMargin = dp(16);
-                row.addView(badge, blp);
+                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+                blp.leftMargin = dp(7);
+                blp.bottomMargin = dp(7);
+                thumbWrap.addView(badge, blp);
 
-                // Título + status (Assistido ✓ / Continuar / Temporada)
+                // Barra de progresso integrada na base da miniatura
+                if (saved != null && saved > 15000L) {
+                    View barBg = new View(this);
+                    barBg.setBackgroundColor(Color.parseColor("#38FFFFFF"));
+                    thumbWrap.addView(barBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
+
+                    View barFill = new View(this);
+                    barFill.setBackgroundColor(Color.parseColor(watched ? "#4ADE80" : "#E5B85C"));
+                    float frac = watched ? 1f : Math.min(0.92f, Math.max(0.16f, saved / 2700000f));
+                    thumbWrap.addView(barFill, new FrameLayout.LayoutParams(
+                            Math.round(dp(152) * frac), dp(3), Gravity.BOTTOM | Gravity.START));
+                }
+
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(152), dp(86));
+                tlp.rightMargin = dp(18);
+                row.addView(thumbWrap, tlp);
+
+                // Bloco editorial de texto (título + status)
                 LinearLayout txt = new LinearLayout(this);
                 txt.setOrientation(LinearLayout.VERTICAL);
 
                 TextView name = new TextView(this);
                 name.setText(cleanEpisodeTitle(ep));
                 name.setTextColor(Color.parseColor("#F8FAFC"));
-                name.setTextSize(15f);
-                name.setMaxLines(1);
+                name.setTextSize(15.5f);
+                name.setMaxLines(2);
                 name.setEllipsize(TextUtils.TruncateAt.END);
+                name.setLineSpacing(dp(2), 1f);
                 name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 txt.addView(name);
 
-                Long saved = progressMap != null ? progressMap.get(ep.url) : null;
-                boolean watched = saved != null && saved >= 24L * 60L * 1000L;
-                boolean inProg = saved != null && saved > 15000L && !watched;
-
                 TextView meta = new TextView(this);
                 if (watched) {
-                    meta.setText("Assistido ✓  ·  Temporada " + s);
+                    meta.setText("Assistido  ·  Temporada " + s);
                     meta.setTextColor(Color.parseColor("#86EFAC"));
                 } else if (inProg) {
-                    meta.setText("Continuar · " + fmtEpTime(saved) + "  ·  Temporada " + s);
-                    meta.setTextColor(Color.parseColor("#E8BC66"));
+                    meta.setText("Continuar em " + fmtEpTime(saved) + "  ·  Temporada " + s);
+                    meta.setTextColor(Color.parseColor("#E5B85C"));
                 } else {
-                    meta.setText("Temporada " + s + "  ·  Episódio " + epNum);
-                    meta.setTextColor(Color.parseColor("#94A3B8"));
+                    meta.setText("Temporada " + s + "  ·  Episódio " + String.format(Locale.US, "%02d", epNum));
+                    meta.setTextColor(Color.parseColor("#8B98B0"));
                 }
                 meta.setTextSize(12f);
-                meta.setPadding(0, dp(3), 0, 0);
+                meta.setPadding(0, dp(5), 0, 0);
                 txt.addView(meta);
                 row.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                final TextView playIc = new TextView(this);
-                playIc.setText("▶");
-                playIc.setTextColor(Color.parseColor("#94A3B8"));
-                playIc.setTextSize(14f);
-                playIc.setGravity(Gravity.CENTER);
-                row.addView(playIc, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
                 epCard.addView(row, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-                // Barra de progresso fina no rodapé do episódio
-                if (saved != null && saved > 15000L) {
-                    View barBg = new View(this);
-                    barBg.setBackgroundColor(Color.parseColor("#24FFFFFF"));
-                    epCard.addView(barBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
-
-                    View barFill = new View(this);
-                    barFill.setBackgroundColor(Color.parseColor(watched ? "#4ADE80" : "#E8BC66"));
-                    float frac = watched ? 1f : Math.min(0.92f, Math.max(0.14f, saved / 2700000f));
-                    epCard.addView(barFill, new FrameLayout.LayoutParams(
-                            Math.round(dp(580) * frac), dp(3), Gravity.BOTTOM | Gravity.START));
-                }
-
                 final Runnable paintEp = () -> {
                     boolean f = epCard.hasFocus();
                     GradientDrawable g = new GradientDrawable();
-                    g.setCornerRadius(dp(12));
-                    g.setColor(Color.parseColor(f ? "#28FFFFFF" : "#111726"));
-                    g.setStroke(dp(f ? 2 : 1), Color.parseColor(f ? "#F8FAFC" : "#1CFFFFFF"));
+                    g.setCornerRadius(dp(14));
+                    g.setColor(Color.parseColor(f ? "#1D2638" : "#0D1320"));
+                    g.setStroke(dp(f ? 2 : 1), Color.parseColor(f ? "#E5B85C" : "#18FFFFFF"));
                     epCard.setBackground(g);
-                    playIc.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#64748B"));
+
+                    GradientDrawable pb = new GradientDrawable();
+                    pb.setShape(GradientDrawable.OVAL);
+                    if (f) {
+                        pb.setColor(Color.parseColor("#E5B85C"));
+                        playBadge.setTextColor(Color.parseColor("#05070C"));
+                    } else {
+                        pb.setColor(Color.parseColor("#8C05070C"));
+                        pb.setStroke(dp(1), Color.parseColor("#55FFFFFF"));
+                        playBadge.setTextColor(Color.parseColor("#F8FAFC"));
+                    }
+                    playBadge.setBackground(pb);
                 };
                 paintEp.run();
                 epCard.setOnFocusChangeListener((v, has) -> {
@@ -652,8 +731,8 @@ public class SeriesActivity extends AppCompatActivity {
                     playEpisode(ep);
                 });
 
-                LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(78));
-                elp.bottomMargin = dp(10);
+                LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(106));
+                elp.bottomMargin = dp(12);
                 epList.addView(epCard, elp);
                 if (firstEpRef[0] == null) firstEpRef[0] = epCard;
             }
@@ -722,22 +801,27 @@ public class SeriesActivity extends AppCompatActivity {
     }
 
     private void styleSeasonCard(LinearLayout sc, boolean selected, boolean focused) {
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(12));
+        GradientDrawable g;
         TextView t1 = (TextView) sc.getChildAt(0);
         TextView t2 = (TextView) sc.getChildAt(1);
         if (focused) {
-            g.setColor(Color.parseColor("#FFFFFF"));
+            g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{ Color.parseColor("#F6D98E"), Color.parseColor("#D9A441") });
+            g.setCornerRadius(dp(14));
             t1.setTextColor(Color.parseColor("#05070C"));
-            t2.setTextColor(Color.parseColor("#334155"));
+            t2.setTextColor(Color.parseColor("#2A200C"));
         } else if (selected) {
-            g.setColor(Color.parseColor("#24FFFFFF"));
-            g.setStroke(dp(1), Color.parseColor("#66FFFFFF"));
-            t1.setTextColor(Color.parseColor("#FFFFFF"));
-            t2.setTextColor(Color.parseColor("#CBD5E1"));
+            g = new GradientDrawable();
+            g.setCornerRadius(dp(14));
+            g.setColor(Color.parseColor("#1EE5B85C"));
+            g.setStroke(dp(1), Color.parseColor("#88E5B85C"));
+            t1.setTextColor(Color.parseColor("#FDF8EC"));
+            t2.setTextColor(Color.parseColor("#E5B85C"));
         } else {
-            g.setColor(Color.parseColor("#101624"));
-            g.setStroke(dp(1), Color.parseColor("#18FFFFFF"));
+            g = new GradientDrawable();
+            g.setCornerRadius(dp(14));
+            g.setColor(Color.parseColor("#0D1320"));
+            g.setStroke(dp(1), Color.parseColor("#16FFFFFF"));
             t1.setTextColor(Color.parseColor("#CBD5E1"));
             t2.setTextColor(Color.parseColor("#64748B"));
         }
@@ -794,7 +878,7 @@ public class SeriesActivity extends AppCompatActivity {
             CloudSyncHelper.pushAsync(this);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                btnFav.setText(nowFav ? "★  NA MINHA LISTA" : "+  MINHA LISTA");
+                btnFav.setText(nowFav ? "★   Na Minha Lista" : "+   Minha Lista");
                 Toast.makeText(this, nowFav ? "Adicionada à Minha Lista" : "Removida da Minha Lista", Toast.LENGTH_SHORT).show();
             });
         });
@@ -805,8 +889,8 @@ public class SeriesActivity extends AppCompatActivity {
         tv.setText(text);
         tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         tv.setPadding(dp(22), 0, dp(22), 0);
-        tv.setTextSize(13f);
-        tv.setLetterSpacing(0.06f);
+        tv.setTextSize(primary ? 14f : 13.5f);
+        tv.setLetterSpacing(0.03f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setFocusable(true);
         tv.setClickable(true);
@@ -815,16 +899,24 @@ public class SeriesActivity extends AppCompatActivity {
         final android.view.animation.DecelerateInterpolator interp = new android.view.animation.DecelerateInterpolator(1.8f);
         final Runnable paint = () -> {
             boolean f = tv.hasFocus();
-            GradientDrawable gd = new GradientDrawable();
-            gd.setCornerRadius(dp(11));
-            if (primary) {
-                gd.setColor(Color.parseColor(f ? "#FFFFFF" : "#263145"));
-                gd.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#44FFFFFF"));
-                tv.setTextColor(Color.parseColor(f ? "#05070C" : "#F8FAFC"));
+            GradientDrawable gd;
+            if (primary && f) {
+                gd = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{ Color.parseColor("#F6D98E"), Color.parseColor("#D9A441") });
+                gd.setCornerRadius(dp(24));
+                tv.setTextColor(Color.parseColor("#05070C"));
             } else {
-                gd.setColor(Color.parseColor(f ? "#38FFFFFF" : "#18FFFFFF"));
-                gd.setStroke(dp(1), Color.parseColor(f ? "#D8FFFFFF" : "#2AFFFFFF"));
-                tv.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#CBD5E1"));
+                gd = new GradientDrawable();
+                gd.setCornerRadius(dp(24));
+                if (primary) {
+                    gd.setColor(Color.parseColor("#1FE5B85C"));
+                    gd.setStroke(dp(1), Color.parseColor("#80E5B85C"));
+                    tv.setTextColor(Color.parseColor("#FDF8EC"));
+                } else {
+                    gd.setColor(Color.parseColor(f ? "#24FFFFFF" : "#10FFFFFF"));
+                    gd.setStroke(dp(1), Color.parseColor(f ? "#E5B85C" : "#22FFFFFF"));
+                    tv.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#CBD5E1"));
+                }
             }
             tv.setBackground(gd);
         };
@@ -832,8 +924,8 @@ public class SeriesActivity extends AppCompatActivity {
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
             tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
-                    .setDuration(200L).setInterpolator(interp).start();
-            if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 8f : 1f);
+                    .setDuration(190L).setInterpolator(interp).start();
+            if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 10f : 1f);
         });
         return tv;
     }

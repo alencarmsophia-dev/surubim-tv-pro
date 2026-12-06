@@ -51,15 +51,7 @@ public class ProCategoryGridDialog {
         root.setBackgroundColor(Color.parseColor("#05070C"));
         root.setPadding(dp(act, 42), dp(act, 28), dp(act, 42), dp(act, 24));
 
-        TextView hdr = new TextView(act);
-        hdr.setText("«  " + title);
-        hdr.setTextColor(Color.parseColor("#F8FAFC"));
-        hdr.setTextSize(22f);
-        hdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        hdr.setPadding(dp(act, 4), 0, 0, dp(act, 16));
-        hdr.setClickable(true);
-        hdr.setOnClickListener(v -> dlg.dismiss());
-        root.addView(hdr);
+        root.addView(buildEditorialHeader(act, "CATÁLOGO SURUBIM", title, "", dlg));
 
         ScrollView scroll = new ScrollView(act);
         scroll.setVerticalScrollBarEnabled(false);
@@ -171,15 +163,7 @@ public class ProCategoryGridDialog {
         root.setBackgroundColor(Color.parseColor("#05070C"));
         root.setPadding(dp(act, 42), dp(act, 28), dp(act, 42), dp(act, 24));
 
-        TextView hdr = new TextView(act);
-        hdr.setText("«  " + title + "  (" + items.size() + ")");
-        hdr.setTextColor(Color.parseColor("#F8FAFC"));
-        hdr.setTextSize(22f);
-        hdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        hdr.setPadding(dp(act, 4), 0, 0, dp(act, 16));
-        hdr.setClickable(true);
-        hdr.setOnClickListener(v -> dlg.dismiss());
-        root.addView(hdr);
+        root.addView(buildEditorialHeader(act, "SUA SELEÇÃO", title, items.size() + (items.size() == 1 ? " título" : " títulos"), dlg));
 
         ScrollView scroll = new ScrollView(act);
         scroll.setVerticalScrollBarEnabled(false);
@@ -267,7 +251,7 @@ public class ProCategoryGridDialog {
                 GradientDrawable outerRing = new GradientDrawable();
                 outerRing.setColor(Color.TRANSPARENT);
                 outerRing.setCornerRadius(rad);
-                outerRing.setStroke(Math.max(2, Math.round(2.5f * act.getResources().getDisplayMetrics().density)), Color.parseColor("#FFFFFF"));
+                outerRing.setStroke(Math.max(2, Math.round(2.5f * act.getResources().getDisplayMetrics().density)), Color.parseColor("#E5B85C"));
 
                 card.setForeground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ innerGap, outerRing }));
             } else {
@@ -282,11 +266,96 @@ public class ProCategoryGridDialog {
         if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 14f : 1f);
     }
 
+    private static LinearLayout buildEditorialHeader(final Activity act, String eyebrow, String title, String badgeText, final Dialog dlg) {
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout bar = new LinearLayout(act);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(0, 0, 0, dp(act, 14));
+
+        final TextView btnBack = new TextView(act);
+        btnBack.setText("‹  Voltar");
+        btnBack.setTextSize(12.5f);
+        btnBack.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        btnBack.setPadding(dp(act, 14), dp(act, 7), dp(act, 16), dp(act, 7));
+        btnBack.setFocusable(true);
+        btnBack.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnBack.setDefaultFocusHighlightEnabled(false);
+        Runnable paintBack = () -> {
+            boolean f = btnBack.hasFocus();
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(act, 99));
+            g.setColor(Color.parseColor(f ? "#28E5B85C" : "#12FFFFFF"));
+            g.setStroke(dp(act, 1), Color.parseColor(f ? "#E5B85C" : "#22FFFFFF"));
+            btnBack.setTextColor(Color.parseColor(f ? "#FDF8EC" : "#CBD5E1"));
+            btnBack.setBackground(g);
+        };
+        paintBack.run();
+        btnBack.setOnFocusChangeListener((v, has) -> paintBack.run());
+        btnBack.setOnClickListener(v -> dlg.dismiss());
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.rightMargin = dp(act, 18);
+        bar.addView(btnBack, blp);
+
+        LinearLayout titleCol = new LinearLayout(act);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        TextView tvEye = new TextView(act);
+        tvEye.setText(eyebrow);
+        tvEye.setTextColor(Color.parseColor("#E5B85C"));
+        tvEye.setTextSize(10f);
+        tvEye.setLetterSpacing(0.18f);
+        tvEye.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        titleCol.addView(tvEye);
+
+        TextView tvTitle = new TextView(act);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(Color.parseColor("#F8FAFC"));
+        tvTitle.setTextSize(22f);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        titleCol.addView(tvTitle);
+        bar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (badgeText != null && !badgeText.isEmpty()) {
+            TextView tvBadge = new TextView(act);
+            tvBadge.setText(badgeText);
+            tvBadge.setTextColor(Color.parseColor("#F4D58D"));
+            tvBadge.setTextSize(12f);
+            tvBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            tvBadge.setPadding(dp(act, 14), dp(act, 6), dp(act, 14), dp(act, 6));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(act, 99));
+            bg.setColor(Color.parseColor("#1CE5B85C"));
+            bg.setStroke(dp(act, 1), Color.parseColor("#44E5B85C"));
+            tvBadge.setBackground(bg);
+            bar.addView(tvBadge);
+        }
+
+        wrap.addView(bar);
+
+        View div = new View(act);
+        div.setBackgroundColor(Color.parseColor("#18FFFFFF"));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 1));
+        dlp.bottomMargin = dp(act, 14);
+        wrap.addView(div, dlp);
+        return wrap;
+    }
+
     private static void styleMore(Activity act, TextView tv, boolean focused) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(dp(act, 99));
-        gd.setColor(Color.parseColor(focused ? "#30D9A441" : "#18D9A441"));
-        gd.setStroke(dp(act, focused ? 2 : 1), Color.parseColor("#F1F5F9"));
+        GradientDrawable gd;
+        if (focused) {
+            gd = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{ Color.parseColor("#F6D98E"), Color.parseColor("#D9A441") });
+            gd.setCornerRadius(dp(act, 99));
+            tv.setTextColor(Color.parseColor("#05070C"));
+        } else {
+            gd = new GradientDrawable();
+            gd.setCornerRadius(dp(act, 99));
+            gd.setColor(Color.parseColor("#1AE5B85C"));
+            gd.setStroke(dp(act, 1), Color.parseColor("#66E5B85C"));
+            tv.setTextColor(Color.parseColor("#FDF8EC"));
+        }
         tv.setBackground(gd);
     }
 

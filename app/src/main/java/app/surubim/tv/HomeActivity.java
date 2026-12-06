@@ -752,6 +752,60 @@ public class HomeActivity extends AppCompatActivity {
         }
     }
 
+    private TextView makeMinimalActionPill(String label, final int styleKind) {
+        // styleKind: 0 = primário dourado, 1 = secundário vidro, 2 = destrutivo coral, 3 = discreto fechar
+        final TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        tv.setPadding(dp(20), 0, dp(20), 0);
+        tv.setTextSize(styleKind == 3 ? 13f : 14f);
+        tv.setLetterSpacing(0.02f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", styleKind == 3 ? Typeface.NORMAL : Typeface.BOLD));
+        tv.setFocusable(true);
+        tv.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
+
+        final android.view.animation.DecelerateInterpolator interp = new android.view.animation.DecelerateInterpolator(1.8f);
+        final Runnable paint = () -> {
+            boolean f = tv.hasFocus();
+            GradientDrawable gd;
+            if (styleKind == 0 && f) {
+                gd = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{ Color.parseColor("#F6D98E"), Color.parseColor("#D9A441") });
+                gd.setCornerRadius(dp(22));
+                tv.setTextColor(Color.parseColor("#05070C"));
+            } else {
+                gd = new GradientDrawable();
+                gd.setCornerRadius(dp(22));
+                if (styleKind == 0) {
+                    gd.setColor(Color.parseColor("#1CE5B85C"));
+                    gd.setStroke(dp(1), Color.parseColor("#66E5B85C"));
+                    tv.setTextColor(Color.parseColor("#FDF8EC"));
+                } else if (styleKind == 2) {
+                    gd.setColor(Color.parseColor(f ? "#2CF87171" : "#0DFFFFFF"));
+                    gd.setStroke(dp(1), Color.parseColor(f ? "#FCA5A5" : "#18FFFFFF"));
+                    tv.setTextColor(Color.parseColor(f ? "#FEE2E2" : "#E2A3A3"));
+                } else if (styleKind == 3) {
+                    gd.setColor(Color.parseColor(f ? "#1EFFFFFF" : "#00000000"));
+                    gd.setStroke(dp(1), Color.parseColor(f ? "#66FFFFFF" : "#14FFFFFF"));
+                    tv.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#8B98B0"));
+                } else {
+                    gd.setColor(Color.parseColor(f ? "#24FFFFFF" : "#10FFFFFF"));
+                    gd.setStroke(dp(1), Color.parseColor(f ? "#E5B85C" : "#1FFFFFFF"));
+                    tv.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#DCE3F0"));
+                }
+            }
+            tv.setBackground(gd);
+        };
+        paint.run();
+        tv.setOnFocusChangeListener((v, has) -> {
+            paint.run();
+            tv.animate().scaleX(has ? 1.03f : 1f).scaleY(has ? 1.03f : 1f)
+                    .setDuration(160L).setInterpolator(interp).start();
+        });
+        return tv;
+    }
+
     private void showContinueOptionsDialog(final CatalogDb.Item it) {
         if (isFinishing() || isDestroyed()) return;
         final Dialog dlg = new Dialog(this);
@@ -759,43 +813,82 @@ public class HomeActivity extends AppCompatActivity {
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(24), dp(22), dp(24), dp(20));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#0D1320"));
-        bg.setCornerRadius(dp(18));
-        bg.setStroke(dp(1), Color.parseColor("#2A354D"));
+        box.setPadding(dp(28), dp(22), dp(28), dp(24));
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ Color.parseColor("#F50C1220"), Color.parseColor("#F5060911") });
+        bg.setCornerRadius(dp(22));
+        bg.setStroke(dp(1), Color.parseColor("#38E5B85C"));
         box.setBackground(bg);
 
+        // Barra fina dourada de identidade SURUBIM no topo
+        View accent = new View(this);
+        GradientDrawable accBg = new GradientDrawable();
+        accBg.setCornerRadius(dp(4));
+        accBg.setColor(Color.parseColor("#E5B85C"));
+        accent.setBackground(accBg);
+        LinearLayout.LayoutParams accLp = new LinearLayout.LayoutParams(dp(36), dp(3));
+        accLp.bottomMargin = dp(12);
+        box.addView(accent, accLp);
+
+        TextView tvEye = new TextView(this);
+        tvEye.setText("OPÇÕES DO TÍTULO");
+        tvEye.setTextColor(Color.parseColor("#E5B85C"));
+        tvEye.setTextSize(10f);
+        tvEye.setLetterSpacing(0.18f);
+        tvEye.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        box.addView(tvEye);
+
+        String displayTitle = (it.type == 2 && it.seriesName != null && !it.seriesName.trim().isEmpty())
+                ? CatalogDb.stripYear2000(it.seriesName)
+                : (it.name != null ? CatalogDb.stripYear2000(it.name) : "Continuar assistindo");
         TextView tvTitle = new TextView(this);
-        tvTitle.setText(it.name != null ? it.name : "Continuar assistindo");
-        tvTitle.setTextColor(Color.parseColor("#F4F6FA"));
-        tvTitle.setTextSize(17f);
+        tvTitle.setText(displayTitle);
+        tvTitle.setTextColor(Color.parseColor("#F8FAFC"));
+        tvTitle.setTextSize(18f);
         tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvTitle.setMaxLines(2);
         tvTitle.setEllipsize(TextUtils.TruncateAt.END);
-        box.addView(tvTitle);
+        tvTitle.setPadding(0, dp(4), 0, dp(2));
+        box.addView(tvTitle, new LinearLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        tvTitle.setPadding(0, 0, 0, dp(16));
+        String kindLabel = it.type == 2 ? "Série" : (it.type == 1 ? "Filme" : "Ao Vivo");
+        String subTxt = (it.grp != null && !it.grp.trim().isEmpty()) ? (kindLabel + "  ·  " + it.grp.trim()) : kindLabel;
+        TextView tvSub = new TextView(this);
+        tvSub.setText(subTxt);
+        tvSub.setTextColor(Color.parseColor("#8B98B0"));
+        tvSub.setTextSize(12f);
+        tvSub.setMaxLines(1);
+        tvSub.setEllipsize(TextUtils.TruncateAt.END);
+        box.addView(tvSub, new LinearLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        Button btnResume = makeDialogOptionBtn("Continuar assistindo", "#F4F6FA");
+        View div = new View(this);
+        div.setBackgroundColor(Color.parseColor("#18FFFFFF"));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(340), dp(1));
+        dlp.topMargin = dp(14);
+        dlp.bottomMargin = dp(16);
+        box.addView(div, dlp);
+
+        TextView btnResume = makeMinimalActionPill("▶   Continuar assistindo", 0);
         btnResume.setOnClickListener(v -> {
             dlg.dismiss();
             openContinueItem(it);
         });
-        box.addView(btnResume, new LinearLayout.LayoutParams(dp(320), dp(44)));
+        box.addView(btnResume, new LinearLayout.LayoutParams(dp(340), dp(46)));
 
         if (it.type == 1 || it.type == 2) {
-            Button btnGoContent = makeDialogOptionBtn("Ir para o conteúdo", "#E8BC66");
+            TextView btnGoContent = makeMinimalActionPill("◉   Ver detalhes do título", 1);
             btnGoContent.setOnClickListener(v -> {
                 dlg.dismiss();
                 openContentDetails(it);
             });
-            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(320), dp(44));
-            glp.topMargin = dp(8);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(340), dp(44));
+            glp.topMargin = dp(10);
             box.addView(btnGoContent, glp);
         }
 
-        Button btnRemove = makeDialogOptionBtn("Remover da tela inicial", "#F28B82");
+        TextView btnRemove = makeMinimalActionPill("✕   Remover de Continuar", 2);
         btnRemove.setOnClickListener(v -> {
             dlg.dismiss();
             AppExecutors.io(() -> {
@@ -806,19 +899,21 @@ public class HomeActivity extends AppCompatActivity {
                 }
                 CloudSyncHelper.pushAsync(HomeActivity.this);
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(HomeActivity.this, "Removido de Continuar assistindo", Toast.LENGTH_SHORT).show();
                     refreshContinueWatching();
                 });
             });
         });
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(dp(320), dp(44));
-        rlp.topMargin = dp(8);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(dp(340), dp(44));
+        rlp.topMargin = dp(10);
         box.addView(btnRemove, rlp);
 
-        Button btnCancel = makeDialogOptionBtn("Cancelar", "#9AA5B8");
+        TextView btnCancel = makeMinimalActionPill("Fechar", 3);
+        btnCancel.setGravity(Gravity.CENTER);
         btnCancel.setOnClickListener(v -> dlg.dismiss());
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(320), dp(42));
-        clp.topMargin = dp(8);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(340), dp(40));
+        clp.topMargin = dp(12);
         box.addView(btnCancel, clp);
 
         dlg.setContentView(box);
@@ -826,7 +921,7 @@ public class HomeActivity extends AppCompatActivity {
             dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
         dlg.show();
-        btnRemove.requestFocus();
+        btnResume.requestFocus();
     }
 
     private Button makeDialogOptionBtn(String text, String textColorHex) {
