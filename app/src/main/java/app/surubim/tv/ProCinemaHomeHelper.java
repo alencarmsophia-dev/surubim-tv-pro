@@ -1427,11 +1427,16 @@ public class ProCinemaHomeHelper {
             handler.removeCallbacks(pendingStagePreview);
             pendingStagePreview = null;
         }
+        handler.removeCallbacks(autoCarouselTick);
+        handler.removeCallbacks(lazyScrollFlush);
         handler.removeCallbacks(syncTipTick);
     }
 
     public void resumeBackgroundWork() {
-        // Reativa apenas o necessario sem disparar rajadas de rede ao voltar do Player/Busca
+        if (!stageCompact && heroItems.size() > 1) {
+            handler.removeCallbacks(autoCarouselTick);
+            handler.postDelayed(autoCarouselTick, 11000L);
+        }
     }
 
     private void prefetchHdIntoCache(final String rawUrl) {
@@ -1628,6 +1633,7 @@ public class ProCinemaHomeHelper {
                 if (g == null || g.trim().isEmpty()) continue;
                 String gl = g.toLowerCase(Locale.ROOT);
                 if (gl.equals("todos") || gl.equals("geral") || gl.equals("all") || gl.contains("sem categoria")) continue;
+                if (!kidsMode && AdultContentFilter.isEnabled(act) && AdultContentFilter.isAdultGroup(g)) continue;
                 if (kidsMode) {
                     if (!KidsContentFilter.isKidsGroupAllowed(g)) continue;
                     if (gl.contains("anima") || gl.contains("disney") || gl.contains("pixar") || gl.contains("dreamworks")) {
@@ -1657,8 +1663,10 @@ public class ProCinemaHomeHelper {
             List<CatalogDb.Item> page = db.queryPage(type, g, kidsMode ? (perGroup + 18) : (perGroup + 6), 0);
             if (page == null) continue;
             int addedHere = 0;
+            final boolean hideAdult = !kidsMode && AdultContentFilter.isEnabled(act);
             for (CatalogDb.Item it : page) {
                 if (kidsMode && !KidsContentFilter.isAllowed(it)) continue;
+                if (hideAdult && AdultContentFilter.isAdultItem(it)) continue;
                 String uid = itemUid(it);
                 if ((globalExclude == null || !globalExclude.contains(uid)) && localSeen.add(uid)) {
                     out.add(it);
@@ -1673,8 +1681,10 @@ public class ProCinemaHomeHelper {
         if (out.size() < limit) {
             List<CatalogDb.Item> fallback = db.queryPage(type, null, kidsMode ? (limit * 12) : (limit * 3), 0);
             if (fallback != null) {
+                final boolean hideAdultFb = !kidsMode && AdultContentFilter.isEnabled(act);
                 for (CatalogDb.Item it : fallback) {
                     if (kidsMode && !KidsContentFilter.isAllowed(it)) continue;
+                    if (hideAdultFb && AdultContentFilter.isAdultItem(it)) continue;
                     String uid = itemUid(it);
                     if ((globalExclude == null || !globalExclude.contains(uid)) && localSeen.add(uid)) {
                         out.add(it);
@@ -1741,7 +1751,7 @@ public class ProCinemaHomeHelper {
             final List<CatalogDb.Item> cwRaw = (modeSnap == MODE_MOVIES) ? db.getContinueByType(1, 10)
                     : (modeSnap == MODE_SERIES) ? db.getContinueByType(2, 10)
                     : db.getContinueWatching(10);
-            final List<CatalogDb.Item> cw = kidsMode ? KidsContentFilter.filterList(act, cwRaw) : cwRaw;
+            final List<CatalogDb.Item> cw = kidsMode ? KidsContentFilter.filterList(act, cwRaw) : AdultContentFilter.filterList(act, cwRaw);
 
             final List<CatalogDb.Item> movies = (modeSnap == MODE_SERIES) ? new ArrayList<>() : pickCuratedItems(db, 1, 14, globalUsed);
             final List<CatalogDb.Item> series = (modeSnap == MODE_MOVIES) ? new ArrayList<>() : pickCuratedItems(db, 2, 14, globalUsed);
@@ -1758,12 +1768,15 @@ public class ProCinemaHomeHelper {
                     if (g == null || g.trim().isEmpty()) continue;
                     String glCheck = g.trim().toLowerCase(Locale.ROOT);
                     if (glCheck.equals("todos") || glCheck.equals("geral") || glCheck.equals("all") || glCheck.contains("sem categoria")) continue;
+                    final boolean hideAdultEx = !kidsMode && AdultContentFilter.isEnabled(act);
                     if (kidsMode && !KidsContentFilter.isKidsGroupAllowed(g)) continue;
+                    if (hideAdultEx && AdultContentFilter.isAdultGroup(g)) continue;
                     List<CatalogDb.Item> raw = db.queryPage(grpType, g, 24, 0);
                     List<CatalogDb.Item> unique = new ArrayList<>();
                     if (raw != null) {
                         for (CatalogDb.Item it : raw) {
                             if (kidsMode && !KidsContentFilter.isAllowed(it)) continue;
+                            if (hideAdultEx && AdultContentFilter.isAdultItem(it)) continue;
                             String uid = itemUid(it);
                             if (globalUsed.add(uid)) unique.add(it);
                             if (unique.size() >= 12) break;
@@ -1999,6 +2012,7 @@ public class ProCinemaHomeHelper {
                         if (hits != null && !hits.isEmpty()) {
                             CatalogDb.Item best = hits.get(0);
                             if (ProfileManager.isKidsMode(act) && !KidsContentFilter.isAllowed(best)) continue;
+                            if (AdultContentFilter.isEnabled(act) && AdultContentFilter.isAdultItem(best)) continue;
                             if (seen.add(itemUid(best))) top10.add(best);
                         }
                     }

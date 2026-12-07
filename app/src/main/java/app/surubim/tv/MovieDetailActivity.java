@@ -473,6 +473,7 @@ public class MovieDetailActivity extends AppCompatActivity {
                     if (it == null || it.name == null) continue;
                     if (CatalogDb.stripYear2000(it.name).equalsIgnoreCase(movieTitle)) continue;
                     if (ProfileManager.isKidsMode(this) && !KidsContentFilter.isAllowed(it)) continue;
+                    if (AdultContentFilter.isEnabled(this) && AdultContentFilter.isAdultItem(it)) continue;
                     sim.add(it);
                     if (sim.size() >= 10) break;
                 }

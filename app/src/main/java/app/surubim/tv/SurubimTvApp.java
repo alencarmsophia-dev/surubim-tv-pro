@@ -65,6 +65,21 @@ public class SurubimTvApp extends Application implements Application.ActivityLif
         String logo = cmd.optString("logo", "");
         String sName = cmd.optString("series_name", "");
 
+        CatalogDb.Item probe = new CatalogDb.Item();
+        probe.type = type;
+        probe.name = title;
+        probe.url = url;
+        probe.grp = grp;
+        probe.seriesName = sName;
+        if (ProfileManager.isKidsMode(act) && !KidsContentFilter.isAllowed(probe)) {
+            Toast.makeText(act, "Conteúdo bloqueado no Perfil Kids.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (AdultContentFilter.isEnabled(act) && AdultContentFilter.isAdultItem(probe)) {
+            Toast.makeText(act, "Conteúdo bloqueado pelo Controle Parental.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
         Toast.makeText(act, "Enviado pelo celular: " + title, Toast.LENGTH_LONG).show();
         Intent i = new Intent(act, PlayerActivity.class);
         i.putExtra("title", title);

@@ -347,6 +347,15 @@ public final class AdultContentFilter {
         return isAdultTitle(it.name, it.seriesName);
     }
 
+    public static java.util.List<CatalogDb.Item> filterList(Context ctx, java.util.List<CatalogDb.Item> src) {
+        if (src == null || src.isEmpty() || !isEnabled(ctx)) return src;
+        java.util.List<CatalogDb.Item> out = new java.util.ArrayList<>(src.size());
+        for (CatalogDb.Item it : src) {
+            if (it != null && !isAdultItem(it)) out.add(it);
+        }
+        return out;
+    }
+
     private static boolean matchesOne(String raw) {
         if (raw == null || raw.trim().isEmpty()) return false;
         if (ADULT_KW.matcher(raw).find()) return true;

@@ -327,7 +327,7 @@ public class PlayerActivity extends AppCompatActivity {
                     player.seekTo(0L);
                     player.play();
                     pulseSeekBarState(false);
-                    if (currentUrl != null) CatalogDb.get(PlayerActivity.this).clearProgress(currentUrl);
+                    if (currentUrl != null) { CatalogDb.get(PlayerActivity.this).clearProgress(currentUrl); CloudSyncHelper.pushAsync(PlayerActivity.this); }
                 }
                 if (seekBar != null) seekBar.requestFocus();
                 resetHudTimer();

@@ -1058,6 +1058,7 @@ public class MainActivity extends AppCompatActivity {
             h.box.setOnClickListener(v -> openItem(it));
             h.box.setOnLongClickListener(v -> {
                 boolean fav = CatalogDb.get(MainActivity.this).toggleFavorite(it);
+                CloudSyncHelper.pushAsync(MainActivity.this);
                 Toast.makeText(MainActivity.this, fav ? "Salvo em Favoritos" : "Removido dos Favoritos", Toast.LENGTH_SHORT).show();
                 if (SPECIAL_FAV.equals(currentGroup)) loadCurrentSelection();
                 return true;

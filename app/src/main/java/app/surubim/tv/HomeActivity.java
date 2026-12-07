@@ -122,6 +122,7 @@ public class HomeActivity extends AppCompatActivity {
             clockHandler.postDelayed(this::showPairCodeModal, 220L);
         }
         if (homeRootView == null || homeRootView.getVisibility() == View.VISIBLE) maybeShowExpiryReminder();
+        if (proHome != null && (proSearchHost == null || proSearchHost.getVisibility() != View.VISIBLE)) proHome.resumeBackgroundWork();
         clockHandler.removeCallbacks(clockTick);
         clockHandler.post(clockTick);
     }
@@ -168,7 +169,6 @@ public class HomeActivity extends AppCompatActivity {
                     () -> {
                         resetSessionFlags();
                         finishAffinity();
-                        android.os.Process.killProcess(android.os.Process.myPid());
                     }
             );
             return;
@@ -195,7 +195,6 @@ public class HomeActivity extends AppCompatActivity {
                 () -> {
                     resetSessionFlags();
                     finishAffinity();
-                    android.os.Process.killProcess(android.os.Process.myPid());
                 }
         );
     }
@@ -248,16 +247,17 @@ public class HomeActivity extends AppCompatActivity {
                     if (proSidebar != null) { proSidebar.setActiveKey("series"); proSidebar.setExpanded(false); }
                     if (firstTile != null) firstTile.requestFocus();
                 } else if ("mylist".equals(key)) {
-                    if (proSidebar != null) proSidebar.setExpanded(false);
                     AppExecutors.io(() -> {
                         final java.util.List<CatalogDb.Item> rawFavs = CatalogDb.get(HomeActivity.this).getFavorites();
-                        final java.util.List<CatalogDb.Item> favs = KidsContentFilter.filterList(HomeActivity.this, rawFavs);
+                        final java.util.List<CatalogDb.Item> kidsOk = KidsContentFilter.filterList(HomeActivity.this, rawFavs);
+                        final java.util.List<CatalogDb.Item> favs = AdultContentFilter.filterList(HomeActivity.this, kidsOk);
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
                             if (favs == null || favs.isEmpty()) {
                                 Toast.makeText(HomeActivity.this, "Sua lista ainda está vazia. Salve filmes ou séries nos detalhes.", Toast.LENGTH_LONG).show();
                                 return;
                             }
+                            if (proSidebar != null) proSidebar.setExpanded(false);
                             ProCategoryGridDialog.showList(HomeActivity.this, "Minha Lista", favs, it -> {
                                 if (it.type == 0) openContinueItem(it);
                                 else openContentDetails(it);
@@ -1279,6 +1279,7 @@ public class HomeActivity extends AppCompatActivity {
 
     private void openEmbeddedSearch() {
         if (proSearchHost == null) return;
+        if (proHome != null) proHome.pauseBackgroundWork();
         if (proSearchCtrl == null) {
             proSearchCtrl = ProSearchDialog.createEmbedded(
                     this,
@@ -1318,6 +1319,7 @@ public class HomeActivity extends AppCompatActivity {
             homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             homeRootView.setVisibility(View.VISIBLE);
         }
+        if (proHome != null) proHome.resumeBackgroundWork();
     }
 
 

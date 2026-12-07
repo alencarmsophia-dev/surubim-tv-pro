@@ -40,10 +40,12 @@ public class TvSportsHubHelper {
 
     public static void open(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (ProfileManager.isKidsMode(act)) return;
         final float d = act.getResources().getDisplayMetrics().density;
         final Handler h = new Handler(Looper.getMainLooper());
         final Dialog dlg = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setOnDismissListener(d0 -> h.removeCallbacksAndMessages(null));
 
         final FrameLayout root = new FrameLayout(act);
         root.setBackgroundColor(Color.parseColor("#07090E"));

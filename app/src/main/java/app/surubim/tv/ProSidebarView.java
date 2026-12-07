@@ -352,12 +352,17 @@ public class ProSidebarView extends FrameLayout {
 
     public void focusActiveItem() {
         for (int i = 0; i < navItems.size(); i++) {
-            if (itemKeys.get(i).equals(activeKey)) {
+            if (itemKeys.get(i).equals(activeKey) && navItems.get(i).getVisibility() == View.VISIBLE) {
                 navItems.get(i).requestFocus();
                 return;
             }
         }
-        if (!navItems.isEmpty()) navItems.get(0).requestFocus();
+        for (View item : navItems) {
+            if (item != null && item.getVisibility() == View.VISIBLE) {
+                item.requestFocus();
+                return;
+            }
+        }
     }
 
     private boolean handleSideKey(View v, int keyCode, KeyEvent ev) {

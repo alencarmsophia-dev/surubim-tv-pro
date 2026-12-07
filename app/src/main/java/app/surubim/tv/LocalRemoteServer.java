@@ -317,26 +317,33 @@ public final class LocalRemoteServer {
 
     private String handleQuick(String tab) throws Exception {
         CatalogDb db = CatalogDb.get(appCtx);
+        boolean kids = ProfileManager.isKidsMode(appCtx);
         JSONArray arr = new JSONArray();
         if ("live".equals(tab)) {
-            appendItems(arr, db.queryPage(0, null, 45, 0));
+            if (!kids) appendItems(arr, filterRemoteItems(db.queryPage(0, null, 45, 0)));
         } else if ("movies".equals(tab)) {
-            appendItems(arr, db.queryPage(1, null, 40, 0));
+            appendItems(arr, filterRemoteItems(db.queryPage(1, null, kids ? 120 : 40, 0)));
         } else if ("series".equals(tab)) {
-            appendItems(arr, db.queryPage(2, null, 40, 0));
+            appendItems(arr, filterRemoteItems(db.queryPage(2, null, kids ? 120 : 40, 0)));
         } else if ("fav".equals(tab)) {
-            appendItems(arr, db.getFavorites());
+            appendItems(arr, filterRemoteItems(db.getFavorites()));
         } else {
-            appendItems(arr, db.getContinueWatching(16));
-            appendItems(arr, db.getLiveRecent(16));
-            if (arr.length() == 0) {
-                appendItems(arr, db.queryPage(0, null, 20, 0));
+            appendItems(arr, filterRemoteItems(db.getContinueWatching(16)));
+            if (!kids) appendItems(arr, filterRemoteItems(db.getLiveRecent(16)));
+            if (arr.length() == 0 && !kids) {
+                appendItems(arr, filterRemoteItems(db.queryPage(0, null, 20, 0)));
             }
         }
         JSONObject out = new JSONObject();
         out.put("ok", true);
         out.put("items", arr);
         return out.toString();
+    }
+
+    private List<CatalogDb.Item> filterRemoteItems(List<CatalogDb.Item> src) {
+        if (src == null || src.isEmpty()) return src;
+        List<CatalogDb.Item> res = KidsContentFilter.filterList(appCtx, src);
+        return AdultContentFilter.filterList(appCtx, res);
     }
 
     private String handleSearch(String q) throws Exception {
@@ -358,9 +365,11 @@ public final class LocalRemoteServer {
                     sHits = SmartSearchHelper.searchByType(db, 2, allQ, 18);
                 }
             }
-            appendItems(arr, mHits);
-            appendItems(arr, sHits);
-            appendItems(arr, SmartSearchHelper.searchByType(db, 0, trimmed, 24));
+            appendItems(arr, filterRemoteItems(mHits));
+            appendItems(arr, filterRemoteItems(sHits));
+            if (!ProfileManager.isKidsMode(appCtx)) {
+                appendItems(arr, filterRemoteItems(SmartSearchHelper.searchByType(db, 0, trimmed, 24)));
+            }
         }
         out.put("items", arr);
         return out.toString();

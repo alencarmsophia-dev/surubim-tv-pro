@@ -204,7 +204,7 @@ public class ProSearchDialog {
                         res.addAll(db.searchByType(ft, q, kidsMode ? 60 : 28));
                     }
                 }
-                final List<CatalogDb.Item> finalRes = kidsMode ? KidsContentFilter.filterList(act, res) : res;
+                final List<CatalogDb.Item> finalRes = kidsMode ? KidsContentFilter.filterList(act, res) : AdultContentFilter.filterList(act, res);
                 final String filterName = (ft == 1) ? "Filmes" : (ft == 2) ? "Séries" : (ft == 0) ? "Ao Vivo" : "Catálogo";
                 h.post(() -> {
                     if (act.isFinishing() || act.isDestroyed() || searchEpoch[0] != myEpoch) return;

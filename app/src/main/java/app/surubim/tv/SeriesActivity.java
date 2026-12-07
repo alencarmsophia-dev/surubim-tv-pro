@@ -388,6 +388,7 @@ public class SeriesActivity extends AppCompatActivity {
                     String sn = (it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
                     if (sn == null || sn.equalsIgnoreCase(seriesName)) continue;
                     if (ProfileManager.isKidsMode(this) && !KidsContentFilter.isAllowed(it)) continue;
+                    if (AdultContentFilter.isEnabled(this) && AdultContentFilter.isAdultItem(it)) continue;
                     sim.add(it);
                     if (sim.size() >= 10) break;
                 }

@@ -177,8 +177,8 @@ public class SettingsActivity extends AppCompatActivity {
         dlp.bottomMargin = dp(14);
         right.addView(div, dlp);
 
-        if (!ProfileManager.getDisplayProfiles(this).isEmpty()) {
-            String profBtnLabel = ProfileManager.hasDualProfiles(this) ? "Trocar perfil" : "Selecionar / editar perfil";
+        if (ProfileManager.hasDualProfiles(this)) {
+            String profBtnLabel = "Trocar perfil";
             TextView btnSwitchProf = makeRightButton(profBtnLabel, 1);
             btnSwitchProf.setOnClickListener(v -> ProfilePickerHelper.showPickerDialog(this, this::recreate));
             LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
@@ -553,10 +553,20 @@ public class SettingsActivity extends AppCompatActivity {
                     Toast.makeText(this, "Saindo da conta…", Toast.LENGTH_SHORT).show();
                     ApiClient.prefs(this).edit()
                             .remove("token")
+                            .remove("username")
+                            .remove("user_note")
+                            .remove("expires_at")
+                            .remove("pkg_name")
+                            .remove("tmdb_keys")
+                            .remove("omdb_keys")
                             .remove("dual_profiles_json")
                             .remove("active_profile_id")
                             .remove("prof_snap_p1")
                             .remove("prof_snap_p2")
+                            .remove("prof_live_p1")
+                            .remove("prof_live_p2")
+                            .remove("prof_avatar_p1")
+                            .remove("prof_avatar_p2")
                             .putBoolean("loaded_0", false)
                             .putBoolean("loaded_1", false)
                             .putBoolean("loaded_2", false)
