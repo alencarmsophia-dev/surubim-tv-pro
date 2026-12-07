@@ -187,7 +187,7 @@ public class ProCinemaHomeHelper {
         }
     };
     private static volatile boolean anyAutoImportRunning = false;
-    private volatile boolean autoImportRunning = false; anyAutoImportRunning = false;
+    private volatile boolean autoImportRunning = false;
 
     public static boolean isCatalogUpdateRunning() {
         return silentShadowRunning || anyAutoImportRunning;
@@ -1895,12 +1895,12 @@ public class ProCinemaHomeHelper {
                     bindFirstValidHeroAndReveal(0, modeSnap, myEpoch);
                     handler.removeCallbacks(autoCarouselTick);
                     handler.postDelayed(autoCarouselTick, 11000L);
-                }
-                // Pré-carregamento inteligente em background (Hero + Continuar + primeiros Filmes/Séries) já durante a entrada!
-                warmPreloadSectionsAsync(featured, cw, movies, series, myEpoch); else {
+                } else {
                     modeWarmLoaded[modeSnap] = true;
                     revealInitialStageSmooth();
                 }
+                // Pré-carregamento inteligente em background (Hero + Continuar + primeiros Filmes/Séries) já durante a entrada!
+                warmPreloadSectionsAsync(featured, cw, movies, series, myEpoch);
             });
         });
     }
