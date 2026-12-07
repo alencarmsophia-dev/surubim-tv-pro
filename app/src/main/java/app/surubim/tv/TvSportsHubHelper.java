@@ -417,19 +417,23 @@ public class TvSportsHubHelper {
         tvLg.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(tvLg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        boolean isPost = "post".equalsIgnoreCase(m.status);
         TextView tvSt = new TextView(act);
         String stTxt = isLive
                 ? ("● AO VIVO · " + m.clock)
-                : (showDate && !m.dateBrt.isEmpty() ? (m.dateBrt + " às " + m.timeBrt) : ("Hoje · " + m.timeBrt));
+                : (isPost ? "Encerrado"
+                : (showDate && !m.dateBrt.isEmpty() ? (m.dateBrt + " às " + m.timeBrt) : ("Hoje · " + m.timeBrt)));
         tvSt.setText(stTxt);
-        tvSt.setTextColor(Color.parseColor(isLive ? "#34D399" : "#E8BE68"));
+        tvSt.setTextColor(Color.parseColor(isLive ? "#34D399" : (isPost ? "#94A3B8" : "#E8BE68")));
         tvSt.setTextSize(11.5f);
         tvSt.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(tvSt);
         card.addView(top);
 
         TextView tvTeams = new TextView(act);
-        String score = "pre".equals(m.status)
+        boolean hasScore = m.homeScore != null && !m.homeScore.trim().isEmpty()
+                && m.awayScore != null && !m.awayScore.trim().isEmpty();
+        String score = ("pre".equalsIgnoreCase(m.status) || !hasScore)
                 ? (m.home + "  ×  " + m.away)
                 : (m.home + "  " + m.homeScore + " – " + m.awayScore + "  " + m.away);
         tvTeams.setText(score);
@@ -483,9 +487,13 @@ public class TvSportsHubHelper {
             Set<String> seen = new LinkedHashSet<>();
 
             List<String> queries = new ArrayList<>();
-            if (m.home != null && m.home.length() >= 4) queries.add(m.home);
-            if (m.away != null && m.away.length() >= 4) queries.add(m.away);
-            queries.addAll(m.channels);
+            // Prioriza sempre os canais reais de transmissao; so usa nomes de times se nao houver canais listados
+            if (m.channels != null && !m.channels.isEmpty()) {
+                queries.addAll(m.channels);
+            } else {
+                if (m.home != null && m.home.length() >= 4) queries.add(m.home);
+                if (m.away != null && m.away.length() >= 4) queries.add(m.away);
+            }
 
             Set<String> seenNames = new LinkedHashSet<>();
             for (String q : queries) {

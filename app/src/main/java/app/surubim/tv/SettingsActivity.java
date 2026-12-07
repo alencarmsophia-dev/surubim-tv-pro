@@ -131,28 +131,9 @@ public class SettingsActivity extends AppCompatActivity {
         // Seção Catálogo e Cache
         left.addView(makeSectionTitle("CATÁLOGO E ARMAZENAMENTO"));
 
-        final android.widget.TextView[] tvCodeSubRef = new android.widget.TextView[1];
-        View tvCodeRow = addActionRow(left, "Vincular celular (código da TV)", "Carregando código de 6 dígitos...", "Novo código", v -> {
-            if (tvCodeSubRef[0] != null) tvCodeSubRef[0].setText("Gerando novo código...");
-            CloudSyncHelper.fetchTvCodeAsync(this, true, code -> {
-                if (tvCodeSubRef[0] != null) {
-                    tvCodeSubRef[0].setText(code.isEmpty() ? "Sem conexão com o servidor" : ("Código: " + code + "  ·  Digite no app Android em Perfil → Vincular TV"));
-                }
-            });
-        });
-        if (tvCodeRow instanceof android.view.ViewGroup) {
-            android.view.ViewGroup vg = (android.view.ViewGroup) tvCodeRow;
-            if (vg.getChildCount() > 0 && vg.getChildAt(0) instanceof android.view.ViewGroup) {
-                android.view.ViewGroup col = (android.view.ViewGroup) vg.getChildAt(0);
-                if (col.getChildCount() > 1 && col.getChildAt(1) instanceof android.widget.TextView) {
-                    tvCodeSubRef[0] = (android.widget.TextView) col.getChildAt(1);
-                }
-            }
-        }
-        CloudSyncHelper.fetchTvCodeAsync(this, false, code -> {
-            if (tvCodeSubRef[0] != null) {
-                tvCodeSubRef[0].setText(code.isEmpty() ? "Toque em Novo código para gerar" : ("Código: " + code + "  ·  Digite no app Android em Perfil → Vincular TV"));
-            }
+        addActionRow(left, "Controle pelo celular (Wi-Fi)", "Abre o QR Code para enviar vídeos e controlar na mesma rede Wi-Fi", "Abrir QR", v -> {
+            HomeActivity.requestOpenPairOnResume = true;
+            finish();
         });
         addActionRow(left, "Atualizar catálogo", "Atualiza em segundo plano sem interromper o uso", "Atualizar", v -> {
             ProCinemaHomeHelper.startSilentCatalogUpdate(this, true);
@@ -198,24 +179,30 @@ public class SettingsActivity extends AppCompatActivity {
 
         if (!ProfileManager.getDisplayProfiles(this).isEmpty()) {
             String profBtnLabel = ProfileManager.hasDualProfiles(this) ? "Trocar perfil" : "Selecionar / editar perfil";
-            TextView btnSwitchProf = makeRightButton(profBtnLabel, false);
+            TextView btnSwitchProf = makeRightButton(profBtnLabel, 1);
             btnSwitchProf.setOnClickListener(v -> ProfilePickerHelper.showPickerDialog(this, this::recreate));
             LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
             splp.bottomMargin = dp(10);
             right.addView(btnSwitchProf, splp);
         }
 
-        TextView btnAbout = makeRightButton("Sobre nós", false);
+        TextView btnWhatsNew = makeRightButton("Novidades da versão", 1);
+        btnWhatsNew.setOnClickListener(v -> ProUpdaterHelper.showWhatsNewNow(this));
+        LinearLayout.LayoutParams wnlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        wnlp.bottomMargin = dp(10);
+        right.addView(btnWhatsNew, wnlp);
+
+        TextView btnAbout = makeRightButton("Sobre nós", 1);
         btnAbout.setOnClickListener(v -> showAboutDialog());
         LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
         ablp.bottomMargin = dp(10);
         right.addView(btnAbout, ablp);
 
-        TextView btnUpd = makeRightButton("Verificar atualização do app", true);
+        TextView btnUpd = makeRightButton("Verificar atualização do app", 2);
         btnUpd.setOnClickListener(v -> ProUpdaterHelper.checkManual(this));
         right.addView(btnUpd, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
 
-        TextView btnLogout = makeRightButton("Sair da conta", false);
+        TextView btnLogout = makeRightButton("Sair da conta", 0);
         btnLogout.setOnClickListener(v -> confirmLogout());
         LinearLayout.LayoutParams lolp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
         lolp.topMargin = dp(10);
@@ -316,7 +303,8 @@ public class SettingsActivity extends AppCompatActivity {
         parent.addView(row);
     }
 
-    private TextView makeRightButton(String label, final boolean primary) {
+    // style: 2 = primary, 1 = neutral secondary, 0 = destructive (logout)
+    private TextView makeRightButton(String label, final int style) {
         final TextView btn = new TextView(this);
         btn.setText(label);
         btn.setGravity(Gravity.CENTER);
@@ -329,12 +317,16 @@ public class SettingsActivity extends AppCompatActivity {
             boolean f = btn.hasFocus();
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(10));
-            if (primary) {
+            if (style == 2) {
                 g.setColor(Color.parseColor(f ? "#FFFFFF" : "#263145"));
                 g.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#44FFFFFF"));
                 btn.setTextColor(Color.parseColor(f ? "#05070C" : "#F8FAFC"));
+            } else if (style == 1) {
+                g.setColor(Color.parseColor(f ? "#FFFFFF" : "#151C2C"));
+                g.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#2AFFFFFF"));
+                btn.setTextColor(Color.parseColor(f ? "#05070C" : "#E2E8F0"));
             } else {
-                g.setColor(Color.parseColor(f ? "#EF4444" : "#18FFFFFF"));
+                g.setColor(Color.parseColor(f ? "#EF4444" : "#18EF4444"));
                 g.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#33FCA5A5"));
                 btn.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#FCA5A5"));
             }

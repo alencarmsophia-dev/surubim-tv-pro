@@ -337,6 +337,12 @@ public class LoginActivity extends AppCompatActivity {
                     .putBoolean("loaded_0", false)
                     .putBoolean("loaded_1", false)
                     .putBoolean("loaded_2", false)
+                    .remove("dual_profiles_json")
+                    .remove("active_profile_id")
+                    .remove("prof_snap_p1")
+                    .remove("prof_snap_p2")
+                    .remove("prof_live_p1")
+                    .remove("prof_live_p2")
                     .apply();
 
             pollingActive = false;

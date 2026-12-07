@@ -166,6 +166,131 @@ public class ProCinemaDialog {
         btnClose.post(btnClose::requestFocus);
     }
 
+    /**
+     * Modal moderno e resumido de "Novidades da atualização" (exibido 1x por versão ou sob demanda).
+     */
+    public static void showWhatsNew(final Activity act, String versionBadge, String title,
+                                    String[][] items, final Runnable onDismiss) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (items == null || items.length == 0) return;
+
+        final Dialog dlg = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#CC05070C")));
+        }
+
+        FrameLayout root = new FrameLayout(act);
+        root.setBackgroundColor(Color.parseColor("#CC05070C"));
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(act, 36), dp(act, 28), dp(act, 36), dp(act, 26));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.parseColor("#F50B101C"));
+        cardBg.setCornerRadius(dp(act, 22));
+        cardBg.setStroke(dp(act, 1), Color.parseColor("#36E8BC66"));
+        card.setBackground(cardBg);
+
+        // Pill badge da versão
+        TextView badge = new TextView(act);
+        badge.setText(versionBadge != null ? versionBadge : "NOVIDADES");
+        badge.setTextColor(Color.parseColor("#E8BC66"));
+        badge.setTextSize(10.5f);
+        badge.setLetterSpacing(0.18f);
+        badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        badge.setPadding(dp(act, 12), dp(act, 5), dp(act, 12), dp(act, 5));
+        GradientDrawable bBg = new GradientDrawable();
+        bBg.setColor(Color.parseColor("#1CE8BC66"));
+        bBg.setCornerRadius(dp(act, 999));
+        bBg.setStroke(dp(act, 1), Color.parseColor("#44E8BC66"));
+        badge.setBackground(bBg);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        card.addView(badge, blp);
+
+        TextView tvTitle = new TextView(act);
+        tvTitle.setText(title != null ? title : "O que mudou nesta versão");
+        tvTitle.setTextColor(Color.parseColor("#F8FAFC"));
+        tvTitle.setTextSize(22f);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvTitle.setPadding(0, dp(act, 12), 0, dp(act, 16));
+        card.addView(tvTitle);
+
+        ScrollView sv = new ScrollView(act);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout list = new LinearLayout(act);
+        list.setOrientation(LinearLayout.VERTICAL);
+
+        for (int i = 0; i < items.length; i++) {
+            String[] entry = items[i];
+            if (entry == null || entry.length == 0) continue;
+            String head = entry[0] != null ? entry[0] : "";
+            String desc = entry.length > 1 && entry[1] != null ? entry[1] : "";
+
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.TOP);
+            row.setPadding(dp(act, 14), dp(act, 11), dp(act, 14), dp(act, 11));
+            GradientDrawable rBg = new GradientDrawable();
+            rBg.setColor(Color.parseColor("#11192A"));
+            rBg.setCornerRadius(dp(act, 12));
+            rBg.setStroke(dp(act, 1), Color.parseColor("#1CFFFFFF"));
+            row.setBackground(rBg);
+
+            View dot = new View(act);
+            GradientDrawable dBg = new GradientDrawable();
+            dBg.setShape(GradientDrawable.OVAL);
+            dBg.setColor(Color.parseColor(i == 0 ? "#38BDF8" : "#E8BC66"));
+            dot.setBackground(dBg);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(act, 8), dp(act, 8));
+            dotLp.topMargin = dp(act, 6);
+            dotLp.rightMargin = dp(act, 12);
+            row.addView(dot, dotLp);
+
+            LinearLayout col = new LinearLayout(act);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView tvH = new TextView(act);
+            tvH.setText(head);
+            tvH.setTextColor(Color.parseColor("#F8FAFC"));
+            tvH.setTextSize(14f);
+            tvH.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            col.addView(tvH);
+
+            if (!desc.isEmpty()) {
+                TextView tvD = new TextView(act);
+                tvD.setText(desc);
+                tvD.setTextColor(Color.parseColor("#94A3B8"));
+                tvD.setTextSize(12.5f);
+                tvD.setPadding(0, dp(act, 2), 0, 0);
+                col.addView(tvD);
+            }
+            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i < items.length - 1) rlp.bottomMargin = dp(act, 8);
+            list.addView(row, rlp);
+        }
+        sv.addView(list);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        svLp.bottomMargin = dp(act, 20);
+        card.addView(sv, svLp);
+
+        final TextView btnOk = makeBtn(act, "Entendi", true);
+        btnOk.setOnClickListener(v -> {
+            dlg.dismiss();
+            if (onDismiss != null) onDismiss.run();
+        });
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(act, 42));
+        olp.gravity = Gravity.END;
+        card.addView(btnOk, olp);
+
+        dlg.setOnCancelListener(d -> { if (onDismiss != null) onDismiss.run(); });
+        root.addView(card, new FrameLayout.LayoutParams(dp(act, 560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        dlg.setContentView(root);
+        dlg.show();
+        btnOk.post(btnOk::requestFocus);
+    }
+
     private static TextView makeBtn(final Activity act, String label, final boolean primary) {
         final TextView tv = new TextView(act);
         tv.setText(label);

@@ -322,7 +322,7 @@ public class CloudSyncHelper {
                 }
                 JSONObject st = j.optJSONObject("state");
                 hasPulledOnce = true;
-                CatalogDb.get(app).replaceSyncJson(st);
+                CatalogDb.get(app).replaceSyncJson(st, true);
                 if (st != null && targetPid != null && !targetPid.isEmpty()) {
                     ApiClient.prefs(app).edit().putString("prof_snap_" + targetPid, st.toString()).apply();
                 }

@@ -186,6 +186,7 @@ if (!p.user.isEmpty() && !p.pass.isEmpty()) out.add(p);
                 o.put("u", p.user);
                 o.put("p", p.pass);
                 o.put("is_base", p.isBase);
+                o.put("is_kids", p.isKids);
                 arr.put(o);
             } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
         }

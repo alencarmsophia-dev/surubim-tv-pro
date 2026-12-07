@@ -527,7 +527,23 @@ public class ProSearchDialog {
         return new EmbeddedController(
                 root,
                 () -> { if (firstKeyRef[0] != null) firstKeyRef[0].requestFocus(); },
-                () -> { if (doSearch[0] != null) doSearch[0].run(); },
+                () -> {
+                    boolean kidsNow = ProfileManager.isKidsMode(act);
+                    if (filterBtns[3] != null) {
+                        filterBtns[3].setVisibility(kidsNow ? View.INVISIBLE : View.VISIBLE);
+                        filterBtns[3].setFocusable(!kidsNow);
+                        filterBtns[3].setClickable(!kidsNow);
+                    }
+                    if (kidsNow && filterType[0] == fVals[3]) {
+                        filterType[0] = fVals[0];
+                        for (int k = 0; k < filterBtns.length; k++) {
+                            if (filterBtns[k] != null) {
+                                styleNetflixFilterBtn(act, filterBtns[k], filterType[0] == fVals[k], filterBtns[k].hasFocus(), interp);
+                            }
+                        }
+                    }
+                    if (doSearch[0] != null) doSearch[0].run();
+                },
                 () -> h.removeCallbacksAndMessages(null)
         );
     }

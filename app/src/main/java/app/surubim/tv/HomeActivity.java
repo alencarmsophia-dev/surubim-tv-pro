@@ -52,6 +52,8 @@ public class HomeActivity extends AppCompatActivity {
     private boolean introFinished = false;
     private boolean syncLocked = false;
     private boolean updateCheckScheduled = false;
+    public static boolean requestOpenPairOnResume = false;
+    private String lastResumedProfileSig = "";
     private LinearLayout homeRootView;
     private FrameLayout introOverlayView;
     public static void markIntroShown() { introShown = true; }
@@ -101,16 +103,31 @@ public class HomeActivity extends AppCompatActivity {
         }
         refreshHeader();
         refreshProfileBadge();
+        String curProfSig = ProfileManager.getActiveProfileId(this) + ":" + ProfileManager.isKidsMode(this);
+        boolean profChanged = !lastResumedProfileSig.isEmpty() && !lastResumedProfileSig.equals(curProfSig);
+        lastResumedProfileSig = curProfSig;
+        if (profChanged) {
+            if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE) {
+                closeEmbeddedSearch();
+                if (proSidebar != null) proSidebar.setActiveKey("home");
+            }
+            if (proSearchCtrl != null) proSearchCtrl.refresh();
+            if (proHome != null) proHome.loadRowsAsync();
+        }
         refreshContinueWatching();
+        if (requestOpenPairOnResume) {
+            requestOpenPairOnResume = false;
+            clockHandler.postDelayed(this::showPairCodeModal, 220L);
+        }
         if (homeRootView == null || homeRootView.getVisibility() == View.VISIBLE) maybeShowExpiryReminder();
         clockHandler.removeCallbacks(clockTick);
-        if (proHome != null) proHome.pauseBackgroundWork();
         clockHandler.post(clockTick);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        if (proHome != null) proHome.pauseBackgroundWork();
         clockHandler.removeCallbacks(clockTick);
     }
 
@@ -253,6 +270,12 @@ public class HomeActivity extends AppCompatActivity {
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
                 } else if ("profile".equals(key)) {
                     ProfilePickerHelper.showPickerDialog(HomeActivity.this, () -> {
+                        lastResumedProfileSig = ProfileManager.getActiveProfileId(HomeActivity.this) + ":" + ProfileManager.isKidsMode(HomeActivity.this);
+                        if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE) {
+                            closeEmbeddedSearch();
+                            if (proSidebar != null) proSidebar.setActiveKey("home");
+                        }
+                        if (proSearchCtrl != null) proSearchCtrl.refresh();
                         refreshProfileBadge();
                         refreshContinueWatching();
                         if (proHome != null) proHome.loadRowsAsync();
@@ -606,7 +629,9 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void checkTvAppUpdateAsync() {
-        ProUpdaterHelper.checkAuto(this);
+        if (!ProUpdaterHelper.maybeShowWhatsNew(this)) {
+            ProUpdaterHelper.checkAuto(this);
+        }
     }
 
     private void showTvUpdateDialog(final long code, String name, final String url) {

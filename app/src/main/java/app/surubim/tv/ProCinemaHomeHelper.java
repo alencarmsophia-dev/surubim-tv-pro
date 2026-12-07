@@ -1928,9 +1928,10 @@ public class ProCinemaHomeHelper {
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
 
+            boolean isPost = "post".equalsIgnoreCase(status);
             TextView badge = new TextView(act);
-            badge.setText(isLive ? "● AO VIVO" : timeBrt);
-            badge.setTextColor(Color.parseColor(isLive ? "#FCA5A5" : "#E8BC66"));
+            badge.setText(isLive ? "● AO VIVO" : (isPost ? "ENCERRADO" : timeBrt));
+            badge.setTextColor(Color.parseColor(isLive ? "#FCA5A5" : (isPost ? "#94A3B8" : "#E8BC66")));
             badge.setTextSize(11f);
             badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             top.addView(badge);
