@@ -109,9 +109,10 @@ public class ProUpdaterHelper {
                 final long fCode = remoteCode;
                 final String fName = relName;
                 final String fUrl = apkUrl;
+                final String fNotes = summarizeReleaseBody(body);
 
                 if (remoteCode > localCode && !snoozed) {
-                    act.runOnUiThread(() -> showUpdateDialog(act, fCode, fName, fUrl));
+                    act.runOnUiThread(() -> showUpdateDialog(act, fCode, fName, fUrl, fNotes));
                 } else if (manual) {
                     act.runOnUiThread(() -> Toast.makeText(act, "Surubim TV Pro já está na última versão (" + fName + ").", Toast.LENGTH_LONG).show());
                 }
@@ -145,17 +146,68 @@ public class ProUpdaterHelper {
         return 0L;
     }
 
-    private static void showUpdateDialog(final Activity act, final long code, final String name, final String url) {
+    private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
+
+    private static final String[][] CURRENT_WHATS_NEW = new String[][]{
+            {"Perfis e Modo Kids blindados", "Editar nome ou cor do perfil agora mantém o bloqueio Kids e atualiza a tela inicial na hora."},
+            {"Central de Esportes aprimorada", "Agenda de 7 dias, jogos encerrados bem sinalizados e busca direta pelos canais corretos."},
+            {"Controle pelo celular via Wi-Fi", "Acesso direto ao QR Code nas Configurações para parear na mesma rede."},
+            {"Mais estabilidade na troca de perfil", "Canais recentes preservados e filtros de busca atualizados automaticamente."}
+    };
+
+    public static boolean maybeShowWhatsNew(final Activity act) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return false;
+        SharedPreferences sp = ApiClient.prefs(act);
+        String curVer = AppUpdater.installedVersionName(act);
+        if (curVer == null || curVer.trim().isEmpty()) return false;
+        String seen = sp.getString(PREF_SEEN_WHATS_NEW, "");
+        if (curVer.equals(seen)) return false;
+        sp.edit().putString(PREF_SEEN_WHATS_NEW, curVer).apply();
+        showWhatsNewNow(act);
+        return true;
+    }
+
+    public static void showWhatsNewNow(final Activity act) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        String curVer = AppUpdater.installedVersionName(act);
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.3");
+        ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no Surubim TV Pro", CURRENT_WHATS_NEW, null);
+    }
+
+    private static String summarizeReleaseBody(String body) {
+        if (body == null || body.trim().isEmpty()) return "";
+        String[] lines = body.replace("\r", "").split("\n");
+        StringBuilder out = new StringBuilder();
+        int count = 0;
+        for (String raw : lines) {
+            String s = raw.trim();
+            if (s.isEmpty() || s.startsWith("#")) continue;
+            s = s.replaceFirst("^[-*•]+\\s*", "").trim();
+            if (s.length() < 4) continue;
+            if (s.length() > 95) s = s.substring(0, 92) + "...";
+            if (count > 0) out.append("\n");
+            out.append("• ").append(s);
+            count++;
+            if (count >= 4) break;
+        }
+        return out.toString();
+    }
+
+    private static void showUpdateDialog(final Activity act, final long code, final String name, final String url, final String notes) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         Runnable snooze = () -> ApiClient.prefs(act).edit()
                 .putLong("pro_upd_skip", code)
                 .putLong("pro_upd_until", System.currentTimeMillis() + 12L * 3600L * 1000L)
                 .apply();
+        String msg = "A versão " + name + " está pronta para instalar em 1 clique sem perder seus dados.";
+        if (notes != null && !notes.isEmpty()) {
+            msg = msg + "\n\nNovidades:\n" + notes;
+        }
         ProCinemaDialog.showConfirm(
                 act,
                 "ATUALIZAÇÃO DISPONÍVEL",
                 "Nova versão do Surubim TV Pro",
-                "A versão " + name + " está pronta para instalar em 1 clique sem perder seus dados.",
+                msg,
                 "Baixar e instalar",
                 () -> {
                     snooze.run();
