@@ -275,7 +275,7 @@ public class HomeActivity extends AppCompatActivity {
                         if (proSearchCtrl != null) proSearchCtrl.refresh();
                         refreshProfileBadge();
                         refreshContinueWatching();
-                        if (proHome != null) proHome.enterFromProfileWithWarmup(3000L);
+                        if (proHome != null) proHome.enterFromProfileWithWarmup(2200L);
                     });
                 }
             }
@@ -415,7 +415,7 @@ public class HomeActivity extends AppCompatActivity {
                                     refreshHeader();
                                     refreshProfileBadge();
                                     refreshContinueWatching();
-                                    if (proHome != null) proHome.enterFromProfileWithWarmup(3000L);
+                                    if (proHome != null) proHome.enterFromProfileWithWarmup(1200L);
                                     revealHomeSmooth();
                                 },
                                 () -> { refreshProfileBadge(); revealHomeSmooth(); }
@@ -433,14 +433,14 @@ public class HomeActivity extends AppCompatActivity {
                 });
             };
 
-            // Tempo ideal (~7.3s no S centralizado + arco dourado) para pre-carregar TMDB, banners e logos da Home sem sobrecarga
+            // Janela organizada de ~10s na vinheta do S para aquecer API TMDB, banners, logos transparentes e sinopses ANTES do seletor de perfis
             clockHandler.postDelayed(() -> {
                 minBeatDone[0] = true;
                 maybeLaunchFinale.run();
-            }, 4200L);
+            }, 9800L);
 
             if (hasProfiles) {
-                ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 5200L, () -> {
+                ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 11800L, () -> {
                     bannerReady[0] = true;
                     maybeLaunchFinale.run();
                 });
