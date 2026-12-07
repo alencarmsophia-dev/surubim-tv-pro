@@ -2,7 +2,7 @@ name: Build Surubim TV Pro APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, beta ]
   workflow_dispatch:
 
 permissions:
@@ -31,22 +31,42 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Ler versao do app
+      - name: Detectar canal (Beta ou Producao) e versao
         id: ver
         run: |
-          VER_NAME=$(grep -oP 'versionName\s+"\K[^"]+' app/build.gradle | head -1)
+          VER_NAME=$(grep -oP 'versionName\s+.*?"\K[0-9]+\.[0-9]+\.[0-9]+' app/build.gradle | head -1)
           echo "name=$VER_NAME" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.ref_name }}" = "beta" ]; then
+            echo "is_beta=true" >> "$GITHUB_OUTPUT"
+            echo "apk_name=Surubim-TV-Beta.apk" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=Surubim-TV-Beta-apk" >> "$GITHUB_OUTPUT"
+            echo "tag_name=tv-pro-beta" >> "$GITHUB_OUTPUT"
+            echo "rel_name=Surubim Beta v${VER_NAME}-beta (build ${{ github.run_number }})" >> "$GITHUB_OUTPUT"
+            echo "rel_body=APK de testes internos do SURUBIM Beta (nao notifica clientes de producao)" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_beta=false" >> "$GITHUB_OUTPUT"
+            echo "apk_name=Surubim-TV-Pro.apk" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=Surubim-TV-Pro-apk" >> "$GITHUB_OUTPUT"
+            echo "tag_name=tv-pro-latest" >> "$GITHUB_OUTPUT"
+            echo "rel_name=Surubim TV Pro v${VER_NAME} (build ${{ github.run_number }})" >> "$GITHUB_OUTPUT"
+            echo "rel_body=APK oficial do SURUBIM TV Pro" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Compilar APK Surubim TV Pro
-        run: gradle assembleRelease --no-daemon --stacktrace
+      - name: Compilar APK
+        run: |
+          if [ "${{ steps.ver.outputs.is_beta }}" = "true" ]; then
+            gradle assembleRelease -PbetaBuild=true --no-daemon --stacktrace
+          else
+            gradle assembleRelease --no-daemon --stacktrace
+          fi
 
       - name: Renomear APK
-        run: cp app/build/outputs/apk/release/app-release.apk Surubim-TV-Pro.apk
+        run: cp app/build/outputs/apk/release/app-release.apk "${{ steps.ver.outputs.apk_name }}"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Surubim-TV-Pro-apk
-          path: Surubim-TV-Pro.apk
+          name: ${{ steps.ver.outputs.artifact_name }}
+          path: ${{ steps.ver.outputs.apk_name }}
 
       - name: Verificar token de publicacao
         env:
@@ -57,13 +77,14 @@ jobs:
             exit 1
           fi
 
-      - name: Publicar APK no repositorio publico surubim-downloads
+      - name: Publicar APK no repositorio surubim-downloads
         uses: softprops/action-gh-release@v2
         with:
           repository: alencarmsophia-dev/surubim-downloads
           token: ${{ secrets.ONLINE_PUSH_TOKEN || secrets.DOWNLOADS_TOKEN }}
-          tag_name: tv-pro-latest
-          name: Surubim TV Pro v${{ steps.ver.outputs.name }} (build ${{ github.run_number }})
-          body: APK oficial do SURUBIM TV Pro
-          files: Surubim-TV-Pro.apk
+          tag_name: ${{ steps.ver.outputs.tag_name }}
+          name: ${{ steps.ver.outputs.rel_name }}
+          body: ${{ steps.ver.outputs.rel_body }}
+          files: ${{ steps.ver.outputs.apk_name }}
+          prerelease: ${{ steps.ver.outputs.is_beta }}
           make_latest: 'false'

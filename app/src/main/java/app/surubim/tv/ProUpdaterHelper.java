@@ -23,8 +23,18 @@ import java.util.regex.Pattern;
  */
 public class ProUpdaterHelper {
 
-    private static final String RELEASES_API = "https://api.github.com/repos/alencarmsophia-dev/surubim-downloads/releases/tags/tv-pro-latest";
-    private static final String FALLBACK_APK_URL = "https://github.com/alencarmsophia-dev/surubim-downloads/releases/download/tv-pro-latest/Surubim-TV-Pro.apk";
+    private static final String RELEASES_API_PROD = "https://api.github.com/repos/alencarmsophia-dev/surubim-downloads/releases/tags/tv-pro-latest";
+    private static final String FALLBACK_APK_PROD = "https://github.com/alencarmsophia-dev/surubim-downloads/releases/download/tv-pro-latest/Surubim-TV-Pro.apk";
+    private static final String RELEASES_API_BETA = "https://api.github.com/repos/alencarmsophia-dev/surubim-downloads/releases/tags/tv-pro-beta";
+    private static final String FALLBACK_APK_BETA = "https://github.com/alencarmsophia-dev/surubim-downloads/releases/download/tv-pro-beta/Surubim-TV-Beta.apk";
+
+    private static boolean isBetaApp(Activity act) {
+        try {
+            return act != null && act.getPackageName() != null && act.getPackageName().endsWith(".beta");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
     private static final Pattern NAME_BUILD_RE = Pattern.compile("build\\s+(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern TAG_BUILD_RE = Pattern.compile("-b(\\d+)$");
 
@@ -38,17 +48,20 @@ public class ProUpdaterHelper {
 
     public static void checkManual(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
-        Toast.makeText(act, "Verificando atualizações do Surubim TV Pro...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(act, isBetaApp(act) ? "Verificando atualizações do Surubim Beta..." : "Verificando atualizações do Surubim TV Pro...", Toast.LENGTH_SHORT).show();
         fetchLatest(act, true);
     }
 
     private static void fetchLatest(final Activity act, final boolean manual) {
         final SharedPreferences sp = ApiClient.prefs(act);
         final long now = System.currentTimeMillis();
+        final boolean beta = isBetaApp(act);
+        final String apiUrl = beta ? RELEASES_API_BETA : RELEASES_API_PROD;
+        final String fallbackUrl = beta ? FALLBACK_APK_BETA : FALLBACK_APK_PROD;
         AppExecutors.io(() -> {
             HttpURLConnection c = null;
             try {
-                c = (HttpURLConnection) new URL(RELEASES_API).openConnection();
+                c = (HttpURLConnection) new URL(apiUrl).openConnection();
                 c.setConnectTimeout(12000);
                 c.setReadTimeout(14000);
                 c.setRequestProperty("Accept", "application/vnd.github+json");
@@ -83,7 +96,7 @@ public class ProUpdaterHelper {
                         }
                     }
                 }
-                if (apkUrl.isEmpty()) apkUrl = FALLBACK_APK_URL;
+                if (apkUrl.isEmpty()) apkUrl = fallbackUrl;
 
                 if (remoteCode <= 0L) {
                     if (manual) act.runOnUiThread(() -> Toast.makeText(act, "Nenhuma atualização publicada ainda.", Toast.LENGTH_SHORT).show());
@@ -96,10 +109,9 @@ public class ProUpdaterHelper {
                 final long fCode = remoteCode;
                 final String fName = relName;
                 final String fUrl = apkUrl;
-                final String fNotes = summarizeReleaseBody(body);
 
                 if (remoteCode > localCode && !snoozed) {
-                    act.runOnUiThread(() -> showUpdateDialog(act, fCode, fName, fUrl, fNotes));
+                    act.runOnUiThread(() -> showUpdateDialog(act, fCode, fName, fUrl));
                 } else if (manual) {
                     act.runOnUiThread(() -> Toast.makeText(act, "Surubim TV Pro já está na última versão (" + fName + ").", Toast.LENGTH_LONG).show());
                 }
@@ -133,68 +145,17 @@ public class ProUpdaterHelper {
         return 0L;
     }
 
-    private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
-
-    private static final String[][] CURRENT_WHATS_NEW = new String[][]{
-            {"Perfis e Modo Kids blindados", "Editar nome ou cor do perfil agora mantém o bloqueio Kids e atualiza a tela inicial na hora."},
-            {"Central de Esportes aprimorada", "Agenda de 7 dias, jogos encerrados bem sinalizados e busca direta pelos canais corretos."},
-            {"Controle pelo celular via Wi-Fi", "Acesso direto ao QR Code nas Configurações para parear na mesma rede."},
-            {"Mais estabilidade na troca de perfil", "Canais recentes preservados e filtros de busca atualizados automaticamente."}
-    };
-
-    public static boolean maybeShowWhatsNew(final Activity act) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) return false;
-        SharedPreferences sp = ApiClient.prefs(act);
-        String curVer = AppUpdater.installedVersionName(act);
-        if (curVer == null || curVer.trim().isEmpty()) return false;
-        String seen = sp.getString(PREF_SEEN_WHATS_NEW, "");
-        if (curVer.equals(seen)) return false;
-        sp.edit().putString(PREF_SEEN_WHATS_NEW, curVer).apply();
-        showWhatsNewNow(act);
-        return true;
-    }
-
-    public static void showWhatsNewNow(final Activity act) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) return;
-        String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.3");
-        ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no Surubim TV Pro", CURRENT_WHATS_NEW, null);
-    }
-
-    private static String summarizeReleaseBody(String body) {
-        if (body == null || body.trim().isEmpty()) return "";
-        String[] lines = body.replace("\r", "").split("\n");
-        StringBuilder out = new StringBuilder();
-        int count = 0;
-        for (String raw : lines) {
-            String s = raw.trim();
-            if (s.isEmpty() || s.startsWith("#")) continue;
-            s = s.replaceFirst("^[-*•]+\\s*", "").trim();
-            if (s.length() < 4) continue;
-            if (s.length() > 95) s = s.substring(0, 92) + "...";
-            if (count > 0) out.append("\n");
-            out.append("• ").append(s);
-            count++;
-            if (count >= 4) break;
-        }
-        return out.toString();
-    }
-
-    private static void showUpdateDialog(final Activity act, final long code, final String name, final String url, final String notes) {
+    private static void showUpdateDialog(final Activity act, final long code, final String name, final String url) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         Runnable snooze = () -> ApiClient.prefs(act).edit()
                 .putLong("pro_upd_skip", code)
                 .putLong("pro_upd_until", System.currentTimeMillis() + 12L * 3600L * 1000L)
                 .apply();
-        String msg = "A versão " + name + " está pronta para instalar em 1 clique sem perder seus dados.";
-        if (notes != null && !notes.isEmpty()) {
-            msg = msg + "\n\nNovidades:\n" + notes;
-        }
         ProCinemaDialog.showConfirm(
                 act,
                 "ATUALIZAÇÃO DISPONÍVEL",
                 "Nova versão do Surubim TV Pro",
-                msg,
+                "A versão " + name + " está pronta para instalar em 1 clique sem perder seus dados.",
                 "Baixar e instalar",
                 () -> {
                     snooze.run();
