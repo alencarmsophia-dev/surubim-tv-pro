@@ -2477,6 +2477,17 @@ public class ProCinemaHomeHelper {
         }
     }
 
+    private static final class RowInfoBar {
+        final LinearLayout box;
+        final TextView tvMeta;
+        final TextView tvOverview;
+        RowInfoBar(LinearLayout box, TextView tvMeta, TextView tvOverview) {
+            this.box = box;
+            this.tvMeta = tvMeta;
+            this.tvOverview = tvOverview;
+        }
+    }
+
     private LinearLayout buildRowSection(String title, LinearLayout rowContainer) {
         LinearLayout sec = new LinearLayout(act);
         sec.setOrientation(LinearLayout.VERTICAL);
@@ -2484,7 +2495,7 @@ public class ProCinemaHomeHelper {
         sec.setClipToPadding(false);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.bottomMargin = dp(24);
+        slp.bottomMargin = dp(20);
         sec.setLayoutParams(slp);
 
         TextView tv = new TextView(act);
@@ -2492,7 +2503,7 @@ public class ProCinemaHomeHelper {
         tv.setTextColor(Color.parseColor("#F1F5F9"));
         tv.setTextSize(16.5f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tv.setPadding(dp(6), 0, 0, dp(10));
+        tv.setPadding(dp(6), 0, 0, dp(8));
         sec.addView(tv);
 
         HorizontalScrollView hsv = new HorizontalScrollView(act);
@@ -2505,11 +2516,96 @@ public class ProCinemaHomeHelper {
         rowContainer.setOrientation(LinearLayout.HORIZONTAL);
         rowContainer.setClipChildren(false);
         rowContainer.setClipToPadding(false);
-        rowContainer.setPadding(dp(6), dp(14), dp(40), dp(16));
+        // Padding direito generoso para que até o último card possa ancorar à esquerda
+        rowContainer.setPadding(dp(6), dp(10), dp(420), dp(10));
         hsv.addView(rowContainer);
         sec.addView(hsv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Faixa fixa de metadados + sinopse logo abaixo da fileira ativa (estilo Spotlight 16:9)
+        LinearLayout infoBox = new LinearLayout(act);
+        infoBox.setOrientation(LinearLayout.VERTICAL);
+        infoBox.setPadding(dp(8), dp(6), dp(24), dp(4));
+        infoBox.setVisibility(View.GONE);
+
+        TextView tvMeta = new TextView(act);
+        tvMeta.setTextColor(Color.parseColor("#E2E8F0"));
+        tvMeta.setTextSize(13f);
+        tvMeta.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvMeta.setSingleLine(true);
+        tvMeta.setEllipsize(TextUtils.TruncateAt.END);
+        infoBox.addView(tvMeta);
+
+        TextView tvOv = new TextView(act);
+        tvOv.setTextColor(Color.parseColor("#94A3B8"));
+        tvOv.setTextSize(12.5f);
+        tvOv.setMaxLines(2);
+        tvOv.setEllipsize(TextUtils.TruncateAt.END);
+        tvOv.setLineSpacing(dp(2), 1f);
+        tvOv.setPadding(0, dp(3), 0, 0);
+        infoBox.addView(tvOv, new LinearLayout.LayoutParams(dp(580), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        sec.addView(infoBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sec.setTag(new RowInfoBar(infoBox, tvMeta, tvOv));
         return sec;
+    }
+
+    private void smoothAnchorLeftInRow(View focusedView) {
+        if (focusedView == null) return;
+        lastFocusedContentView = focusedView;
+        View cur = focusedView;
+        while (cur != null && cur.getParent() instanceof View) {
+            View parent = (View) cur.getParent();
+            if (parent instanceof HorizontalScrollView) {
+                final HorizontalScrollView hsv = (HorizontalScrollView) parent;
+                final int targetX = Math.max(0, focusedView.getLeft() - dp(6));
+                hsv.smoothScrollTo(targetX, 0);
+                if (rowsScroll != null && hsv.getParent() instanceof View) {
+                    View sec = (View) hsv.getParent();
+                    int[] scrollLoc = new int[2];
+                    int[] secLoc = new int[2];
+                    rowsScroll.getLocationOnScreen(scrollLoc);
+                    sec.getLocationOnScreen(secLoc);
+                    int relTop = secLoc[1] - scrollLoc[1];
+                    int desiredY = Math.max(0, rowsScroll.getScrollY() + relTop - dp(8));
+                    rowsScroll.smoothScrollTo(0, desiredY);
+                }
+                return;
+            }
+            cur = parent;
+        }
+    }
+
+    private void updateRowInfoBar(LinearLayout section, CatalogDb.Item it, CatalogDb.TmdbEntry entry) {
+        if (section == null || !(section.getTag() instanceof RowInfoBar) || it == null) return;
+        RowInfoBar bar = (RowInfoBar) section.getTag();
+        String kind = (it.type == 2) ? "Série" : "Filme";
+        String grpClean = (it.grp != null) ? it.grp.replaceAll("(?i)^(FILMES|S[EÉ]RIES)\s*[:|\-\u2022>/]*\s*", "").trim() : "";
+        StringBuilder meta = new StringBuilder(kind);
+        if (!grpClean.isEmpty() && !grpClean.equalsIgnoreCase("Todos")) meta.append("  ·  ").append(grpClean);
+        if (entry != null && entry.year != null && !entry.year.trim().isEmpty()) meta.append("  ·  ").append(entry.year.trim());
+        if (entry != null && entry.rating != null && !entry.rating.trim().isEmpty() && !entry.rating.equals("0.0")) {
+            meta.append("  ·  ★ ").append(entry.rating.trim());
+        }
+        bar.tvMeta.setText(meta.toString());
+        String ov = (entry != null && entry.overview != null && !entry.overview.trim().isEmpty())
+                ? entry.overview.trim()
+                : CatalogDb.stripYear2000(it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
+        bar.tvOverview.setText(ov);
+        if (bar.box.getVisibility() != View.VISIBLE) {
+            bar.box.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void hideRowInfoBarIfUnfocused(final LinearLayout section, final LinearLayout row) {
+        if (section == null || !(section.getTag() instanceof RowInfoBar)) return;
+        handler.postDelayed(() -> {
+            if (act.isFinishing() || act.isDestroyed()) return;
+            if (row != null && !row.hasFocus()) {
+                ((RowInfoBar) section.getTag()).box.setVisibility(View.GONE);
+            }
+        }, 70L);
     }
 
     private void smoothCenterInRow(View focusedView) {
@@ -2657,52 +2753,187 @@ public class ProCinemaHomeHelper {
         renderPosterRow(section, row, items, type, true);
     }
 
-    private void renderPosterRow(LinearLayout section, LinearLayout row, List<CatalogDb.Item> items, int type, boolean eagerLoad) {
+    private void renderPosterRow(final LinearLayout section, final LinearLayout row, final List<CatalogDb.Item> items, final int type, final boolean eagerLoad) {
         row.removeAllViews();
+        if (section != null && section.getTag() instanceof RowInfoBar) {
+            ((RowInfoBar) section.getTag()).box.setVisibility(View.GONE);
+        }
         if (items == null || items.isEmpty()) {
             section.setVisibility(View.GONE);
             return;
         }
         section.setVisibility(View.VISIBLE);
+
+        // Proporções Spotlight 16:9 ancorado à esquerda (mesma altura em toda a fileira!)
+        final int cardH = dp(212);
+        final int closedW = dp(146);
+        final int openW = dp(378); // 16:9 exato (378 x 212)
+        final int radius = dp(10);
+
         for (int i = 0; i < items.size(); i++) {
             final CatalogDb.Item it = items.get(i);
             final boolean isFirst = (i == 0);
-            final FrameLayout card = makeCleanCard(dp(144), dp(214), dp(10));
+            final FrameLayout card = makeCleanCard(closedW, cardH, radius);
 
-            ImageView img = new ImageView(act);
+            // 1. ÚNICA IMAGEM (backdrop 16:9 com CENTER_CROP; se não existir, fallback no pôster)
+            final ImageView img = new ImageView(act);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             img.setBackgroundColor(Color.parseColor("#111723"));
             card.addView(img, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            final String posterTitle = type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name;
-            final boolean[] posterLoaded = { eagerLoad };
-            if (eagerLoad) {
-                TmdbClient.loadProPoster(act, type, posterTitle, it.grp, it.logo, img);
-            } else {
-                pendingLazyRows.add(new LazyRowEntry(section, () -> {
-                    if (!posterLoaded[0]) {
-                        posterLoaded[0] = true;
-                        TmdbClient.loadProPoster(act, type, posterTitle, it.grp, it.logo, img);
+            // 2. Degradê escuro inferior para destacar a logo transparente sem poluir a cena
+            View scrim = new View(act);
+            scrim.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.BOTTOM_TOP,
+                    new int[]{ Color.parseColor("#E805070C"), Color.parseColor("#6605070C"), Color.parseColor("#0005070C") }
+            ));
+            card.addView(scrim, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(104), Gravity.BOTTOM));
+
+            // 3. Logo PNG transparente da TMDb (centralizada quando fechado -> canto inferior esquerdo quando aberto!)
+            final String cleanTitle = CatalogDb.stripYear2000(
+                    type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
+
+            final ImageView ivLogo = new ImageView(act);
+            ivLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            ivLogo.setVisibility(View.GONE);
+            FrameLayout.LayoutParams logoClosedLp = new FrameLayout.LayoutParams(dp(116), dp(46), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            logoClosedLp.bottomMargin = dp(12);
+            card.addView(ivLogo, logoClosedLp);
+
+            final TextView tvFallback = new TextView(act);
+            tvFallback.setText(cleanTitle);
+            tvFallback.setTextColor(Color.parseColor("#F8FAFC"));
+            tvFallback.setTextSize(13.5f);
+            tvFallback.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            tvFallback.setMaxLines(2);
+            tvFallback.setEllipsize(TextUtils.TruncateAt.END);
+            tvFallback.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+            tvFallback.setShadowLayer(4f, 0f, 1.5f, Color.parseColor("#DD000000"));
+            FrameLayout.LayoutParams fbClosedLp = new FrameLayout.LayoutParams(dp(124), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            fbClosedLp.bottomMargin = dp(12);
+            card.addView(tvFallback, fbClosedLp);
+
+            final CatalogDb.TmdbEntry[] cachedEntry = { null };
+            final boolean[] mediaLoaded = { false };
+            final Runnable loadCardMedia = () -> {
+                if (mediaLoaded[0] || act.isFinishing() || act.isDestroyed()) return;
+                mediaLoaded[0] = true;
+                TmdbClient.fetchDetails(act, type, cleanTitle, it.grp, entry -> {
+                    if (act.isFinishing() || act.isDestroyed()) return;
+                    cachedEntry[0] = entry;
+                    if (entry != null && entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                        loadHdBackdropStatic(act, entry.backdrop, img, false, null);
+                    } else {
+                        TmdbClient.loadProPoster(act, type, cleanTitle, it.grp, it.logo, img);
                     }
-                }));
+                    if (card.hasFocus()) {
+                        updateRowInfoBar(section, it, entry);
+                    }
+                });
+                TmdbClient.fetchTitleLogoAsync(act, type, cleanTitle, it.grp, bmp -> {
+                    if (act.isFinishing() || act.isDestroyed()) return;
+                    if (bmp != null && !bmp.isRecycled()) {
+                        ivLogo.setImageBitmap(bmp);
+                        ivLogo.setVisibility(View.VISIBLE);
+                        tvFallback.setVisibility(View.GONE);
+                    }
+                });
+            };
+
+            if (eagerLoad) {
+                loadCardMedia.run();
+            } else {
+                pendingLazyRows.add(new LazyRowEntry(section, loadCardMedia));
             }
 
             final int cardIdx = i;
+            final ValueAnimator[] widthAnimRef = { null };
             if (eagerLoad && i < (AppExecutors.isLowMemoryDevice() ? 3 : 5)) prefetchStageForItem(it);
+
             card.setOnFocusChangeListener((v, has) -> {
-                applyCardFocus(card, has, dp(10));
+                styleCleanBorder(card, has, radius);
+                if (Build.VERSION.SDK_INT >= 21) {
+                    card.setElevation(has ? dp(12) : dp(2));
+                    card.setZ(has ? 8f : 1f);
+                }
+
+                // Move logo PNG (ou título) do centro (fechado) para o canto inferior esquerdo (aberto 16:9)
+                FrameLayout.LayoutParams curLogoLp = (FrameLayout.LayoutParams) ivLogo.getLayoutParams();
+                if (curLogoLp != null) {
+                    if (has) {
+                        curLogoLp.width = dp(174);
+                        curLogoLp.height = dp(56);
+                        curLogoLp.gravity = Gravity.BOTTOM | Gravity.START;
+                        curLogoLp.leftMargin = dp(16);
+                        curLogoLp.bottomMargin = dp(14);
+                        ivLogo.setScaleType(ImageView.ScaleType.FIT_START);
+                    } else {
+                        curLogoLp.width = dp(116);
+                        curLogoLp.height = dp(46);
+                        curLogoLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                        curLogoLp.leftMargin = 0;
+                        curLogoLp.bottomMargin = dp(12);
+                        ivLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    }
+                    ivLogo.setLayoutParams(curLogoLp);
+                }
+                FrameLayout.LayoutParams curFbLp = (FrameLayout.LayoutParams) tvFallback.getLayoutParams();
+                if (curFbLp != null) {
+                    if (has) {
+                        curFbLp.width = dp(240);
+                        curFbLp.gravity = Gravity.BOTTOM | Gravity.START;
+                        curFbLp.leftMargin = dp(16);
+                        curFbLp.bottomMargin = dp(14);
+                        tvFallback.setGravity(Gravity.START | Gravity.BOTTOM);
+                        tvFallback.setTextSize(16f);
+                    } else {
+                        curFbLp.width = dp(124);
+                        curFbLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                        curFbLp.leftMargin = 0;
+                        curFbLp.bottomMargin = dp(12);
+                        tvFallback.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+                        tvFallback.setTextSize(13.5f);
+                    }
+                    tvFallback.setLayoutParams(curFbLp);
+                }
+
+                // Morph suave da largura (146dp <-> 378dp) cancelando qualquer animação anterior (60 FPS em 1 GB RAM)
+                if (widthAnimRef[0] != null) {
+                    widthAnimRef[0].cancel();
+                    widthAnimRef[0] = null;
+                }
+                final ViewGroup.LayoutParams clp = card.getLayoutParams();
+                final int targetW = has ? openW : closedW;
+                if (clp != null && clp.width != targetW) {
+                    ValueAnimator va = ValueAnimator.ofInt(clp.width, targetW);
+                    va.setDuration(170L);
+                    va.setInterpolator(smoothInterp);
+                    va.addUpdateListener(a -> {
+                        clp.width = (Integer) a.getAnimatedValue();
+                        card.setLayoutParams(clp);
+                    });
+                    widthAnimRef[0] = va;
+                    va.start();
+                }
+
                 if (has) {
-                    smoothCenterInRow(card);
+                    if (!mediaLoaded[0]) loadCardMedia.run();
+                    updateRowInfoBar(section, it, cachedEntry[0]);
+                    handler.post(() -> smoothAnchorLeftInRow(card));
                     previewItemOnStage(it, items, cardIdx);
                     if (!pendingLazyRows.isEmpty()) flushVisibleLazyRows();
+                } else {
+                    hideRowInfoBarIfUnfocused(section, row);
                 }
             });
+
             card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, false));
             card.setOnClickListener(v -> cb.onOpenDetails(it));
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(156), dp(232));
-            if (!isFirst) lp.leftMargin = dp(16);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(closedW, cardH);
+            if (!isFirst) lp.leftMargin = dp(14);
             row.addView(card, lp);
         }
 
@@ -2711,7 +2942,7 @@ public class ProCinemaHomeHelper {
                 : (type == 2 ? "Séries" : "Filmes");
         final String grpFilter = (!items.isEmpty() && !secTitle.contains("Destaque")) ? items.get(0).grp : null;
 
-        final FrameLayout moreCard = makeCleanCard(dp(144), dp(214), dp(10));
+        final FrameLayout moreCard = makeCleanCard(closedW, cardH, radius);
         LinearLayout moreBox = new LinearLayout(act);
         moreBox.setOrientation(LinearLayout.VERTICAL);
         moreBox.setGravity(Gravity.CENTER);
@@ -2719,7 +2950,7 @@ public class ProCinemaHomeHelper {
 
         TextView plus = new TextView(act);
         plus.setText("+");
-        plus.setTextColor(Color.parseColor("#E2E8F0"));
+        plus.setTextColor(Color.parseColor("#E8BC66"));
         plus.setTextSize(32f);
         plus.setGravity(Gravity.CENTER);
         moreBox.addView(plus);
@@ -2736,13 +2967,14 @@ public class ProCinemaHomeHelper {
         moreCard.addView(moreBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         moreCard.setOnFocusChangeListener((v, has) -> {
-            applyCardFocus(moreCard, has, dp(10));
-            if (has) smoothCenterInRow(moreCard);
+            applyCardFocus(moreCard, has, radius);
+            if (has) smoothAnchorLeftInRow(moreCard);
+            else hideRowInfoBarIfUnfocused(section, row);
         });
         moreCard.setOnKeyListener(makeRowEdgeKeyListener(false, true));
         moreCard.setOnClickListener(v -> ProCategoryGridDialog.show(act, secTitle, type, grpFilter, it -> cb.onOpenDetails(it)));
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(156), dp(232));
-        mlp.leftMargin = dp(16);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(closedW, cardH);
+        mlp.leftMargin = dp(14);
         row.addView(moreCard, mlp);
     }
 
