@@ -163,18 +163,16 @@ public class ProUpdaterHelper {
 
     private static String summarizeReleaseBody(String body) {
         if (body == null || body.trim().isEmpty()) return "";
-        String[] lines = body.replace("", "").split("
-");
+        String[] lines = body.replace("\r", "").split("\n");
         StringBuilder out = new StringBuilder();
         int count = 0;
         for (String raw : lines) {
             String s = raw.trim();
             if (s.isEmpty() || s.startsWith("#")) continue;
-            s = s.replaceFirst("^[-*•]+\s*", "").trim();
+            s = s.replaceFirst("^[-*•]+\\s*", "").trim();
             if (s.length() < 4) continue;
             if (s.length() > 95) s = s.substring(0, 92) + "...";
-            if (count > 0) out.append("
-");
+            if (count > 0) out.append("\n");
             out.append("• ").append(s);
             count++;
             if (count >= 4) break;
@@ -190,10 +188,7 @@ public class ProUpdaterHelper {
                 .apply();
         String msg = "A versão " + name + " está pronta para instalar em 1 clique sem perder seus dados.";
         if (notes != null && !notes.isEmpty()) {
-            msg = msg + "
-
-Novidades:
-" + notes;
+            msg = msg + "\n\nNovidades:\n" + notes;
         }
         ProCinemaDialog.showConfirm(
                 act,
