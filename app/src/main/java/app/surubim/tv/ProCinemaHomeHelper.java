@@ -156,6 +156,8 @@ public class ProCinemaHomeHelper {
     // Overlay dedicado de 1º Download da lista
     private FrameLayout syncOverlay;
     private ImageView ivSyncBackdrop;
+    private ImageView ivSyncLogo;
+    private TextView tvSyncCountsLine;
     private TextView tvSyncProfileBadge;
     private TextView tvSyncTitle;
     private TextView tvSyncSub;
@@ -973,137 +975,107 @@ public class ProCinemaHomeHelper {
         ov.setClickable(true);
         ov.setFocusable(true);
 
-        // Fundo cinematográfico HD ao vivo (backdrop TMDB + vinheta obsidian luxuosa)
+        // Fundo sutil de cinema (halo dourado radial discreto sobre obsidian puro — zero bolhas ou caixas genericas)
         ivSyncBackdrop = new ImageView(act);
         ivSyncBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ivSyncBackdrop.setAlpha(0f);
+        ivSyncBackdrop.setVisibility(View.GONE);
         ov.addView(ivSyncBackdrop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        View scrim = new View(act);
-        scrim.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{ Color.parseColor("#D805070C"), Color.parseColor("#E605070C"), Color.parseColor("#FA05070C") }
-        ));
-        ov.addView(scrim, new FrameLayout.LayoutParams(
+        View ambientGlow = new View(act);
+        GradientDrawable glowBg = new GradientDrawable();
+        glowBg.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glowBg.setGradientRadius(dp(420));
+        glowBg.setColors(new int[]{ Color.parseColor("#20E8BC66"), Color.parseColor("#08E8BC66"), Color.parseColor("#0005070C") });
+        ambientGlow.setBackground(glowBg);
+        ov.addView(ambientGlow, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout center = new LinearLayout(act);
         center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
-        center.setPadding(dp(48), dp(36), dp(48), dp(34));
+        center.setPadding(dp(36), dp(24), dp(36), dp(24));
 
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(Color.parseColor("#CC0A0F1A"));
-        cardBg.setCornerRadius(dp(22));
-        cardBg.setStroke(dp(1), Color.parseColor("#33E8BC66"));
-        center.setBackground(cardBg);
+        // Emblema oficial S dourado do SURUBIM (protagonista da tela)
+        ivSyncLogo = new ImageView(act);
+        ivSyncLogo.setImageResource(R.drawable.ic_brand_s_gold);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(84), dp(84));
+        logoLp.bottomMargin = dp(18);
+        center.addView(ivSyncLogo, logoLp);
 
         TextView brand = new TextView(act);
         brand.setText("SURUBIM TV PRO");
         brand.setTextColor(Color.parseColor("#E8BC66"));
-        brand.setTextSize(13f);
-        brand.setLetterSpacing(0.28f);
+        brand.setTextSize(12.5f);
+        brand.setLetterSpacing(0.32f);
         brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         center.addView(brand);
 
-        tvSyncProfileBadge = new TextView(act);
-        tvSyncProfileBadge.setText("Perfil conectado  ·  Organização única inicial");
-        tvSyncProfileBadge.setTextColor(Color.parseColor("#CBD5E1"));
-        tvSyncProfileBadge.setTextSize(12f);
-        tvSyncProfileBadge.setPadding(dp(14), dp(5), dp(14), dp(5));
-        GradientDrawable pbBg = new GradientDrawable();
-        pbBg.setColor(Color.parseColor("#18FFFFFF"));
-        pbBg.setCornerRadius(dp(99));
-        pbBg.setStroke(dp(1), Color.parseColor("#24FFFFFF"));
-        tvSyncProfileBadge.setBackground(pbBg);
-        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pblp.topMargin = dp(12);
-        center.addView(tvSyncProfileBadge, pblp);
-
         tvSyncTitle = new TextView(act);
-        tvSyncTitle.setText("Preparando sua experiência");
+        tvSyncTitle.setText("Baixando seu catálogo");
         tvSyncTitle.setTextColor(Color.parseColor("#F8FAFC"));
-        tvSyncTitle.setTextSize(28f);
+        tvSyncTitle.setTextSize(26f);
         tvSyncTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvSyncTitle.setPadding(0, dp(16), 0, dp(6));
         center.addView(tvSyncTitle);
 
         tvSyncSub = new TextView(act);
-        tvSyncSub.setText("Este carregamento acontece apenas na primeira vez. Nas próximas entradas, tudo abre na hora.");
+        tvSyncSub.setText("Preparo único do primeiro acesso. Aguarde enquanto organizamos tudo para você.");
         tvSyncSub.setTextColor(Color.parseColor("#94A3B8"));
         tvSyncSub.setTextSize(13.5f);
         tvSyncSub.setGravity(Gravity.CENTER);
         tvSyncSub.setLineSpacing(dp(2), 1f);
-        center.addView(tvSyncSub);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(dp(480), ViewGroup.LayoutParams.WRAP_CONTENT);
+        center.addView(tvSyncSub, subLp);
 
-        // Barra de progresso + porcentagem ao vivo
-        LinearLayout barHeader = new LinearLayout(act);
-        barHeader.setOrientation(LinearLayout.HORIZONTAL);
-        barHeader.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView barNote = new TextView(act);
-        barNote.setText("Download em passagem única (3x mais rápido)");
-        barNote.setTextColor(Color.parseColor("#94A3B8"));
-        barNote.setTextSize(11.5f);
-        barHeader.addView(barNote, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        tvSyncPct = new TextView(act);
-        tvSyncPct.setText("5%");
-        tvSyncPct.setTextColor(Color.parseColor("#E8BC66"));
-        tvSyncPct.setTextSize(13f);
-        tvSyncPct.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        barHeader.addView(tvSyncPct);
-
-        LinearLayout.LayoutParams bhlp = new LinearLayout.LayoutParams(dp(500), ViewGroup.LayoutParams.WRAP_CONTENT);
-        bhlp.topMargin = dp(22);
-        bhlp.bottomMargin = dp(8);
-        center.addView(barHeader, bhlp);
-
+        // Barra fina e limpa em degradê dourado (440dp x 5dp)
         FrameLayout barTrack = new FrameLayout(act);
         GradientDrawable trBg = new GradientDrawable();
-        trBg.setColor(Color.parseColor("#22FFFFFF"));
+        trBg.setColor(Color.parseColor("#1EFFFFFF"));
         trBg.setCornerRadius(dp(99));
         barTrack.setBackground(trBg);
 
         syncBarFill = new View(act);
         GradientDrawable fillBg = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{ Color.parseColor("#D9A441"), Color.parseColor("#F5D380") }
+                new int[]{ Color.parseColor("#D9A441"), Color.parseColor("#F7DF98") }
         );
         fillBg.setCornerRadius(dp(99));
         syncBarFill.setBackground(fillBg);
-        barTrack.addView(syncBarFill, new FrameLayout.LayoutParams(dp(26), ViewGroup.LayoutParams.MATCH_PARENT));
+        barTrack.addView(syncBarFill, new FrameLayout.LayoutParams(dp(22), ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(500), dp(8));
-        barLp.bottomMargin = dp(22);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(440), dp(5));
+        barLp.topMargin = dp(28);
+        barLp.bottomMargin = dp(10);
         center.addView(barTrack, barLp);
 
-        // 3 cartões de contagem ao vivo (Filmes · Séries · Canais ao Vivo)
-        LinearLayout countersRow = new LinearLayout(act);
-        countersRow.setOrientation(LinearLayout.HORIZONTAL);
-        countersRow.setGravity(Gravity.CENTER);
+        // Linha única discreta abaixo da barra: resumo à esquerda + porcentagem dourada à direita
+        LinearLayout metaRow = new LinearLayout(act);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        tvCountMovies = makeCounterCard(countersRow, "FILMES", false);
-        tvCountSeries = makeCounterCard(countersRow, "SÉRIES", true);
-        tvCountLive = makeCounterCard(countersRow, "CANAIS AO VIVO", true);
-        center.addView(countersRow);
+        tvSyncCountsLine = new TextView(act);
+        tvSyncCountsLine.setText("Conectando ao catálogo...");
+        tvSyncCountsLine.setTextColor(Color.parseColor("#64748B"));
+        tvSyncCountsLine.setTextSize(12f);
+        metaRow.addView(tvSyncCountsLine, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Carrossel de dicas suaves enquanto organiza
-        tvSyncTip = new TextView(act);
-        tvSyncTip.setText(syncTips[0]);
-        tvSyncTip.setTextColor(Color.parseColor("#CBD5E1"));
-        tvSyncTip.setTextSize(12.5f);
-        tvSyncTip.setGravity(Gravity.CENTER);
-        tvSyncTip.setPadding(dp(18), dp(10), dp(18), dp(10));
-        GradientDrawable tipBg = new GradientDrawable();
-        tipBg.setColor(Color.parseColor("#14FFFFFF"));
-        tipBg.setCornerRadius(dp(10));
-        tvSyncTip.setBackground(tipBg);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(500), ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = dp(22);
-        center.addView(tvSyncTip, tlp);
+        tvSyncPct = new TextView(act);
+        tvSyncPct.setText("5%");
+        tvSyncPct.setTextColor(Color.parseColor("#E8BC66"));
+        tvSyncPct.setTextSize(12.5f);
+        tvSyncPct.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        metaRow.addView(tvSyncPct);
+
+        center.addView(metaRow, new LinearLayout.LayoutParams(dp(440), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Mantidos nulos/invisíveis para compatibilidade sem poluição visual
+        tvSyncProfileBadge = null;
+        tvCountMovies = null;
+        tvCountSeries = null;
+        tvCountLive = null;
+        tvSyncTip = null;
 
         btnSyncRetry = makeHeroActionBtn("Tentar novamente", true);
         btnSyncRetry.setVisibility(View.GONE);
@@ -1112,44 +1084,29 @@ public class ProCinemaHomeHelper {
             autoImportAllMissingAsync(true, true, true, true);
         });
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
-        rlp.topMargin = dp(18);
+        rlp.topMargin = dp(24);
         center.addView(btnSyncRetry, rlp);
 
         ov.addView(center, new FrameLayout.LayoutParams(
-                dp(620), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+                dp(560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         return ov;
     }
 
-    private TextView makeCounterCard(LinearLayout parent, String label, boolean addMargin) {
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(16), dp(12), dp(16), dp(12));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#16FFFFFF"));
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), Color.parseColor("#24FFFFFF"));
-        box.setBackground(bg);
-
-        TextView num = new TextView(act);
-        num.setText("0");
-        num.setTextColor(Color.parseColor("#F8FAFC"));
-        num.setTextSize(20f);
-        num.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        box.addView(num);
-
-        TextView lbl = new TextView(act);
-        lbl.setText(label);
-        lbl.setTextColor(Color.parseColor("#94A3B8"));
-        lbl.setTextSize(10.5f);
-        lbl.setLetterSpacing(0.10f);
-        lbl.setPadding(0, dp(3), 0, 0);
-        box.addView(lbl);
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(156), ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (addMargin) lp.leftMargin = dp(14);
-        parent.addView(box, lp);
-        return num;
+    private void pulseSyncLogoSmooth() {
+        if (ivSyncLogo == null || act.isFinishing() || act.isDestroyed()) return;
+        ivSyncLogo.animate().cancel();
+        ivSyncLogo.setScaleX(0.92f);
+        ivSyncLogo.setScaleY(0.92f);
+        ivSyncLogo.setAlpha(0.75f);
+        ivSyncLogo.animate()
+                .scaleX(1.04f).scaleY(1.04f).alpha(1f)
+                .setDuration(420L)
+                .setInterpolator(smoothInterp)
+                .withEndAction(() -> {
+                    if (ivSyncLogo != null) {
+                        ivSyncLogo.animate().scaleX(1f).scaleY(1f).setDuration(320L).start();
+                    }
+                }).start();
     }
 
     private void finishOnboardingToHome() {
@@ -2301,18 +2258,17 @@ public class ProCinemaHomeHelper {
                 syncOverlay.setVisibility(View.VISIBLE);
 
                 ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(act);
-                String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "Principal";
-                tvSyncProfileBadge.setText("Perfil: " + pName + "  ·  Preparo único do 1º acesso");
+                String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "";
+                if (tvSyncProfileBadge != null) tvSyncProfileBadge.setText("Perfil: " + pName);
                 tvSyncTitle.setText("Baixando seu catálogo");
-                tvSyncSub.setText("Carregamento único do primeiro acesso. Aguarde enquanto preparamos tudo para você.");
+                tvSyncSub.setText(pName.isEmpty()
+                        ? "Preparo único do primeiro acesso. Nas próximas entradas, tudo abre na hora."
+                        : ("Olá, " + pName + ". Preparo único do primeiro acesso — nas próximas entradas, tudo abre na hora."));
+                if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Conectando ao catálogo...");
                 updateSyncBar(5);
-                tvCountMovies.setText("0");
-                tvCountSeries.setText("0");
-                tvCountLive.setText("0");
+                pulseSyncLogoSmooth();
                 if (ivSyncBackdrop != null) ivSyncBackdrop.setVisibility(View.GONE);
-
                 handler.removeCallbacks(syncTipTick);
-                handler.postDelayed(syncTipTick, 4800L);
             } else if (tvBgSyncPill != null) {
                 tvBgSyncPill.setText("Atualizando catálogo em segundo plano...");
                 tvBgSyncPill.setVisibility(View.VISIBLE);
@@ -2350,9 +2306,12 @@ public class ProCinemaHomeHelper {
                                 tvSyncTitle.setText("Baixando seu catálogo");
                                 int scaled = 5 + Math.round((Math.max(0, Math.min(100, pct)) / 100f) * 53f);
                                 updateSyncBar(scaled);
-                                tvCountMovies.setText(String.format(Locale.getDefault(), "%,d", mCnt).replace(',', '.'));
-                                tvCountSeries.setText(String.format(Locale.getDefault(), "%,d", sCnt).replace(',', '.'));
-                                tvCountLive.setText(String.format(Locale.getDefault(), "%,d", lCnt).replace(',', '.'));
+                                if (tvSyncCountsLine != null) {
+                                    String fm = String.format(Locale.getDefault(), "%,d", mCnt).replace(',', '.');
+                                    String fs = String.format(Locale.getDefault(), "%,d", sCnt).replace(',', '.');
+                                    String fl = String.format(Locale.getDefault(), "%,d", lCnt).replace(',', '.');
+                                    tvSyncCountsLine.setText(fm + " filmes  ·  " + fs + " séries  ·  " + fl + " canais");
+                                }
                             }));
                             sp.edit()
                                     .putBoolean("loaded_0", true)
@@ -2396,12 +2355,14 @@ public class ProCinemaHomeHelper {
                     if (tvBgSyncPill != null) tvBgSyncPill.setVisibility(View.GONE);
                     if (success) {
                         if (fullLock) {
-                            tvSyncTitle.setText("Finalizando tela inicial");
-                            tvSyncSub.setText("Deixando todos os banners e capas prontos para você...");
+                            pulseSyncLogoSmooth();
+                            tvSyncTitle.setText("Tudo pronto");
+                            tvSyncSub.setText("Abrindo seu cinema em alta definição...");
+                            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Catálogo e banners prontos");
                             updateSyncBar(100);
                         }
                         loadRowsAsync();
-                        handler.postDelayed(this::finishOnboardingToHome, fullLock ? 3800L : 800L);
+                        handler.postDelayed(this::finishOnboardingToHome, fullLock ? 1800L : 600L);
                     } else if (fullLock && syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
                         tvSyncTitle.setText("Conexão interrompida");
                         tvSyncSub.setText("Não foi possível concluir o download (" + errMsg + "). Verifique a internet e tente novamente.");
@@ -2428,49 +2389,65 @@ public class ProCinemaHomeHelper {
         handler.post(() -> {
             if (act.isFinishing() || act.isDestroyed()) return;
             handler.removeCallbacks(syncTipTick);
+            pulseSyncLogoSmooth();
             tvSyncTitle.setText("Organizando seu cinema");
-            tvSyncSub.setText("Carregando banners em alta definição, logomarcas e capas iniciais...");
+            tvSyncSub.setText("Pré-carregando banners em alta definição, logomarcas e capas da TMDb...");
+            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Preparando destaques em HD...");
             updateSyncBar(60);
         });
         try {
             LinkedHashSet<String> used = new LinkedHashSet<>();
-            List<CatalogDb.Item> movies = pickCuratedItems(db, 1, 6, used);
-            List<CatalogDb.Item> series = pickCuratedItems(db, 2, 6, used);
+            List<CatalogDb.Item> movies = pickCuratedItems(db, 1, 8, used);
+            List<CatalogDb.Item> series = pickCuratedItems(db, 2, 8, used);
             List<CatalogDb.Item> batch = new ArrayList<>();
             int maxPairs = Math.max(movies.size(), series.size());
             for (int i = 0; i < maxPairs; i++) {
                 if (i < movies.size()) batch.add(movies.get(i));
                 if (i < series.size()) batch.add(series.get(i));
             }
-            int total = Math.min(batch.size(), 10);
-            long deadline = System.currentTimeMillis() + 32000L;
-            for (int i = 0; i < total; i++) {
+            int total = Math.min(batch.size(), 16);
+            long deadline = System.currentTimeMillis() + 26000L;
+            // Processa em pares paralelos de 2 para carregar rápido sem sobrecarregar a API da TMDb
+            for (int i = 0; i < total; i += 2) {
                 if (act.isFinishing() || act.isDestroyed() || System.currentTimeMillis() > deadline) break;
-                final CatalogDb.Item it = batch.get(i);
-                final String cleanName = (it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
-                final boolean isHeroCandidate = (i < 4);
-                final CountDownLatch latch = new CountDownLatch(isHeroCandidate ? 2 : 1);
-                if (isHeroCandidate) {
-                    TmdbClient.fetchTitleLogoAsync(act, it.type, cleanName, it.grp, bmp -> latch.countDown());
-                }
-                TmdbClient.fetchDetails(act, it.type, cleanName, it.grp, d -> {
-                    if (isHeroCandidate && d != null && d.backdrop != null && !d.backdrop.isEmpty()) {
-                        loadHdBackdrop(d.backdrop, null, false, latch::countDown);
-                        return;
+                final int end = Math.min(total, i + 2);
+                int ops = 0;
+                for (int j = i; j < end; j++) ops += (j < 6) ? 2 : 1;
+                final CountDownLatch latch = new CountDownLatch(ops);
+                for (int j = i; j < end; j++) {
+                    final CatalogDb.Item it = batch.get(j);
+                    final String cleanName = CatalogDb.stripYear2000(
+                            (it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name);
+                    final boolean isHeroCandidate = (j < 6);
+                    if (isHeroCandidate) {
+                        TmdbClient.fetchTitleLogoAsync(act, it.type, cleanName, it.grp, bmp -> latch.countDown());
+                    } else {
+                        TmdbClient.prefetchTitleLogoAsync(act, it.type, cleanName, it.grp);
                     }
-                    latch.countDown();
-                });
-                try { latch.await(5000L, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
-                final int pctNow = 62 + Math.round(((i + 1) / (float) Math.max(1, total)) * 36f);
-                final String stepSub = (i < 4)
-                        ? "Preparando banners principais e logomarcas em HD..."
-                        : "Organizando fileiras de filmes e séries...";
+                    TmdbClient.fetchDetails(act, it.type, cleanName, it.grp, d -> {
+                        if (d != null && d.backdrop != null && !d.backdrop.isEmpty()) {
+                            if (isHeroCandidate) {
+                                loadHdBackdrop(d.backdrop, null, false, latch::countDown);
+                                return;
+                            } else {
+                                prefetchHdIntoCache(d.backdrop);
+                            }
+                        }
+                        latch.countDown();
+                    });
+                }
+                try { latch.await(4200L, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+                final int doneNow = end;
+                final int pctNow = 60 + Math.round((doneNow / (float) Math.max(1, total)) * 38f);
+                final String stepMeta = (doneNow <= 6)
+                        ? ("Banners principais e logos em HD (" + doneNow + "/" + total + ")")
+                        : ("Capas de filmes e séries prontas (" + doneNow + "/" + total + ")");
                 handler.post(() -> {
                     if (act.isFinishing() || act.isDestroyed()) return;
-                    tvSyncSub.setText(stepSub);
+                    if (tvSyncCountsLine != null) tvSyncCountsLine.setText(stepMeta);
                     updateSyncBar(pctNow);
                 });
-                try { Thread.sleep(110L); } catch (InterruptedException ignored) {}
+                try { Thread.sleep(80L); } catch (InterruptedException ignored) {}
             }
         } catch (Throwable ignored) {}
     }
@@ -2481,7 +2458,7 @@ public class ProCinemaHomeHelper {
         if (syncBarFill != null) {
             ViewGroup.LayoutParams lp = syncBarFill.getLayoutParams();
             if (lp != null) {
-                lp.width = Math.round(dp(500) * (clamped / 100f));
+                lp.width = Math.round(dp(440) * (clamped / 100f));
                 syncBarFill.setLayoutParams(lp);
             }
         }
