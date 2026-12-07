@@ -1,5 +1,7 @@
 package app.surubim.tv;
 
+import android.animation.ObjectAnimator;
+import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.SharedPreferences;
@@ -2204,22 +2206,19 @@ public class ProCinemaHomeHelper {
         }
         top10Section.setVisibility(View.VISIBLE);
 
-        final int closedW = dp(146);
-        final int openW = dp(378);
-        final int cardH = dp(212);
+        final int cardW = dp(148);
+        final int cardH = dp(218);
         final int radius = dp(10);
-        final int gap = dp(14);
+        final int gap = dp(16);
 
-        // Padding direito amplo para até o #10 ancorar perfeitamente à esquerda sem cortar
-        top10Row.setPadding(dp(6), dp(10), dp(460), dp(10));
+        top10Row.setPadding(dp(12), dp(14), dp(360), dp(14));
 
-        // Calcula offset X exato de cada slot fechado (impossível cortar à esquerda!)
-        final int[] slotClosedX = new int[items.size()];
+        final int[] slotX = new int[items.size()];
         int accX = 0;
         for (int i = 0; i < items.size(); i++) {
-            slotClosedX[i] = accX;
-            int numW = (i == 9) ? dp(58) : dp(46);
-            accX += numW + dp(4) + closedW + gap;
+            slotX[i] = accX;
+            int numW = (i == 9) ? dp(60) : dp(46);
+            accX += numW + dp(4) + cardW + gap;
         }
 
         final int rowEpoch = loadEpoch;
@@ -2230,7 +2229,7 @@ public class ProCinemaHomeHelper {
             final boolean isFirst = (i == 0);
             final boolean isLast = (i == items.size() - 1);
             final int rank = i + 1;
-            final int myTargetX = slotClosedX[i];
+            final int myTargetX = slotX[i];
             final String cleanName = CatalogDb.stripYear2000(
                     it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
 
@@ -2238,23 +2237,23 @@ public class ProCinemaHomeHelper {
             slot.setOrientation(LinearLayout.HORIZONTAL);
             slot.setGravity(Gravity.BOTTOM);
             slot.setClipChildren(false);
+            slot.setClipToPadding(false);
 
             final TextView num = new TextView(act);
             num.setText(String.valueOf(rank));
-            num.setTextColor(Color.parseColor(rank <= 3 ? "#77E8BC66" : "#44CBD5E1"));
-            num.setTextSize(rank == 10 ? 52f : 70f);
+            num.setTextColor(Color.parseColor(rank <= 3 ? "#88E8BC66" : "#44CBD5E1"));
+            num.setTextSize(rank == 10 ? 52f : 72f);
             num.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
             num.setIncludeFontPadding(false);
             num.setGravity(Gravity.BOTTOM | Gravity.END);
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                    rank == 10 ? dp(58) : dp(46), ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rank == 10 ? dp(60) : dp(46), ViewGroup.LayoutParams.WRAP_CONTENT);
             nlp.rightMargin = dp(4);
             nlp.bottomMargin = dp(2);
             slot.addView(num, nlp);
 
-            final FrameLayout card = makeCleanCard(closedW, cardH, radius);
+            final FrameLayout card = makeCleanCard(cardW, cardH, radius);
 
-            // Única imagem 16:9 com CENTER_CROP (fallback pôster)
             final ImageView img = new ImageView(act);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             img.setBackgroundColor(Color.parseColor("#111723"));
@@ -2264,136 +2263,45 @@ public class ProCinemaHomeHelper {
             View scrim = new View(act);
             scrim.setBackground(new GradientDrawable(
                     GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[]{ Color.parseColor("#E805070C"), Color.parseColor("#6605070C"), Color.parseColor("#0005070C") }
+                    new int[]{ Color.parseColor("#8805070C"), Color.parseColor("#0005070C") }
             ));
             card.addView(scrim, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(104), Gravity.BOTTOM));
-
-            final ImageView ivLogo = new ImageView(act);
-            ivLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            ivLogo.setVisibility(View.GONE);
-            FrameLayout.LayoutParams logoClosedLp = new FrameLayout.LayoutParams(dp(116), dp(46), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            logoClosedLp.bottomMargin = dp(12);
-            card.addView(ivLogo, logoClosedLp);
-
-            final TextView tvFallback = new TextView(act);
-            tvFallback.setText(cleanName);
-            tvFallback.setTextColor(Color.parseColor("#F8FAFC"));
-            tvFallback.setTextSize(13.5f);
-            tvFallback.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            tvFallback.setMaxLines(2);
-            tvFallback.setEllipsize(TextUtils.TruncateAt.END);
-            tvFallback.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
-            tvFallback.setShadowLayer(4f, 0f, 1.5f, Color.parseColor("#DD000000"));
-            FrameLayout.LayoutParams fbClosedLp = new FrameLayout.LayoutParams(dp(124), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            fbClosedLp.bottomMargin = dp(12);
-            card.addView(tvFallback, fbClosedLp);
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(56), Gravity.BOTTOM));
 
             final String uid = itemUid(it);
             final boolean[] mediaLoaded = { false };
             final Runnable loadThisCard = () -> {
                 if (mediaLoaded[0] || act.isFinishing() || act.isDestroyed() || loadEpoch != rowEpoch) return;
                 mediaLoaded[0] = true;
+                TmdbClient.loadProPoster(act, it.type, cleanName, it.grp, it.logo, img);
                 TmdbClient.fetchDetails(act, it.type, cleanName, it.grp, entry -> {
                     if (act.isFinishing() || act.isDestroyed() || loadEpoch != rowEpoch) return;
                     if (entry != null) top10DetailsCache.put(uid, entry);
-                    if (entry != null && entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                        loadCardBackdropStatic(act, entry.backdrop, img);
-                    } else {
-                        TmdbClient.loadProPoster(act, it.type, cleanName, it.grp, it.logo, img);
-                    }
-                });
-                TmdbClient.fetchTitleLogoAsync(act, it.type, cleanName, it.grp, bmp -> {
-                    if (act.isFinishing() || act.isDestroyed() || loadEpoch != rowEpoch) return;
-                    if (bmp != null && !bmp.isRecycled()) {
-                        ivLogo.setImageBitmap(bmp);
-                        ivLogo.setVisibility(View.VISIBLE);
-                        tvFallback.setVisibility(View.GONE);
-                    }
                 });
             };
             cardLoaders[i] = loadThisCard;
-            // Carrega apenas os 5 primeiros visiveis em fila cadenciada (zero pico na API); #6..#10 sob demanda ao navegar
             if (i < 5) {
                 handler.postDelayed(loadThisCard, 200L + (i * 180L));
             }
 
             final int cardIdx = i;
-            final ValueAnimator[] widthAnimRef = { null };
             card.setOnFocusChangeListener((v, has) -> {
                 styleCleanBorder(card, has, radius);
-                num.setTextColor(Color.parseColor(has ? "#E8BC66" : (rank <= 3 ? "#77E8BC66" : "#44CBD5E1")));
+                num.setTextColor(Color.parseColor(has ? "#F6D98E" : (rank <= 3 ? "#88E8BC66" : "#44CBD5E1")));
+                num.animate().cancel();
+                num.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f)
+                        .setDuration(220L).setInterpolator(velvetInterp).start();
                 if (Build.VERSION.SDK_INT >= 21) {
-                    card.setElevation(has ? dp(10) : dp(2));
-                    card.setZ(has ? 8f : 1f);
+                    card.setElevation(has ? dp(12) : dp(2));
+                    card.setZ(has ? 10f : 1f);
                 }
-
-                FrameLayout.LayoutParams curLogoLp = (FrameLayout.LayoutParams) ivLogo.getLayoutParams();
-                if (curLogoLp != null) {
-                    if (has) {
-                        curLogoLp.width = dp(174);
-                        curLogoLp.height = dp(56);
-                        curLogoLp.gravity = Gravity.BOTTOM | Gravity.START;
-                        curLogoLp.leftMargin = dp(16);
-                        curLogoLp.bottomMargin = dp(14);
-                        ivLogo.setScaleType(ImageView.ScaleType.FIT_START);
-                    } else {
-                        curLogoLp.width = dp(116);
-                        curLogoLp.height = dp(46);
-                        curLogoLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-                        curLogoLp.leftMargin = 0;
-                        curLogoLp.bottomMargin = dp(12);
-                        ivLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    }
-                    ivLogo.setLayoutParams(curLogoLp);
-                }
-                FrameLayout.LayoutParams curFbLp = (FrameLayout.LayoutParams) tvFallback.getLayoutParams();
-                if (curFbLp != null) {
-                    if (has) {
-                        curFbLp.width = dp(240);
-                        curFbLp.gravity = Gravity.BOTTOM | Gravity.START;
-                        curFbLp.leftMargin = dp(16);
-                        curFbLp.bottomMargin = dp(14);
-                        tvFallback.setGravity(Gravity.START | Gravity.BOTTOM);
-                        tvFallback.setTextSize(16f);
-                    } else {
-                        curFbLp.width = dp(124);
-                        curFbLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-                        curFbLp.leftMargin = 0;
-                        curFbLp.bottomMargin = dp(12);
-                        tvFallback.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
-                        tvFallback.setTextSize(13.5f);
-                    }
-                    tvFallback.setLayoutParams(curFbLp);
-                }
-
-                if (widthAnimRef[0] != null) {
-                    widthAnimRef[0].cancel();
-                    widthAnimRef[0] = null;
-                }
-                final ViewGroup.LayoutParams clp = card.getLayoutParams();
-                final int targetW = has ? openW : closedW;
-                if (clp != null && clp.width != targetW) {
-                    if (!has || AppExecutors.isLowMemoryDevice()) {
-                        // Fecha em 1 unico layout pass (e em TVs 1 GB abre direto com fade suave): 60 FPS sem engasgos!
-                        clp.width = targetW;
-                        card.setLayoutParams(clp);
-                        if (has) {
-                            card.setAlpha(0.88f);
-                            card.animate().alpha(1f).setDuration(110L).start();
-                        }
-                    } else {
-                        ValueAnimator va = ValueAnimator.ofInt(clp.width, targetW);
-                        va.setDuration(110L);
-                        va.setInterpolator(smoothInterp);
-                        va.addUpdateListener(a -> {
-                            clp.width = (Integer) a.getAnimatedValue();
-                            card.setLayoutParams(clp);
-                        });
-                        widthAnimRef[0] = va;
-                        va.start();
-                    }
-                }
+                card.animate().cancel();
+                card.animate()
+                        .scaleX(has ? 1.06f : 1.0f)
+                        .scaleY(has ? 1.06f : 1.0f)
+                        .setDuration(220L)
+                        .setInterpolator(velvetInterp)
+                        .start();
 
                 if (has) {
                     for (int k = cardIdx; k <= Math.min(cardLoaders.length - 1, cardIdx + 3); k++) {
@@ -2406,7 +2314,7 @@ public class ProCinemaHomeHelper {
             card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> cb.onOpenDetails(it));
 
-            slot.addView(card, new LinearLayout.LayoutParams(closedW, cardH));
+            slot.addView(card, new LinearLayout.LayoutParams(cardW, cardH));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (!isFirst) slp.leftMargin = gap;
@@ -2632,9 +2540,42 @@ public class ProCinemaHomeHelper {
         }
     }
 
+    private final TimeInterpolator velvetInterp = t -> 1f - (float) Math.pow(1f - t, 3.2);
+    private final java.util.WeakHashMap<HorizontalScrollView, ObjectAnimator> hScrollAnims = new java.util.WeakHashMap<>();
+    private ObjectAnimator vScrollAnim;
+
+    private void velvetScrollH(HorizontalScrollView hsv, int targetX) {
+        if (hsv == null) return;
+        int clamped = Math.max(0, targetX);
+        ObjectAnimator prev = hScrollAnims.get(hsv);
+        if (prev != null) prev.cancel();
+        int curX = hsv.getScrollX();
+        if (Math.abs(curX - clamped) <= 2) return;
+        ObjectAnimator anim = ObjectAnimator.ofInt(hsv, "scrollX", curX, clamped);
+        anim.setDuration(260L);
+        anim.setInterpolator(velvetInterp);
+        hScrollAnims.put(hsv, anim);
+        anim.start();
+    }
+
+    private void velvetScrollV(int targetY) {
+        if (rowsScroll == null) return;
+        int clamped = Math.max(0, targetY);
+        if (vScrollAnim != null) vScrollAnim.cancel();
+        int curY = rowsScroll.getScrollY();
+        if (Math.abs(curY - clamped) <= 2) return;
+        vScrollAnim = ObjectAnimator.ofInt(rowsScroll, "scrollY", curY, clamped);
+        vScrollAnim.setDuration(280L);
+        vScrollAnim.setInterpolator(velvetInterp);
+        vScrollAnim.start();
+    }
+
     public void destroy() {
         handler.removeCallbacksAndMessages(null);
         if (stageHeightAnim != null) { stageHeightAnim.cancel(); stageHeightAnim = null; }
+        if (vScrollAnim != null) { vScrollAnim.cancel(); vScrollAnim = null; }
+        for (ObjectAnimator a : hScrollAnims.values()) { if (a != null) a.cancel(); }
+        hScrollAnims.clear();
         pendingLazyRows.clear();
         pendingStagePreview = null;
     }
@@ -2673,14 +2614,14 @@ public class ProCinemaHomeHelper {
         rowContainer.setOrientation(LinearLayout.HORIZONTAL);
         rowContainer.setClipChildren(false);
         rowContainer.setClipToPadding(false);
-        rowContainer.setPadding(dp(6), dp(10), dp(460), dp(10));
+        rowContainer.setPadding(dp(12), dp(14), dp(380), dp(14));
         hsv.addView(rowContainer);
         sec.addView(hsv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return sec;
     }
 
-    // Ancoragem matemática exata à esquerda: usa a posição final dos cards fechados (ZERO corte na esquerda!)
+    // Scroll aveludado cinematográfico (curva ease-out 260ms, zero parada seca)
     private void smoothAnchorExactXInRow(View focusedView, int exactTargetX) {
         if (focusedView == null) return;
         userNavigatedRows = true;
@@ -2690,7 +2631,7 @@ public class ProCinemaHomeHelper {
             View parent = (View) cur.getParent();
             if (parent instanceof HorizontalScrollView) {
                 final HorizontalScrollView hsv = (HorizontalScrollView) parent;
-                hsv.smoothScrollTo(Math.max(0, exactTargetX), 0);
+                velvetScrollH(hsv, Math.max(0, exactTargetX));
                 if (rowsScroll != null && hsv.getParent() instanceof View) {
                     View sec = (View) hsv.getParent();
                     int[] scrollLoc = new int[2];
@@ -2699,7 +2640,7 @@ public class ProCinemaHomeHelper {
                     sec.getLocationOnScreen(secLoc);
                     int relTop = secLoc[1] - scrollLoc[1];
                     int desiredY = Math.max(0, rowsScroll.getScrollY() + relTop - dp(8));
-                    rowsScroll.smoothScrollTo(0, desiredY);
+                    velvetScrollV(desiredY);
                 }
                 return;
             }
@@ -2723,12 +2664,11 @@ public class ProCinemaHomeHelper {
                 int rightEdge = leftEdge + focusedView.getWidth();
                 if (hsvW > 0) {
                     if (leftEdge < curX + margin) {
-                        hsv.smoothScrollTo(Math.max(0, leftEdge - margin), 0);
+                        velvetScrollH(hsv, Math.max(0, leftEdge - margin));
                     } else if (rightEdge > curX + hsvW - margin) {
-                        hsv.smoothScrollTo(Math.max(0, rightEdge - hsvW + margin), 0);
+                        velvetScrollH(hsv, Math.max(0, rightEdge - hsvW + margin));
                     }
                 }
-                // Enquadra suavemente a fileira logo abaixo do Banner Fixo no topo (estilo Max!)
                 if (rowsScroll != null && hsv.getParent() instanceof View) {
                     View sec = (View) hsv.getParent();
                     int[] scrollLoc = new int[2];
@@ -2737,7 +2677,7 @@ public class ProCinemaHomeHelper {
                     sec.getLocationOnScreen(secLoc);
                     int relTop = secLoc[1] - scrollLoc[1];
                     int desiredY = Math.max(0, rowsScroll.getScrollY() + relTop - dp(8));
-                    rowsScroll.smoothScrollTo(0, desiredY);
+                    velvetScrollV(desiredY);
                 }
                 return;
             }
@@ -2861,19 +2801,19 @@ public class ProCinemaHomeHelper {
         }
         section.setVisibility(View.VISIBLE);
 
-        final int cardH = dp(212);
-        final int closedW = dp(146);
-        final int openW = dp(378);
-        final int radius = dp(10);
-        final int gap = dp(14);
-        final int stepPx = closedW + gap;
+        // Cards 16:9 horizontais fixos estilo Apple TV+ / Prime Video (ZERO requestLayout no foco, 100% GPU!)
+        final int cardW = dp(276);
+        final int cardH = dp(156);
+        final int radius = dp(12);
+        final int gap = dp(16);
+        final int stepPx = cardW + gap;
         final int rowEpoch = loadEpoch;
         final Runnable[] cardLoaders = new Runnable[items.size()];
 
         for (int i = 0; i < items.size(); i++) {
             final CatalogDb.Item it = items.get(i);
             final boolean isFirst = (i == 0);
-            final FrameLayout card = makeCleanCard(closedW, cardH, radius);
+            final FrameLayout card = makeCleanCard(cardW, cardH, radius);
 
             final ImageView img = new ImageView(act);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -2884,33 +2824,35 @@ public class ProCinemaHomeHelper {
             View scrim = new View(act);
             scrim.setBackground(new GradientDrawable(
                     GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[]{ Color.parseColor("#E805070C"), Color.parseColor("#6605070C"), Color.parseColor("#0005070C") }
+                    new int[]{ Color.parseColor("#E605070C"), Color.parseColor("#5505070C"), Color.parseColor("#0005070C") }
             ));
             card.addView(scrim, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(104), Gravity.BOTTOM));
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(88), Gravity.BOTTOM));
 
             final String cleanTitle = CatalogDb.stripYear2000(
                     type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
 
             final ImageView ivLogo = new ImageView(act);
-            ivLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            ivLogo.setScaleType(ImageView.ScaleType.FIT_START);
             ivLogo.setVisibility(View.GONE);
-            FrameLayout.LayoutParams logoClosedLp = new FrameLayout.LayoutParams(dp(116), dp(46), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            logoClosedLp.bottomMargin = dp(12);
-            card.addView(ivLogo, logoClosedLp);
+            FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(dp(146), dp(46), Gravity.BOTTOM | Gravity.START);
+            logoLp.leftMargin = dp(14);
+            logoLp.bottomMargin = dp(12);
+            card.addView(ivLogo, logoLp);
 
             final TextView tvFallback = new TextView(act);
             tvFallback.setText(cleanTitle);
             tvFallback.setTextColor(Color.parseColor("#F8FAFC"));
-            tvFallback.setTextSize(13.5f);
+            tvFallback.setTextSize(14.5f);
             tvFallback.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             tvFallback.setMaxLines(2);
             tvFallback.setEllipsize(TextUtils.TruncateAt.END);
-            tvFallback.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+            tvFallback.setGravity(Gravity.START | Gravity.BOTTOM);
             tvFallback.setShadowLayer(4f, 0f, 1.5f, Color.parseColor("#DD000000"));
-            FrameLayout.LayoutParams fbClosedLp = new FrameLayout.LayoutParams(dp(124), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            fbClosedLp.bottomMargin = dp(12);
-            card.addView(tvFallback, fbClosedLp);
+            FrameLayout.LayoutParams fbLp = new FrameLayout.LayoutParams(dp(230), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+            fbLp.leftMargin = dp(14);
+            fbLp.bottomMargin = dp(12);
+            card.addView(tvFallback, fbLp);
 
             final boolean[] mediaLoaded = { false };
             final Runnable loadCardMedia = () -> {
@@ -2936,80 +2878,19 @@ public class ProCinemaHomeHelper {
             cardLoaders[i] = loadCardMedia;
 
             final int cardIdx = i;
-            final ValueAnimator[] widthAnimRef = { null };
-
             card.setOnFocusChangeListener((v, has) -> {
                 styleCleanBorder(card, has, radius);
                 if (Build.VERSION.SDK_INT >= 21) {
-                    card.setElevation(has ? dp(10) : dp(2));
-                    card.setZ(has ? 8f : 1f);
+                    card.setElevation(has ? dp(12) : dp(2));
+                    card.setZ(has ? 10f : 1f);
                 }
-
-                FrameLayout.LayoutParams curLogoLp = (FrameLayout.LayoutParams) ivLogo.getLayoutParams();
-                if (curLogoLp != null) {
-                    if (has) {
-                        curLogoLp.width = dp(174);
-                        curLogoLp.height = dp(56);
-                        curLogoLp.gravity = Gravity.BOTTOM | Gravity.START;
-                        curLogoLp.leftMargin = dp(16);
-                        curLogoLp.bottomMargin = dp(14);
-                        ivLogo.setScaleType(ImageView.ScaleType.FIT_START);
-                    } else {
-                        curLogoLp.width = dp(116);
-                        curLogoLp.height = dp(46);
-                        curLogoLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-                        curLogoLp.leftMargin = 0;
-                        curLogoLp.bottomMargin = dp(12);
-                        ivLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    }
-                    ivLogo.setLayoutParams(curLogoLp);
-                }
-                FrameLayout.LayoutParams curFbLp = (FrameLayout.LayoutParams) tvFallback.getLayoutParams();
-                if (curFbLp != null) {
-                    if (has) {
-                        curFbLp.width = dp(240);
-                        curFbLp.gravity = Gravity.BOTTOM | Gravity.START;
-                        curFbLp.leftMargin = dp(16);
-                        curFbLp.bottomMargin = dp(14);
-                        tvFallback.setGravity(Gravity.START | Gravity.BOTTOM);
-                        tvFallback.setTextSize(16f);
-                    } else {
-                        curFbLp.width = dp(124);
-                        curFbLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-                        curFbLp.leftMargin = 0;
-                        curFbLp.bottomMargin = dp(12);
-                        tvFallback.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
-                        tvFallback.setTextSize(13.5f);
-                    }
-                    tvFallback.setLayoutParams(curFbLp);
-                }
-
-                if (widthAnimRef[0] != null) {
-                    widthAnimRef[0].cancel();
-                    widthAnimRef[0] = null;
-                }
-                final ViewGroup.LayoutParams clp = card.getLayoutParams();
-                final int targetW = has ? openW : closedW;
-                if (clp != null && clp.width != targetW) {
-                    if (!has || AppExecutors.isLowMemoryDevice()) {
-                        clp.width = targetW;
-                        card.setLayoutParams(clp);
-                        if (has) {
-                            card.setAlpha(0.88f);
-                            card.animate().alpha(1f).setDuration(110L).start();
-                        }
-                    } else {
-                        ValueAnimator va = ValueAnimator.ofInt(clp.width, targetW);
-                        va.setDuration(110L);
-                        va.setInterpolator(smoothInterp);
-                        va.addUpdateListener(a -> {
-                            clp.width = (Integer) a.getAnimatedValue();
-                            card.setLayoutParams(clp);
-                        });
-                        widthAnimRef[0] = va;
-                        va.start();
-                    }
-                }
+                card.animate().cancel();
+                card.animate()
+                        .scaleX(has ? 1.06f : 1.0f)
+                        .scaleY(has ? 1.06f : 1.0f)
+                        .setDuration(220L)
+                        .setInterpolator(velvetInterp)
+                        .start();
 
                 if (has) {
                     for (int k = cardIdx; k <= Math.min(cardLoaders.length - 1, cardIdx + 3); k++) {
@@ -3024,7 +2905,7 @@ public class ProCinemaHomeHelper {
             card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, false));
             card.setOnClickListener(v -> cb.onOpenDetails(it));
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(closedW, cardH);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardW, cardH);
             if (!isFirst) lp.leftMargin = gap;
             row.addView(card, lp);
         }
@@ -3049,7 +2930,7 @@ public class ProCinemaHomeHelper {
         final String grpFilter = (!items.isEmpty() && !secTitle.contains("Destaque")) ? items.get(0).grp : null;
 
         final int moreIdx = items.size();
-        final FrameLayout moreCard = makeCleanCard(closedW, cardH, radius);
+        final FrameLayout moreCard = makeCleanCard(cardW, cardH, radius);
         LinearLayout moreBox = new LinearLayout(act);
         moreBox.setOrientation(LinearLayout.VERTICAL);
         moreBox.setGravity(Gravity.CENTER);
@@ -3065,21 +2946,32 @@ public class ProCinemaHomeHelper {
         TextView moreLbl = new TextView(act);
         moreLbl.setText("Ver todos");
         moreLbl.setTextColor(Color.parseColor("#CBD5E1"));
-        moreLbl.setTextSize(13f);
+        moreLbl.setTextSize(13.5f);
         moreLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         moreLbl.setGravity(Gravity.CENTER);
-        moreLbl.setPadding(0, dp(6), 0, 0);
+        moreLbl.setPadding(0, dp(4), 0, 0);
         moreBox.addView(moreLbl);
 
         moreCard.addView(moreBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         moreCard.setOnFocusChangeListener((v, has) -> {
-            applyCardFocus(moreCard, has, radius);
+            styleCleanBorder(moreCard, has, radius);
+            if (Build.VERSION.SDK_INT >= 21) {
+                moreCard.setElevation(has ? dp(12) : dp(2));
+                moreCard.setZ(has ? 10f : 1f);
+            }
+            moreCard.animate().cancel();
+            moreCard.animate()
+                    .scaleX(has ? 1.06f : 1.0f)
+                    .scaleY(has ? 1.06f : 1.0f)
+                    .setDuration(220L)
+                    .setInterpolator(velvetInterp)
+                    .start();
             if (has) smoothAnchorExactXInRow(moreCard, moreIdx * stepPx);
         });
         moreCard.setOnKeyListener(makeRowEdgeKeyListener(false, true));
         moreCard.setOnClickListener(v -> ProCategoryGridDialog.show(act, secTitle, type, grpFilter, it -> cb.onOpenDetails(it)));
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(closedW, cardH);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(cardW, cardH);
         mlp.leftMargin = gap;
         row.addView(moreCard, mlp);
     }
