@@ -150,6 +150,8 @@ public class ProCinemaHomeHelper {
     private TextView tvLoaderStatus;
     private boolean initialRevealDone = false;
     private int loadEpoch = 0;
+    private long minLoaderUntilMs = 0L;
+    private boolean userNavigatedRows = false;
     private final boolean[] modeWarmLoaded = { false, false, false };
     private final Map<String, CatalogDb.TmdbEntry> top10DetailsCache = new ConcurrentHashMap<>();
 
@@ -625,8 +627,20 @@ public class ProCinemaHomeHelper {
         return ov;
     }
 
+    public void enterFromProfileWithWarmup(long minWarmMs) {
+        userNavigatedRows = false;
+        modeWarmLoaded[currentMode] = false;
+        showPatientLoader("Preparando seu cinema...", Math.max(0L, minWarmMs));
+        loadRowsAsync();
+    }
+
     private void showPatientLoader(String message) {
+        showPatientLoader(message, 0L);
+    }
+
+    private void showPatientLoader(String message, long minWarmMs) {
         initialRevealDone = false;
+        minLoaderUntilMs = (minWarmMs > 0L) ? (System.currentTimeMillis() + minWarmMs) : 0L;
         if (tvLoaderStatus != null) tvLoaderStatus.setText(message);
         if (initialLoaderOverlay != null) {
             if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
@@ -639,7 +653,15 @@ public class ProCinemaHomeHelper {
 
     private void revealInitialStageSmooth() {
         if (initialRevealDone) return;
+        long now = System.currentTimeMillis();
+        if (minLoaderUntilMs > now && initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) {
+            long wait = Math.min(4000L, minLoaderUntilMs - now);
+            handler.removeCallbacks(delayedRevealTick);
+            handler.postDelayed(delayedRevealTick, wait);
+            return;
+        }
         initialRevealDone = true;
+        minLoaderUntilMs = 0L;
         if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) {
             initialLoaderOverlay.animate().alpha(0f).setDuration(380L).setInterpolator(smoothInterp).withEndAction(() -> {
                 initialLoaderOverlay.setVisibility(View.GONE);
@@ -647,12 +669,15 @@ public class ProCinemaHomeHelper {
                     if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
                     if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
                 }
-                if (syncOverlay.getVisibility() != View.VISIBLE && btnHeroPlay != null) {
+                boolean alreadyInRows = userNavigatedRows || (rowsScroll != null && rowsScroll.hasFocus());
+                if (!alreadyInRows && (syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE) && btnHeroPlay != null) {
                     btnHeroPlay.requestFocus();
                 }
             }).start();
         }
     }
+
+    private final Runnable delayedRevealTick = this::revealInitialStageSmooth;
 
     private void stepHero(int delta) {
         if (heroItems.size() <= 1) return;
@@ -776,7 +801,9 @@ public class ProCinemaHomeHelper {
         setStageCompact(false);
         if (btnHeroPlay != null) {
             btnHeroPlay.post(() -> {
-                if (btnHeroPlay != null && !act.isFinishing() && !act.isDestroyed()) {
+                boolean alreadyInRows = userNavigatedRows || (rowsScroll != null && rowsScroll.hasFocus());
+                boolean loaderUp = initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE;
+                if (!alreadyInRows && !loaderUp && btnHeroPlay != null && !act.isFinishing() && !act.isDestroyed()) {
                     btnHeroPlay.requestFocus();
                 }
             });
@@ -1136,6 +1163,7 @@ public class ProCinemaHomeHelper {
             return;
         }
         currentMode = mode;
+        userNavigatedRows = false;
         if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
         if (!modeWarmLoaded[mode]) {
             showPatientLoader("Aguarde...");
@@ -1840,9 +1868,12 @@ public class ProCinemaHomeHelper {
                     sportsSection.setVisibility(View.GONE);
                 }
 
-                lastFocusedContentView = btnHeroPlay;
-                setStageCompact(false);
-                if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
+                boolean userInRowsNow = userNavigatedRows || (rowsScroll != null && rowsScroll.hasFocus());
+                if (!userInRowsNow) {
+                    lastFocusedContentView = btnHeroPlay;
+                    setStageCompact(false);
+                    if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
+                }
 
                 if (!featured.isEmpty()) {
                     heroItems.clear();
@@ -2553,6 +2584,7 @@ public class ProCinemaHomeHelper {
 
     private void smoothAnchorLeftInRow(View focusedView) {
         if (focusedView == null) return;
+        userNavigatedRows = true;
         lastFocusedContentView = focusedView;
         View cur = focusedView;
         while (cur != null && cur.getParent() instanceof View) {
@@ -2581,7 +2613,7 @@ public class ProCinemaHomeHelper {
         if (section == null || !(section.getTag() instanceof RowInfoBar) || it == null) return;
         RowInfoBar bar = (RowInfoBar) section.getTag();
         String kind = (it.type == 2) ? "Série" : "Filme";
-        String grpClean = (it.grp != null) ? it.grp.replaceAll("(?i)^(FILMES|S[EÉ]RIES)\s*[:|\-\u2022>/]*\s*", "").trim() : "";
+        String grpClean = (it.grp != null) ? it.grp.replaceAll("(?i)^(FILMES|S[EÉ]RIES)\\s*[:|\\-\u2022>/]*\\s*", "").trim() : "";
         StringBuilder meta = new StringBuilder(kind);
         if (!grpClean.isEmpty() && !grpClean.equalsIgnoreCase("Todos")) meta.append("  ·  ").append(grpClean);
         if (entry != null && entry.year != null && !entry.year.trim().isEmpty()) meta.append("  ·  ").append(entry.year.trim());
@@ -2610,6 +2642,7 @@ public class ProCinemaHomeHelper {
 
     private void smoothCenterInRow(View focusedView) {
         if (focusedView == null) return;
+        userNavigatedRows = true;
         lastFocusedContentView = focusedView;
         View cur = focusedView;
         while (cur != null && cur.getParent() instanceof View) {

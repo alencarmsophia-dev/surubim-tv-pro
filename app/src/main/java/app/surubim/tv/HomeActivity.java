@@ -275,7 +275,7 @@ public class HomeActivity extends AppCompatActivity {
                         if (proSearchCtrl != null) proSearchCtrl.refresh();
                         refreshProfileBadge();
                         refreshContinueWatching();
-                        if (proHome != null) proHome.loadRowsAsync();
+                        if (proHome != null) proHome.enterFromProfileWithWarmup(3000L);
                     });
                 }
             }
@@ -415,7 +415,7 @@ public class HomeActivity extends AppCompatActivity {
                                     refreshHeader();
                                     refreshProfileBadge();
                                     refreshContinueWatching();
-                                    if (proHome != null) proHome.loadRowsAsync();
+                                    if (proHome != null) proHome.enterFromProfileWithWarmup(3000L);
                                     revealHomeSmooth();
                                 },
                                 () -> { refreshProfileBadge(); revealHomeSmooth(); }
@@ -1207,7 +1207,7 @@ public class HomeActivity extends AppCompatActivity {
                     refreshHeader();
                     refreshProfileBadge();
                     refreshContinueWatching();
-                    if (proHome != null) proHome.loadRowsAsync();
+                    if (proHome != null) proHome.enterFromProfileWithWarmup(3000L);
                     revealHomeSmooth();
                 },
                 () -> { refreshProfileBadge(); revealHomeSmooth(); }
