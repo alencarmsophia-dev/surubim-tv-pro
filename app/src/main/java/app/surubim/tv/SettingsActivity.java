@@ -38,17 +38,33 @@ public class SettingsActivity extends AppCompatActivity {
         buildUi();
     }
 
+    private int accentColor() {
+        return ProfileManager.isKidsMode(this) ? Color.parseColor("#38BDF8") : Color.parseColor("#E8BC66");
+    }
+
+    private int accentSoftColor() {
+        return ProfileManager.isKidsMode(this) ? Color.parseColor("#1838BDF8") : Color.parseColor("#1CE8BC66");
+    }
+
+    private int accentTextColor() {
+        return ProfileManager.isKidsMode(this) ? Color.parseColor("#7DD3FC") : Color.parseColor("#F5D380");
+    }
+
     private void buildUi() {
+        final boolean isKids = ProfileManager.isKidsMode(this);
+        final boolean isBeta = getPackageName() != null && getPackageName().endsWith(".beta");
+        final int accent = accentColor();
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#05070C"));
-        root.setPadding(dp(44), dp(26), dp(44), dp(26));
+        root.setBackgroundColor(Color.parseColor(isKids ? "#041524" : "#05070C"));
+        root.setPadding(dp(42), dp(22), dp(42), dp(20));
 
-        // Cabeçalho
+        // Cabeçalho com identidade visual oficial SURUBIM (emblema S dourado + badge de versão)
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(0, 0, 0, dp(20));
+        top.setPadding(0, 0, 0, dp(16));
 
         final ImageButton btnBack = new ImageButton(this);
         btnBack.setImageResource(R.drawable.ic_back);
@@ -58,42 +74,66 @@ public class SettingsActivity extends AppCompatActivity {
         final Runnable paintBack = () -> {
             boolean f = btnBack.hasFocus();
             GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(99));
-            g.setColor(Color.parseColor(f ? "#38FFFFFF" : "#16FFFFFF"));
-            g.setStroke(dp(1), Color.parseColor(f ? "#F1F5F9" : "#26FFFFFF"));
+            g.setCornerRadius(dp(12));
+            g.setColor(f ? accentSoftColor() : Color.parseColor("#101624"));
+            g.setStroke(dp(f ? 2 : 1), f ? accent : Color.parseColor("#1E293B"));
             btnBack.setBackground(g);
         };
         paintBack.run();
         btnBack.setOnFocusChangeListener((v, has) -> paintBack.run());
         btnBack.setOnClickListener(v -> finish());
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        blp.rightMargin = dp(16);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        blp.rightMargin = dp(14);
         top.addView(btnBack, blp);
+
+        ImageView ivBrand = new ImageView(this);
+        ivBrand.setImageResource(R.drawable.ic_brand_s_gold);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(30), dp(30));
+        ilp.rightMargin = dp(12);
+        top.addView(ivBrand, ilp);
 
         TextView title = new TextView(this);
         title.setText("Configurações");
-        title.setTextColor(Color.parseColor("#F2F4F8"));
-        title.setTextSize(22);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        top.addView(title);
+        title.setTextColor(Color.parseColor("#F8FAFC"));
+        title.setTextSize(21f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView brandTag = new TextView(this);
+        brandTag.setText((isBeta ? "SURUBIM BETA" : "SURUBIM TV PRO") + "  ·  v" + AppUpdater.installedVersionName(this));
+        brandTag.setTextColor(accentTextColor());
+        brandTag.setTextSize(11.5f);
+        brandTag.setLetterSpacing(0.14f);
+        brandTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        brandTag.setPadding(dp(14), dp(6), dp(14), dp(6));
+        GradientDrawable tagBg = new GradientDrawable();
+        tagBg.setColor(accentSoftColor());
+        tagBg.setCornerRadius(dp(99));
+        tagBg.setStroke(dp(1), isKids ? Color.parseColor("#4438BDF8") : Color.parseColor("#44E8BC66"));
+        brandTag.setBackground(tagBg);
+        top.addView(brandTag);
+
         root.addView(top);
 
-        // Corpo em 2 colunas: Opções de Streaming (esquerda) + Conta & Sistema (direita)
+        // Corpo em 2 colunas: Preferências (esquerda) + Conta & Sistema (direita — agora com ScrollView dedicado)
         LinearLayout cols = new LinearLayout(this);
         cols.setOrientation(LinearLayout.HORIZONTAL);
         root.addView(cols, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         ScrollView leftScroll = new ScrollView(this);
         leftScroll.setVerticalScrollBarEnabled(false);
+        leftScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        leftScroll.setVerticalFadingEdgeEnabled(false);
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
+        left.setPadding(0, 0, dp(4), dp(16));
         leftScroll.addView(left, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.35f);
-        llp.rightMargin = dp(24);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.32f);
+        llp.rightMargin = dp(22);
         cols.addView(leftScroll, llp);
 
         // Seção Reprodutor
-        left.addView(makeSectionTitle("REPRODUTOR DE VÍDEO"));
+        left.addView(makeSectionTitle("REPRODUTOR DE VÍDEO", true));
 
         View firstRow = addOptionRow(left, "Proporção padrão da tela", "Formato inicial ao abrir canais, filmes e séries", v -> {
             SharedPreferences sp = ApiClient.prefs(this);
@@ -120,7 +160,7 @@ public class SettingsActivity extends AppCompatActivity {
         valAutoNext = (TextView) rNext.getTag();
 
         // Seção Conteúdo
-        left.addView(makeSectionTitle("CONTEÚDO E CONTROLE PARENTAL"));
+        left.addView(makeSectionTitle("CONTEÚDO E CONTROLE PARENTAL", false));
 
         View rAdult = addOptionRow(left, "Bloqueio Adulto (+18) com PIN", "Bloqueia categorias, canais, filmes, séries e animes +18/nudez (só libera com PIN)", v -> handleToggleAdult());
         valHideAdult = (TextView) rAdult.getTag();
@@ -129,7 +169,7 @@ public class SettingsActivity extends AppCompatActivity {
         valPin = (TextView) rPin.getTag();
 
         // Seção Catálogo e Cache
-        left.addView(makeSectionTitle("CATÁLOGO E ARMAZENAMENTO"));
+        left.addView(makeSectionTitle("CATÁLOGO E ARMAZENAMENTO", false));
 
         addActionRow(left, "Controle pelo celular (Wi-Fi)", "Abre o QR Code para enviar vídeos e controlar na mesma rede Wi-Fi", "Abrir QR", v -> {
             HomeActivity.requestOpenPairOnResume = true;
@@ -144,20 +184,28 @@ public class SettingsActivity extends AppCompatActivity {
             Toast.makeText(this, "Cache de imagens limpo.", Toast.LENGTH_SHORT).show();
         });
 
-        // Coluna direita: Conta & Aplicativo
+        // Coluna direita: Conta & Sistema dentro de ScrollView (nunca corta "Sair da conta" em nenhuma TV!)
+        ScrollView rightScroll = new ScrollView(this);
+        rightScroll.setVerticalScrollBarEnabled(false);
+        rightScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        rightScroll.setVerticalFadingEdgeEnabled(false);
+
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable rPanelBg = new GradientDrawable(); rPanelBg.setColor(Color.parseColor("#0D1320")); rPanelBg.setCornerRadius(dp(16)); rPanelBg.setStroke(dp(1), Color.parseColor("#20FFFFFF")); right.setBackground(rPanelBg);
-        right.setPadding(dp(24), dp(22), dp(24), dp(22));
-        cols.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+        GradientDrawable rPanelBg = new GradientDrawable();
+        rPanelBg.setColor(Color.parseColor(isKids ? "#071E33" : "#0B101C"));
+        rPanelBg.setCornerRadius(dp(16));
+        rPanelBg.setStroke(dp(1), Color.parseColor(isKids ? "#2838BDF8" : "#26E8BC66"));
+        right.setBackground(rPanelBg);
+        right.setPadding(dp(20), dp(16), dp(20), dp(18));
 
         TextView accHead = new TextView(this);
         accHead.setText("CONTA E SISTEMA");
-        accHead.setTextColor(Color.parseColor("#E2E8F0"));
-        accHead.setTextSize(11);
-        accHead.setLetterSpacing(0.15f);
-        accHead.setTypeface(Typeface.DEFAULT_BOLD);
-        accHead.setPadding(0, 0, 0, dp(12));
+        accHead.setTextColor(accent);
+        accHead.setTextSize(11f);
+        accHead.setLetterSpacing(0.16f);
+        accHead.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        accHead.setPadding(0, 0, 0, dp(8));
         right.addView(accHead);
 
         SharedPreferences sp = ApiClient.prefs(this);
@@ -167,60 +215,62 @@ public class SettingsActivity extends AppCompatActivity {
         }
         addInfoLine(right, "Usuário", sp.getString("username", "-"));
         addInfoLine(right, "Validade", formatExpiry(sp.getString("expires_at", "")));
-        addInfoLine(right, "Versão do app", "v" + AppUpdater.installedVersionName(this) + " (build " + AppUpdater.installedVersionCode(this) + ")");
+        addInfoLine(right, "Versão", "v" + AppUpdater.installedVersionName(this) + " · build " + AppUpdater.installedVersionCode(this));
         addInfoLine(right, "Dispositivo", ApiClient.deviceName());
 
         View div = new View(this);
-        div.setBackgroundColor(Color.parseColor("#22293A"));
+        div.setBackgroundColor(Color.parseColor("#1E293B"));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        dlp.topMargin = dp(14);
-        dlp.bottomMargin = dp(14);
+        dlp.topMargin = dp(10);
+        dlp.bottomMargin = dp(12);
         right.addView(div, dlp);
 
         if (ProfileManager.hasDualProfiles(this)) {
-            String profBtnLabel = "Trocar perfil";
-            TextView btnSwitchProf = makeRightButton(profBtnLabel, 1);
+            TextView btnSwitchProf = makeRightButton("Trocar perfil", 1);
             btnSwitchProf.setOnClickListener(v -> ProfilePickerHelper.showPickerDialog(this, this::recreate));
-            LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-            splp.bottomMargin = dp(10);
+            LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+            splp.bottomMargin = dp(8);
             right.addView(btnSwitchProf, splp);
         }
 
         TextView btnWhatsNew = makeRightButton("Novidades da versão", 1);
         btnWhatsNew.setOnClickListener(v -> ProUpdaterHelper.showWhatsNewNow(this));
-        LinearLayout.LayoutParams wnlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        wnlp.bottomMargin = dp(10);
+        LinearLayout.LayoutParams wnlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        wnlp.bottomMargin = dp(8);
         right.addView(btnWhatsNew, wnlp);
 
         TextView btnAbout = makeRightButton("Sobre nós", 1);
         btnAbout.setOnClickListener(v -> showAboutDialog());
-        LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        ablp.bottomMargin = dp(10);
+        LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        ablp.bottomMargin = dp(8);
         right.addView(btnAbout, ablp);
 
         TextView btnUpd = makeRightButton("Verificar atualização do app", 2);
         btnUpd.setOnClickListener(v -> ProUpdaterHelper.checkManual(this));
-        right.addView(btnUpd, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        LinearLayout.LayoutParams uplp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        uplp.bottomMargin = dp(8);
+        right.addView(btnUpd, uplp);
 
         TextView btnLogout = makeRightButton("Sair da conta", 0);
         btnLogout.setOnClickListener(v -> confirmLogout());
-        LinearLayout.LayoutParams lolp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        lolp.topMargin = dp(10);
-        right.addView(btnLogout, lolp);
+        right.addView(btnLogout, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+
+        rightScroll.addView(right, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cols.addView(rightScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.92f));
 
         setContentView(root);
         refreshValues();
         firstRow.requestFocus();
     }
 
-    private TextView makeSectionTitle(String text) {
+    private TextView makeSectionTitle(String text, boolean first) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(Color.parseColor("#E2E8F0"));
-        tv.setTextSize(11);
-        tv.setLetterSpacing(0.15f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setPadding(dp(4), dp(14), 0, dp(8));
+        tv.setTextColor(accentColor());
+        tv.setTextSize(11f);
+        tv.setLetterSpacing(0.16f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setPadding(dp(4), dp(first ? 2 : 14), 0, dp(8));
         return tv;
     }
 
@@ -229,10 +279,12 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private View addActionRow(LinearLayout parent, String title, String sub, String rightText, View.OnClickListener click) {
+        final boolean isKids = ProfileManager.isKidsMode(this);
+        final int accent = accentColor();
         final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(18), dp(14), dp(18), dp(14));
+        row.setPadding(dp(18), dp(12), dp(18), dp(12));
         row.setFocusable(true);
         row.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
@@ -240,8 +292,10 @@ public class SettingsActivity extends AppCompatActivity {
             boolean f = row.hasFocus();
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(12));
-            g.setColor(Color.parseColor(f ? "#24FFFFFF" : "#101624"));
-            g.setStroke(dp(f ? 2 : 1), Color.parseColor(f ? "#F1F5F9" : "#1CFFFFFF"));
+            g.setColor(f
+                    ? Color.parseColor(isKids ? "#0E2D4A" : "#1B1810")
+                    : Color.parseColor(isKids ? "#071E33" : "#0C121F"));
+            g.setStroke(dp(f ? 2 : 1), f ? accent : Color.parseColor("#182235"));
             row.setBackground(g);
         };
         paintRow.run();
@@ -253,15 +307,15 @@ public class SettingsActivity extends AppCompatActivity {
 
         TextView tvT = new TextView(this);
         tvT.setText(title);
-        tvT.setTextColor(Color.parseColor("#F2F4F8"));
-        tvT.setTextSize(14);
-        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvT.setTextColor(Color.parseColor("#F8FAFC"));
+        tvT.setTextSize(13.5f);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         texts.addView(tvT);
 
         TextView tvS = new TextView(this);
         tvS.setText(sub);
-        tvS.setTextColor(Color.parseColor("#7D879A"));
-        tvS.setTextSize(12);
+        tvS.setTextColor(Color.parseColor("#8A96AC"));
+        tvS.setTextSize(11.5f);
         tvS.setPadding(0, dp(2), 0, 0);
         texts.addView(tvS);
 
@@ -269,8 +323,8 @@ public class SettingsActivity extends AppCompatActivity {
 
         TextView tvVal = new TextView(this);
         tvVal.setText(rightText);
-        tvVal.setTextColor(Color.parseColor("#E2E8F0"));
-        tvVal.setTextSize(13);
+        tvVal.setTextColor(accentTextColor());
+        tvVal.setTextSize(12.5f);
         tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvVal.setPadding(dp(12), 0, 0, 0);
         row.addView(tvVal);
@@ -285,20 +339,21 @@ public class SettingsActivity extends AppCompatActivity {
     private void addInfoLine(LinearLayout parent, String label, String value) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dp(4), 0, dp(4));
+        row.setPadding(0, dp(3), 0, dp(3));
 
         TextView l = new TextView(this);
         l.setText(label);
         l.setTextColor(Color.parseColor("#7D879A"));
-        l.setTextSize(13);
-        row.addView(l, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+        l.setTextSize(12.5f);
+        row.addView(l, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f));
 
         TextView v = new TextView(this);
         v.setText(value);
-        v.setTextColor(Color.parseColor("#E6EAF2"));
-        v.setTextSize(13);
+        v.setTextColor(Color.parseColor("#F1F5F9"));
+        v.setTextSize(12.5f);
+        v.setSingleLine(true);
         v.setGravity(Gravity.END);
-        row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
+        row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f));
 
         parent.addView(row);
     }
@@ -307,12 +362,14 @@ public class SettingsActivity extends AppCompatActivity {
         return makeRightButton(label, primary ? 2 : 1);
     }
 
-    // style: 2 = primary, 1 = neutral secondary, 0 = destructive (logout)
+    // style: 2 = primary (dourado SURUBIM / azul Kids), 1 = secondary obsidian, 0 = destructive (sair da conta)
     private TextView makeRightButton(String label, final int style) {
+        final boolean isKids = ProfileManager.isKidsMode(this);
+        final int accent = accentColor();
         final TextView btn = new TextView(this);
         btn.setText(label);
         btn.setGravity(Gravity.CENTER);
-        btn.setTextSize(13.5f);
+        btn.setTextSize(13f);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         btn.setFocusable(true);
         btn.setClickable(true);
@@ -322,16 +379,18 @@ public class SettingsActivity extends AppCompatActivity {
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(10));
             if (style == 2) {
-                g.setColor(Color.parseColor(f ? "#FFFFFF" : "#263145"));
-                g.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#44FFFFFF"));
-                btn.setTextColor(Color.parseColor(f ? "#05070C" : "#F8FAFC"));
+                g.setColor(f ? accent : accentSoftColor());
+                g.setStroke(dp(f ? 2 : 1), f ? Color.parseColor(isKids ? "#BAE6FD" : "#F7DF98") : accent);
+                btn.setTextColor(f ? Color.parseColor("#05070C") : accentTextColor());
             } else if (style == 1) {
-                g.setColor(Color.parseColor(f ? "#FFFFFF" : "#151C2C"));
-                g.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#2AFFFFFF"));
-                btn.setTextColor(Color.parseColor(f ? "#05070C" : "#E2E8F0"));
+                g.setColor(f
+                        ? Color.parseColor(isKids ? "#0E2D4A" : "#1B1810")
+                        : Color.parseColor(isKids ? "#0A2540" : "#111827"));
+                g.setStroke(dp(f ? 2 : 1), f ? accent : Color.parseColor("#1E293B"));
+                btn.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#E2E8F0"));
             } else {
-                g.setColor(Color.parseColor(f ? "#EF4444" : "#18EF4444"));
-                g.setStroke(dp(1), Color.parseColor(f ? "#FFFFFF" : "#33FCA5A5"));
+                g.setColor(Color.parseColor(f ? "#DC2626" : "#1AEF4444"));
+                g.setStroke(dp(f ? 2 : 1), Color.parseColor(f ? "#FCA5A5" : "#44EF4444"));
                 btn.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#FCA5A5"));
             }
             btn.setBackground(g);
