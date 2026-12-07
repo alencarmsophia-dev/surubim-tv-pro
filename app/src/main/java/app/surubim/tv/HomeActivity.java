@@ -113,8 +113,10 @@ public class HomeActivity extends AppCompatActivity {
             }
             if (proSearchCtrl != null) proSearchCtrl.refresh();
             if (proHome != null) proHome.loadRowsAsync();
+            else refreshContinueWatching();
+        } else {
+            refreshContinueWatching();
         }
-        refreshContinueWatching();
         if (requestOpenPairOnResume) {
             requestOpenPairOnResume = false;
             clockHandler.postDelayed(this::showPairCodeModal, 220L);

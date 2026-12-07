@@ -271,8 +271,9 @@ public class ProCinemaDialog {
             list.addView(row, rlp);
         }
         sv.addView(list);
-        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        svLp.bottomMargin = dp(act, 20);
+        int maxListH = Math.min(dp(act, 260), Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.46f));
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxListH);
+        svLp.bottomMargin = dp(act, 18);
         card.addView(sv, svLp);
 
         final TextView btnOk = makeBtn(act, "Entendi", true);

@@ -303,6 +303,10 @@ public class SettingsActivity extends AppCompatActivity {
         parent.addView(row);
     }
 
+    private TextView makeRightButton(String label, final boolean primary) {
+        return makeRightButton(label, primary ? 2 : 1);
+    }
+
     // style: 2 = primary, 1 = neutral secondary, 0 = destructive (logout)
     private TextView makeRightButton(String label, final int style) {
         final TextView btn = new TextView(this);

@@ -481,18 +481,23 @@ public class TvSportsHubHelper {
      * e mostra um seletor rápido para dar Play direto no PlayerActivity!
      */
     private static void openChannelsForMatch(final Activity act, final Dialog parentDlg, final TvSportsGuideHelper.Match m) {
-        new Thread(() -> {
+        AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(act);
             List<CatalogDb.Item> found = new ArrayList<>();
             Set<String> seen = new LinkedHashSet<>();
 
             List<String> queries = new ArrayList<>();
-            // Prioriza sempre os canais reais de transmissao; so usa nomes de times se nao houver canais listados
+            // 1a passada: sempre prioriza os canais reais de transmissao
             if (m.channels != null && !m.channels.isEmpty()) {
                 queries.addAll(m.channels);
-            } else {
-                if (m.home != null && m.home.length() >= 4) queries.add(m.home);
-                if (m.away != null && m.away.length() >= 4) queries.add(m.away);
+            }
+            // Fallback: nomes dos times so entram se a busca por canais retornar vazio
+            List<String> fallbackTeamQueries = new ArrayList<>();
+            if (m.home != null && m.home.length() >= 4) fallbackTeamQueries.add(m.home);
+            if (m.away != null && m.away.length() >= 4) fallbackTeamQueries.add(m.away);
+            if (queries.isEmpty()) {
+                queries.addAll(fallbackTeamQueries);
+                fallbackTeamQueries.clear();
             }
 
             Set<String> seenNames = new LinkedHashSet<>();
@@ -523,6 +528,7 @@ public class TvSportsHubHelper {
                 else if (qNorm.contains("sportynet") || qNorm.contains("nosso futebol")) { terms.add("sportynet"); terms.add("sporty net"); terms.add("nosso futebol"); }
                 else if (qNorm.contains("xsports") || qNorm.contains("x sports")) { terms.add("xsports"); terms.add("x sports"); }
                 else if (qNorm.contains("apple tv") || qNorm.equals("mls")) { terms.add("apple tv"); terms.add("appletv"); terms.add("mls"); }
+                else if (qNorm.contains("espn brasil")) { terms.add("espn"); terms.add("espn brasil"); terms.add("espn 2"); }
                 else if (qNorm.contains("espn extra")) { terms.add("espn extra"); terms.add("espn 6"); }
                 else if (qNorm.contains("espn 4") || qNorm.equals("espn4")) { terms.add("espn 4"); terms.add("espn4"); terms.add("fox sports"); }
                 else if (qNorm.contains("espn 5") || qNorm.equals("espn5")) { terms.add("espn 5"); terms.add("espn5"); terms.add("fox sports 2"); }
@@ -561,6 +567,22 @@ public class TvSportsHubHelper {
                 if (found.size() >= 20) break;
             }
 
+            // Se nenhum canal nomeado bateu na lista do cliente, tenta fallback por nome do confronto/time (ex: PPV/Eventos)
+            if (found.isEmpty() && !fallbackTeamQueries.isEmpty()) {
+                for (String fq : fallbackTeamQueries) {
+                    if (fq == null || fq.trim().length() < 4) continue;
+                    List<CatalogDb.Item> fHits = db.searchByType(0, fq.trim(), 8);
+                    for (CatalogDb.Item it : fHits) {
+                        if (it.url == null || it.name == null) continue;
+                        String grpLow = it.grp == null ? "" : it.grp.toLowerCase(Locale.ROOT);
+                        if (grpLow.contains("24h") || grpLow.contains("infantil") || grpLow.contains("religios")) continue;
+                        if (seen.add(it.url)) found.add(it);
+                        if (found.size() >= 10) break;
+                    }
+                    if (found.size() >= 10) break;
+                }
+            }
+
             act.runOnUiThread(() -> {
                 if (act.isFinishing() || act.isDestroyed()) return;
                 if (found.isEmpty()) {
@@ -573,7 +595,7 @@ public class TvSportsHubHelper {
                 }
                 showChannelPickerModal(act, parentDlg, m, found);
             });
-        }).start();
+        });
     }
 
     private static void showChannelPickerModal(final Activity act, final Dialog parentDlg, final TvSportsGuideHelper.Match m, final List<CatalogDb.Item> channels) {
