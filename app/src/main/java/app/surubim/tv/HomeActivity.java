@@ -437,10 +437,10 @@ public class HomeActivity extends AppCompatActivity {
             clockHandler.postDelayed(() -> {
                 minBeatDone[0] = true;
                 maybeLaunchFinale.run();
-            }, 9800L);
+            }, 4200L);
 
             if (hasProfiles) {
-                ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 11800L, () -> {
+                ProfilePickerHelper.waitUntilBannerReady(HomeActivity.this, 5200L, () -> {
                     bannerReady[0] = true;
                     maybeLaunchFinale.run();
                 });
