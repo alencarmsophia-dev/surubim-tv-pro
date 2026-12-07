@@ -305,12 +305,20 @@ public class SeriesActivity extends AppCompatActivity {
                 if (entry.rating != null) lastRating = entry.rating;
                 renderSeriesMetaPills();
                 if (entry.overview != null && !entry.overview.isEmpty()) tvOverview.setText(entry.overview);
-                if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                    seriesBackdropUrl = entry.backdrop;
-                    ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () ->
+                String artUrl = (entry.backdrop != null && !entry.backdrop.isEmpty()) ? entry.backdrop
+                        : ((entry.poster != null && !entry.poster.isEmpty()) ? entry.poster : seriesLogo);
+                if (artUrl != null && !artUrl.isEmpty()) {
+                    seriesBackdropUrl = artUrl;
+                    ProCinemaHomeHelper.loadHdBackdropStatic(this, artUrl, ivBackdrop, false, () ->
                             handler.postDelayed(this::revealSeriesSmooth, 60L));
                     return;
                 }
+            }
+            if (seriesLogo != null && !seriesLogo.isEmpty()) {
+                seriesBackdropUrl = seriesLogo;
+                ProCinemaHomeHelper.loadHdBackdropStatic(this, seriesLogo, ivBackdrop, false, () ->
+                        handler.postDelayed(this::revealSeriesSmooth, 60L));
+                return;
             }
             handler.postDelayed(this::revealSeriesSmooth, 80L);
         });

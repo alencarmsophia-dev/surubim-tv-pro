@@ -340,11 +340,18 @@ public class MovieDetailActivity extends AppCompatActivity {
                     tvCast.setText("Elenco: " + entry.castText);
                     tvCast.setVisibility(View.VISIBLE);
                 }
-                if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                    ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () ->
+                String artUrl = (entry.backdrop != null && !entry.backdrop.isEmpty()) ? entry.backdrop
+                        : ((entry.poster != null && !entry.poster.isEmpty()) ? entry.poster : movieLogo);
+                if (artUrl != null && !artUrl.isEmpty()) {
+                    ProCinemaHomeHelper.loadHdBackdropStatic(this, artUrl, ivBackdrop, false, () ->
                             handler.postDelayed(this::revealSmooth, 60L));
                     return;
                 }
+            }
+            if (movieLogo != null && !movieLogo.isEmpty()) {
+                ProCinemaHomeHelper.loadHdBackdropStatic(this, movieLogo, ivBackdrop, false, () ->
+                        handler.postDelayed(this::revealSmooth, 60L));
+                return;
             }
             handler.postDelayed(this::revealSmooth, 80L);
         });

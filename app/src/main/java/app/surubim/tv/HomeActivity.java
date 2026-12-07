@@ -158,19 +158,7 @@ public class HomeActivity extends AppCompatActivity {
             return;
         }
         if (proSidebar != null && proSidebar.hasFocus()) {
-            ProCinemaDialog.showConfirm(
-                    this,
-                    "SURUBIM TV PRO",
-                    "Sair do aplicativo?",
-                    "Deseja encerrar o Surubim TV Pro agora?",
-                    "Continuar assistindo",
-                    null,
-                    "Sair",
-                    () -> {
-                        resetSessionFlags();
-                        finishAffinity();
-                    }
-            );
+            showExitConfirmDialog();
             return;
         }
         if (proHome != null && proHome.getMode() != ProCinemaHomeHelper.MODE_HOME) {
@@ -184,14 +172,21 @@ public class HomeActivity extends AppCompatActivity {
             proSidebar.focusActiveItem();
             return;
         }
+        showExitConfirmDialog();
+    }
+
+    private void showExitConfirmDialog() {
+        boolean updating = ProCinemaHomeHelper.isCatalogUpdateRunning();
         ProCinemaDialog.showConfirm(
                 this,
-                "SURUBIM TV PRO",
-                "Sair do aplicativo?",
-                "Deseja encerrar o Surubim TV Pro agora?",
-                "Continuar assistindo",
+                updating ? "ATUALIZAÇÃO EM ANDAMENTO" : "SURUBIM TV PRO",
+                updating ? "Sair durante a atualização?" : "Sair do aplicativo?",
+                updating
+                        ? "O catálogo ainda está sendo atualizado em segundo plano. Se você sair agora, a atualização será interrompida.\n\nDeseja aguardar ou sair mesmo assim?"
+                        : "Deseja encerrar o Surubim TV Pro agora?",
+                updating ? "Aguardar" : "Continuar assistindo",
                 null,
-                "Sair",
+                updating ? "Sair mesmo assim" : "Sair",
                 () -> {
                     resetSessionFlags();
                     finishAffinity();

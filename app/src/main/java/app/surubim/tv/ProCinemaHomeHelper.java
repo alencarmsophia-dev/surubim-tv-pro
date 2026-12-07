@@ -186,7 +186,12 @@ public class ProCinemaHomeHelper {
             handler.postDelayed(this, 4800L);
         }
     };
-    private volatile boolean autoImportRunning = false;
+    private static volatile boolean anyAutoImportRunning = false;
+    private volatile boolean autoImportRunning = false; anyAutoImportRunning = false;
+
+    public static boolean isCatalogUpdateRunning() {
+        return silentShadowRunning || anyAutoImportRunning;
+    }
 
     private final List<CatalogDb.Item> heroItems = new ArrayList<>();
     private CatalogDb.Item activeHeroItem = null;
@@ -1439,6 +1444,40 @@ public class ProCinemaHomeHelper {
         }
     }
 
+    private void warmPreloadSectionsAsync(final List<CatalogDb.Item> featured,
+                                          final List<CatalogDb.Item> cw,
+                                          final List<CatalogDb.Item> movies,
+                                          final List<CatalogDb.Item> series,
+                                          final int myEpoch) {
+        final List<CatalogDb.Item> queue = new ArrayList<>();
+        final LinkedHashSet<String> seen = new LinkedHashSet<>();
+        addPreloadSlice(queue, seen, featured, 6);
+        addPreloadSlice(queue, seen, cw, 4);
+        addPreloadSlice(queue, seen, movies, 6);
+        addPreloadSlice(queue, seen, series, 6);
+        if (queue.isEmpty()) return;
+        for (int i = 0; i < queue.size(); i++) {
+            final CatalogDb.Item it = queue.get(i);
+            final long delayMs = 140L * i;
+            handler.postDelayed(() -> {
+                if (loadEpoch != myEpoch || act.isFinishing() || act.isDestroyed()) return;
+                prefetchStageForItem(it);
+            }, delayMs);
+        }
+    }
+
+    private void addPreloadSlice(List<CatalogDb.Item> dst, LinkedHashSet<String> seen, List<CatalogDb.Item> src, int max) {
+        if (src == null) return;
+        int added = 0;
+        for (CatalogDb.Item it : src) {
+            if (it == null || it.type == 0) continue;
+            if (seen.add(itemUid(it))) {
+                dst.add(it);
+                if (++added >= max) break;
+            }
+        }
+    }
+
     private void prefetchHdIntoCache(final String rawUrl) {
         if (rawUrl == null || rawUrl.isEmpty()) return;
         final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
@@ -1856,7 +1895,9 @@ public class ProCinemaHomeHelper {
                     bindFirstValidHeroAndReveal(0, modeSnap, myEpoch);
                     handler.removeCallbacks(autoCarouselTick);
                     handler.postDelayed(autoCarouselTick, 11000L);
-                } else {
+                }
+                // Pré-carregamento inteligente em background (Hero + Continuar + primeiros Filmes/Séries) já durante a entrada!
+                warmPreloadSectionsAsync(featured, cw, movies, series, myEpoch); else {
                     modeWarmLoaded[modeSnap] = true;
                     revealInitialStageSmooth();
                 }
@@ -2249,7 +2290,7 @@ public class ProCinemaHomeHelper {
     }
 
     private void autoImportAllMissingAsync(final boolean needMovies, final boolean needSeries, final boolean needLive, final boolean showFullOverlay) {
-        autoImportRunning = true;
+        autoImportRunning = true; anyAutoImportRunning = true;
         final boolean fullLock = showFullOverlay || (needMovies && needSeries);
 
         handler.post(() -> {
@@ -2347,7 +2388,7 @@ public class ProCinemaHomeHelper {
                     }
                 }
             } finally {
-                autoImportRunning = false;
+                autoImportRunning = false; anyAutoImportRunning = false;
                 final boolean success = ok;
                 final String errMsg = (lastErr != null && lastErr.getMessage() != null) ? lastErr.getMessage() : "Falha na conexão";
                 handler.post(() -> {

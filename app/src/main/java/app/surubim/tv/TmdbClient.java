@@ -81,23 +81,27 @@ public class TmdbClient {
         void onResult(CatalogDb.TmdbEntry entry);
     }
 
+    private static final String[] BACKUP_TMDB_KEYS = new String[] { "1924847c6443ccece618e3d11fd1157c", "2e4bd757fb3c9abfc765e99a37fd8cec", "b95bdc9e0ea55b5e22569d1caf0a47c9" };
     private static volatile String cachedRawTmdbKeys = null;
     private static volatile List<String> cachedTmdbKeys = new ArrayList<>();
 
     private static List<String> getKeys(Context ctx) {
         String raw = ApiClient.prefs(ctx).getString("tmdb_keys", "");
         if (raw == null) raw = "";
-        if (raw.equals(cachedRawTmdbKeys)) return cachedTmdbKeys;
+        if (raw.equals(cachedRawTmdbKeys) && !cachedTmdbKeys.isEmpty()) return cachedTmdbKeys;
         List<String> keys = new ArrayList<>();
         try {
             if (raw.startsWith("[")) {
                 JSONArray arr = new JSONArray(raw);
                 for (int i = 0; i < arr.length(); i++) {
                     String k = arr.optString(i, "").trim();
-                    if (!k.isEmpty()) keys.add(k);
+                    if (!k.isEmpty() && !keys.contains(k)) keys.add(k);
                 }
             }
         } catch (Exception ignored) {}
+        for (String bk : BACKUP_TMDB_KEYS) {
+            if (bk != null && !bk.isEmpty() && !keys.contains(bk)) keys.add(bk);
+        }
         cachedRawTmdbKeys = raw;
         cachedTmdbKeys = keys;
         return keys;
@@ -271,9 +275,11 @@ public class TmdbClient {
         final String cacheKey = "v6:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
 
         CatalogDb.TmdbEntry memHit = MEM_CACHE.get(cacheKey);
-        if (memHit != null) return memHit;
+        if (memHit != null && ((memHit.poster != null && !memHit.poster.isEmpty()) || (memHit.backdrop != null && !memHit.backdrop.isEmpty()))) {
+            return memHit;
+        }
         CatalogDb.TmdbEntry cached = CatalogDb.get(ctx).getTmdbCache(cacheKey);
-        if (cached != null) {
+        if (cached != null && ((cached.poster != null && !cached.poster.isEmpty()) || (cached.backdrop != null && !cached.backdrop.isEmpty()))) {
             MEM_CACHE.put(cacheKey, cached);
             return cached;
         }
@@ -281,8 +287,8 @@ public class TmdbClient {
         List<String> keys = getKeysForType(ctx, type);
         if (keys.isEmpty()) return null;
 
-        CatalogDb.TmdbEntry emptyEntry = new CatalogDb.TmdbEntry();
-        for (int attempt = 0; attempt < Math.min(keys.size(), 3); attempt++) {
+        int maxAttempts = Math.max(2, Math.min(keys.size(), 4));
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
             String apiKey;
             if (isSeries) {
                 synchronized (SERIES_RATE_LOCK) {
@@ -308,15 +314,16 @@ public class TmdbClient {
                 conn.setConnectTimeout(9000);
                 conn.setReadTimeout(10500);
                 int code = conn.getResponseCode();
-                if (code == 429) {
+                if (code == 429 || code >= 500 || code == 401 || code == 403) {
                     if (isSeries) {
                         synchronized (SERIES_RATE_LOCK) { seriesKeyIdx = (seriesKeyIdx + 1) % keys.size(); }
                     } else {
                         synchronized (RATE_LOCK) { keyIdx = (keyIdx + 1) % keys.size(); }
                     }
+                    if (code == 429) { try { Thread.sleep(280L); } catch (InterruptedException ignored) {} }
                     continue;
                 }
-                if (code != 200) return null;
+                if (code != 200) continue;
 
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -357,9 +364,7 @@ public class TmdbClient {
                         CatalogDb.get(ctx).saveTmdbCache(cacheKey, omdbHit);
                         return omdbHit;
                     }
-                    MEM_CACHE.put(cacheKey, emptyEntry);
-                    CatalogDb.get(ctx).saveTmdbCache(cacheKey, emptyEntry);
-                    return emptyEntry;
+                    return null;
                 }
                 CatalogDb.TmdbEntry entry = new CatalogDb.TmdbEntry();
                 String pp = best.optString("poster_path", "");
@@ -375,6 +380,10 @@ public class TmdbClient {
                 CatalogDb.get(ctx).saveTmdbCache(cacheKey, entry);
                 return entry;
             } catch (Exception ignored) {
+                if (attempt + 1 < maxAttempts) {
+                    try { Thread.sleep(180L); } catch (InterruptedException ie) {}
+                    continue;
+                }
                 return null;
             } finally {
                 if (conn != null) conn.disconnect();
