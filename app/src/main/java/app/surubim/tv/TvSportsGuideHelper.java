@@ -12,7 +12,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Cliente ultra-leve de /api/esportes para TV (cache local de 3 minutos em RAM + deduplicacao in-flight).
@@ -22,8 +25,14 @@ public class TvSportsGuideHelper {
 
     public static class Match {
         public String league;
+        public String leagueFull;
+        public String leagueLogo;
+        public String leagueColor;
+        public String sport; // "futebol", "basquete", "lutas", etc.
         public String home;
         public String away;
+        public String homeLogo;
+        public String awayLogo;
         public String homeScore;
         public String awayScore;
         public String status; // "live", "pre", "post"
@@ -55,6 +64,8 @@ public class TvSportsGuideHelper {
         public String name;
         public String shortName;
         public String color;
+        public String logo;
+        public String sport;
         public int liveCount;
         public int upcomingCount;
         public List<String> channels = new ArrayList<>();
@@ -128,13 +139,10 @@ public class TvSportsGuideHelper {
                         while ((line = br.readLine()) != null) sb.append(line);
                     }
                     JSONObject j = new JSONObject(sb.toString());
-                    JSONArray arr = j.optJSONArray("matches");
-                    if (arr != null) {
-                        for (int i = 0; i < arr.length(); i++) {
-                            Match m = parseMatch(arr.optJSONObject(i));
-                            if (m != null) out.matches.add(m);
-                        }
-                    }
+
+                    Map<String, String> leagueColorByName = new HashMap<>();
+                    Map<String, String> leagueLogoByName = new HashMap<>();
+
                     JSONArray lArr = j.optJSONArray("leagues");
                     if (lArr != null) {
                         for (int i = 0; i < lArr.length(); i++) {
@@ -145,8 +153,18 @@ public class TvSportsGuideHelper {
                             lg.name = lo.optString("name", "Campeonato");
                             lg.shortName = lo.optString("short", lg.name);
                             lg.color = lo.optString("color", "#D9A441");
+                            lg.logo = lo.optString("logo", "");
+                            lg.sport = lo.optString("sport", "futebol").toLowerCase(Locale.ROOT).trim();
                             lg.liveCount = lo.optInt("live_count", 0);
                             lg.upcomingCount = lo.optInt("upcoming_count", 0);
+                            if (lg.shortName != null && !lg.shortName.isEmpty()) {
+                                leagueColorByName.put(lg.shortName.toLowerCase(Locale.ROOT), lg.color);
+                                if (!lg.logo.isEmpty()) leagueLogoByName.put(lg.shortName.toLowerCase(Locale.ROOT), lg.logo);
+                            }
+                            if (lg.name != null && !lg.name.isEmpty()) {
+                                leagueColorByName.put(lg.name.toLowerCase(Locale.ROOT), lg.color);
+                                if (!lg.logo.isEmpty()) leagueLogoByName.put(lg.name.toLowerCase(Locale.ROOT), lg.logo);
+                            }
                             JSONArray chs = lo.optJSONArray("channels");
                             if (chs != null) {
                                 for (int k = 0; k < chs.length(); k++) {
@@ -157,13 +175,30 @@ public class TvSportsGuideHelper {
                             JSONArray up = lo.optJSONArray("upcoming");
                             if (up != null) {
                                 for (int k = 0; k < up.length(); k++) {
-                                    Match m = parseMatch(up.optJSONObject(k));
+                                    Match m = parseMatch(up.optJSONObject(k), lg.color, lg.logo, lg.sport);
                                     if (m != null) lg.upcoming.add(m);
                                 }
                             }
                             out.leagues.add(lg);
                         }
                     }
+
+                    JSONArray arr = j.optJSONArray("matches");
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject mo = arr.optJSONObject(i);
+                            if (mo == null) continue;
+                            String lgKey = mo.optString("league", "").toLowerCase(Locale.ROOT);
+                            String lgFullKey = mo.optString("league_full", "").toLowerCase(Locale.ROOT);
+                            String col = leagueColorByName.get(lgKey);
+                            if (col == null) col = leagueColorByName.get(lgFullKey);
+                            String lgLogo = leagueLogoByName.get(lgKey);
+                            if (lgLogo == null) lgLogo = leagueLogoByName.get(lgFullKey);
+                            Match m = parseMatch(mo, col, lgLogo, null);
+                            if (m != null) out.matches.add(m);
+                        }
+                    }
+
                     if (!out.matches.isEmpty() || !out.leagues.isEmpty()) {
                         cachedData = out;
                         cachedAtMs = System.currentTimeMillis();
@@ -188,12 +223,27 @@ public class TvSportsGuideHelper {
         });
     }
 
-    private static Match parseMatch(JSONObject o) {
+    private static Match parseMatch(JSONObject o, String fallbackColor, String fallbackLeagueLogo, String fallbackSport) {
         if (o == null) return null;
         Match m = new Match();
         m.league = o.optString("league", "Esportes");
+        m.leagueFull = o.optString("league_full", m.league);
+        if (m.leagueFull == null || m.leagueFull.trim().isEmpty()) m.leagueFull = m.league;
+        m.leagueLogo = o.optString("league_logo", "");
+        if ((m.leagueLogo == null || m.leagueLogo.isEmpty()) && fallbackLeagueLogo != null) {
+            m.leagueLogo = fallbackLeagueLogo;
+        }
+        m.leagueColor = o.optString("color", "");
+        if ((m.leagueColor == null || m.leagueColor.isEmpty()) && fallbackColor != null) {
+            m.leagueColor = fallbackColor;
+        }
+        String sp = o.optString("sport", "");
+        if (sp == null || sp.trim().isEmpty()) sp = (fallbackSport != null ? fallbackSport : "futebol");
+        m.sport = sp.toLowerCase(Locale.ROOT).trim();
         m.home = o.optString("home", "");
         m.away = o.optString("away", "");
+        m.homeLogo = o.optString("home_logo", "");
+        m.awayLogo = o.optString("away_logo", "");
         m.homeScore = o.optString("home_score", "0");
         m.awayScore = o.optString("away_score", "0");
         m.status = o.optString("status", "pre");
