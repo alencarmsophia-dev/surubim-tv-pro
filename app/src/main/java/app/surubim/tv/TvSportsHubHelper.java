@@ -27,16 +27,63 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
- * Central de Jogos para Fire TV (v3.17):
- * - Ultra-leve (Dialog fullscreen, zero Activity extra no Manifest, zero polling em background)
- * - Cortina de abertura limpa com a logo S oficial do Surubim
- * - Aba 1: Jogos de Hoje em grade widescreen de 2 colunas 100% DPAD
- * - Aba 2: Campeonatos em Split View Mestre-Detalhe (Esquerda = Ligas, Direita = Jogos Pendentes)
- * - OK em qualquer jogo abre seletor rápido dos canais correspondentes direto no PlayerActivity!
+ * Central de Jogos 60 FPS para TV (v4.0):
+ * - Abertura instantanea com cache em RAM (sem trava artificial de 1.5s)
+ * - Abas "Jogos de Hoje" e "Campeonatos" mantidas montadas (troca em 0ms sem recriar Views)
+ * - Debounce de 120ms na troca de campeonato (navegacao D-Pad lisa sem frame drops)
+ * - Zero alocacao de GradientDrawable/Color.parseColor/Pattern durante o foco D-Pad
+ * - Busca de canais ultra-rapida com parada antecipada e trava anti-duplo-clique
  */
 public class TvSportsHubHelper {
+
+    private static final int C_BG_ROOT       = 0xFF07090E;
+    private static final int C_BG_CARD       = 0xFF0D1322;
+    private static final int C_BG_CARD_LIVE  = 0xFF0D1E19;
+    private static final int C_BG_CARD_FOCUS = 0xFF18233B;
+    private static final int C_BG_ITEM_LIVE  = 0xFF0E1E19;
+    private static final int C_BG_ITEM_FOCUS = 0xFF1A2540;
+    private static final int C_BG_BADGE      = 0xFF111726;
+    private static final int C_BG_MODAL      = 0xFF0B101B;
+
+    private static final int C_GOLD          = 0xFFD9A441;
+    private static final int C_GOLD_LIGHT    = 0xFFE8BE68;
+    private static final int C_GOLD_FOCUS    = 0xFFF3C767;
+    private static final int C_GOLD_STROKE   = 0x44D9A441;
+    private static final int C_GREEN         = 0xFF34D399;
+    private static final int C_GREEN_STROKE  = 0x6634D399;
+    private static final int C_GREEN_BADGE   = 0x8834D399;
+    private static final int C_GREEN_ITEM    = 0x5534D399;
+
+    private static final int C_STROKE_IDLE   = 0x22FFFFFF;
+    private static final int C_DIVIDER       = 0x1AFFFFFF;
+    private static final int C_TEXT_MUTED    = 0xFF8A94A6;
+    private static final int C_TEXT_SUB      = 0xFF9BA5B8;
+    private static final int C_TEXT_DIM      = 0xFF7D879C;
+    private static final int C_TEXT_POST     = 0xFF94A3B8;
+    private static final int C_TEXT_GO       = 0xFFE6ECF6;
+    private static final int C_TEXT_DARK     = 0xFF120E08;
+
+    private static final int C_PILL1_BG      = 0xFF131B2C;
+    private static final int C_PILL1_FOCUS   = 0xFF1E2B46;
+    private static final int C_PILL1_STROKE  = 0xFF2A354B;
+    private static final int C_PILL1_TEXT    = 0xFFF1F5FA;
+    private static final int C_PILL0_FOCUS   = 0xFF1A2336;
+    private static final int C_PILL0_TEXT    = 0xFFB8C4D8;
+
+    private static final Typeface TF_BOLD = Typeface.create("sans-serif-medium", Typeface.BOLD);
+    private static final Typeface TF_MED  = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+
+    private static final Pattern RE_DIACRITICS = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
+    private static final Pattern RE_NON_ALNUM  = Pattern.compile("[^a-z0-9]");
+    private static final Pattern RE_24H_PREFIX = Pattern.compile("^(24h|24\\s*h|24\\s*horas)\\b.*");
+    private static final Pattern RE_QUAL_WORDS = Pattern.compile("\\b(4k|uhd|fhd|hd|sd|h265|hevc|1080p|720p|alt|backup|bkp)\\b");
+    private static final Pattern RE_SPACES     = Pattern.compile("\\s+");
+    private static final Pattern RE_HAS_DIGIT  = Pattern.compile(".*\\d.*");
+
+    private static volatile boolean openingChannels = false;
 
     public static void open(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
@@ -48,13 +95,16 @@ public class TvSportsHubHelper {
         dlg.setOnDismissListener(d0 -> h.removeCallbacksAndMessages(null));
 
         final FrameLayout root = new FrameLayout(act);
-        root.setBackgroundColor(Color.parseColor("#07090E"));
+        root.setBackgroundColor(C_BG_ROOT);
 
-        // ===== CONTEÚDO PRINCIPAL WIDESCREEN =====
+        final TvSportsGuideHelper.GuideData freshCache = TvSportsGuideHelper.getFreshCacheOrNull();
+        final boolean instantOpen = (freshCache != null);
+
+        // ===== CONTEUDO PRINCIPAL WIDESCREEN =====
         final LinearLayout main = new LinearLayout(act);
         main.setOrientation(LinearLayout.VERTICAL);
         main.setPadding(dp(d, 34), dp(d, 22), dp(d, 34), dp(d, 20));
-        main.setAlpha(0f);
+        main.setAlpha(instantOpen ? 1f : 0f);
 
         // Barra superior Cinema
         LinearLayout top = new LinearLayout(act);
@@ -73,26 +123,26 @@ public class TvSportsHubHelper {
         tvTtl.setText("Central de Jogos");
         tvTtl.setTextColor(Color.WHITE);
         tvTtl.setTextSize(22f);
-        tvTtl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvTtl.setTypeface(TF_BOLD);
         titleCol.addView(tvTtl);
 
         final TextView tvSub = new TextView(act);
         tvSub.setText("Jogos de hoje, campeonatos e acesso rápido aos canais");
-        tvSub.setTextColor(Color.parseColor("#8A94A6"));
+        tvSub.setTextColor(C_TEXT_MUTED);
         tvSub.setTextSize(12f);
         titleCol.addView(tvSub);
         top.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         final TextView liveBadge = new TextView(act);
         liveBadge.setText("AGENDA ESPORTIVA");
-        liveBadge.setTextColor(Color.parseColor("#E8BE68"));
+        liveBadge.setTextColor(C_GOLD_LIGHT);
         liveBadge.setTextSize(11f);
         liveBadge.setTypeface(Typeface.DEFAULT_BOLD);
         liveBadge.setPadding(dp(d, 12), dp(d, 6), dp(d, 12), dp(d, 6));
         final GradientDrawable lbBg = new GradientDrawable();
-        lbBg.setColor(Color.parseColor("#111726"));
+        lbBg.setColor(C_BG_BADGE);
         lbBg.setCornerRadius(dp(d, 16));
-        lbBg.setStroke(dp(d, 1), Color.parseColor("#44D9A441"));
+        lbBg.setStroke(dp(d, 1), C_GOLD_STROKE);
         liveBadge.setBackground(lbBg);
         LinearLayout.LayoutParams lblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lblp.rightMargin = dp(d, 14);
@@ -110,54 +160,75 @@ public class TvSportsHubHelper {
         main.addView(top, toplp);
 
         View div = new View(act);
-        div.setBackgroundColor(Color.parseColor("#1AFFFFFF"));
+        div.setBackgroundColor(C_DIVIDER);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(d, 1));
         dlp.bottomMargin = dp(d, 16);
         main.addView(div, dlp);
 
-        // Container do corpo (alterna entre Aba Hoje e Split View Campeonatos)
+        // Container do corpo (mantem as 2 abas montadas em cache de View — troca em 0ms!)
         final FrameLayout bodyWrap = new FrameLayout(act);
         main.addView(bodyWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         root.addView(main, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // ===== CORTINA LIMPA DE ABERTURA (Logo S oficial + spinner dourado) =====
+        // ===== CORTINA DE ABERTURA (so exibida quando precisa buscar na rede) =====
         final FrameLayout curtain = new FrameLayout(act);
-        curtain.setBackgroundColor(Color.parseColor("#07090E"));
-        LinearLayout cBox = new LinearLayout(act);
-        cBox.setOrientation(LinearLayout.VERTICAL);
-        cBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        curtain.setBackgroundColor(C_BG_ROOT);
+        if (!instantOpen) {
+            LinearLayout cBox = new LinearLayout(act);
+            cBox.setOrientation(LinearLayout.VERTICAL);
+            cBox.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        ImageView ivS = new ImageView(act);
-        ivS.setImageResource(R.drawable.logo_mark);
-        ivS.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        cBox.addView(ivS, new LinearLayout.LayoutParams(dp(d, 86), dp(d, 86)));
+            ImageView ivS = new ImageView(act);
+            ivS.setImageResource(R.drawable.logo_mark);
+            ivS.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            cBox.addView(ivS, new LinearLayout.LayoutParams(dp(d, 86), dp(d, 86)));
 
-        ProgressBar pb = new ProgressBar(act);
-        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(dp(d, 28), dp(d, 28));
-        pblp.topMargin = dp(d, 18);
-        cBox.addView(pb, pblp);
+            ProgressBar pb = new ProgressBar(act);
+            LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(dp(d, 28), dp(d, 28));
+            pblp.topMargin = dp(d, 18);
+            cBox.addView(pb, pblp);
 
-        curtain.addView(cBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        root.addView(curtain, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            curtain.addView(cBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            root.addView(curtain, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
 
-        final TvSportsGuideHelper.GuideData[] holder = {new TvSportsGuideHelper.GuideData()};
+        final TvSportsGuideHelper.GuideData[] holder = {instantOpen ? freshCache : new TvSportsGuideHelper.GuideData()};
         final int[] curTab = {0};
+        final View[] cachedTabs = {null, null};
 
-        final Runnable[] renderBody = new Runnable[1];
-        renderBody[0] = () -> {
-            styleTvPill(tabToday, d, curTab[0] == 0 ? 2 : 1, tabToday.hasFocus());
-            styleTvPill(tabLeagues, d, curTab[0] == 1 ? 2 : 1, tabLeagues.hasFocus());
-            bodyWrap.removeAllViews();
+        final Runnable switchTab = () -> {
+            setPillTier(tabToday, d, curTab[0] == 0 ? 2 : 1);
+            setPillTier(tabLeagues, d, curTab[0] == 1 ? 2 : 1);
 
             if (curTab[0] == 0) {
-                renderTodayGrid(act, d, bodyWrap, holder[0], m -> openChannelsForMatch(act, dlg, m));
+                if (cachedTabs[0] == null) {
+                    cachedTabs[0] = buildTodayGrid(act, d, holder[0], m -> openChannelsForMatch(act, dlg, m));
+                    bodyWrap.addView(cachedTabs[0], new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+                cachedTabs[0].setVisibility(View.VISIBLE);
+                if (cachedTabs[1] != null) cachedTabs[1].setVisibility(View.GONE);
             } else {
-                renderLeaguesSplitView(act, d, bodyWrap, holder[0].leagues, m -> openChannelsForMatch(act, dlg, m));
+                if (cachedTabs[1] == null) {
+                    cachedTabs[1] = buildLeaguesSplitView(act, d, h, holder[0].leagues, m -> openChannelsForMatch(act, dlg, m));
+                    bodyWrap.addView(cachedTabs[1], new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+                cachedTabs[1].setVisibility(View.VISIBLE);
+                if (cachedTabs[0] != null) cachedTabs[0].setVisibility(View.GONE);
             }
         };
 
-        tabToday.setOnClickListener(v -> { curTab[0] = 0; renderBody[0].run(); });
-        tabLeagues.setOnClickListener(v -> { curTab[0] = 1; renderBody[0].run(); });
+        tabToday.setOnClickListener(v -> {
+            if (curTab[0] != 0) {
+                curTab[0] = 0;
+                switchTab.run();
+            }
+        });
+        tabLeagues.setOnClickListener(v -> {
+            if (curTab[0] != 1) {
+                curTab[0] = 1;
+                switchTab.run();
+            }
+        });
 
         dlg.setContentView(root);
         if (dlg.getWindow() != null) {
@@ -165,45 +236,51 @@ public class TvSportsHubHelper {
         }
         dlg.show();
 
-        final boolean[] apiDone = {false};
-        final boolean[] minDone = {false};
         final boolean[] revealed = {false};
 
-        Runnable tryReveal = () -> {
-            if (revealed[0] || !dlg.isShowing() || !apiDone[0] || !minDone[0]) return;
+        Runnable revealNow = () -> {
+            if (revealed[0] || !dlg.isShowing()) return;
             revealed[0] = true;
             int liveCnt = 0;
             for (TvSportsGuideHelper.Match m : holder[0].matches) if ("live".equals(m.status)) liveCnt++;
             if (liveCnt > 0) {
                 liveBadge.setText("●  " + liveCnt + " AO VIVO");
-                liveBadge.setTextColor(Color.parseColor("#34D399"));
-                lbBg.setStroke(dp(d, 1), Color.parseColor("#8834D399"));
+                liveBadge.setTextColor(C_GREEN);
+                lbBg.setStroke(dp(d, 1), C_GREEN_BADGE);
             } else {
                 liveBadge.setText(holder[0].matches.size() > 0 ? (holder[0].matches.size() + " JOGOS HOJE") : "PRÓXIMAS RODADAS");
             }
-            renderBody[0].run();
-            main.animate().alpha(1f).setDuration(240).start();
-            curtain.animate().alpha(0f).setDuration(260).withEndAction(() -> {
-                curtain.setVisibility(View.GONE);
+            switchTab.run();
+            if (instantOpen) {
                 tabToday.requestFocus();
-            }).start();
+            } else {
+                main.animate().alpha(1f).setDuration(180).start();
+                curtain.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+                    curtain.setVisibility(View.GONE);
+                    tabToday.requestFocus();
+                }).start();
+            }
         };
 
-        h.postDelayed(() -> { minDone[0] = true; tryReveal.run(); }, 1500L);
-        h.postDelayed(() -> { apiDone[0] = true; minDone[0] = true; tryReveal.run(); }, 6500L);
+        if (instantOpen) {
+            revealNow.run();
+            return;
+        }
+
+        h.postDelayed(revealNow, 5500L);
 
         TvSportsGuideHelper.fetchAsync(data -> {
             if (data != null) holder[0] = data;
-            apiDone[0] = true;
-            tryReveal.run();
+            revealNow.run();
         });
     }
 
     private interface MatchPick { void onPick(TvSportsGuideHelper.Match m); }
 
-    private static void renderTodayGrid(Activity act, float d, FrameLayout parent, TvSportsGuideHelper.GuideData data, MatchPick onPick) {
+    private static View buildTodayGrid(Activity act, float d, TvSportsGuideHelper.GuideData data, MatchPick onPick) {
         ScrollView sv = new ScrollView(act);
         sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(d, 2), dp(d, 2), dp(d, 2), dp(d, 16));
@@ -220,7 +297,7 @@ public class TvSportsHubHelper {
         if (list.isEmpty()) {
             TextView emp = new TextView(act);
             emp.setText("Nenhum jogo listado no momento. Verifique a aba Campeonatos ou abra Ao Vivo na tela inicial.");
-            emp.setTextColor(Color.parseColor("#9BA5B8"));
+            emp.setTextColor(C_TEXT_SUB);
             emp.setTextSize(15f);
             emp.setGravity(Gravity.CENTER);
             emp.setPadding(dp(d, 24), dp(d, 60), dp(d, 24), dp(d, 60));
@@ -228,7 +305,7 @@ public class TvSportsHubHelper {
         } else {
             TextView lbl = new TextView(act);
             lbl.setText(fallbackWeek ? "PRÓXIMOS JOGOS DA SEMANA  ·  PRESSIONE OK PARA ASSISTIR" : "JOGOS DE HOJE  ·  PRESSIONE OK PARA ABRIR OS CANAIS");
-            lbl.setTextColor(Color.parseColor("#D9A441"));
+            lbl.setTextColor(C_GOLD);
             lbl.setTextSize(11f);
             lbl.setLetterSpacing(0.14f);
             lbl.setTypeface(Typeface.DEFAULT_BOLD);
@@ -263,24 +340,26 @@ public class TvSportsHubHelper {
         }
 
         sv.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        parent.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return sv;
     }
 
-    private static void renderLeaguesSplitView(Activity act, float d, FrameLayout parent, List<TvSportsGuideHelper.League> leagues, MatchPick onPick) {
+    private static View buildLeaguesSplitView(Activity act, float d, final Handler h, List<TvSportsGuideHelper.League> leagues, MatchPick onPick) {
         LinearLayout split = new LinearLayout(act);
         split.setOrientation(LinearLayout.HORIZONTAL);
 
-        // Painel Esquerdo (34%): Lista de Campeonatos
+        // Painel Esquerdo (36%): Lista de Campeonatos
         ScrollView leftSv = new ScrollView(act);
         leftSv.setVerticalScrollBarEnabled(false);
+        leftSv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout leftCol = new LinearLayout(act);
         leftCol.setOrientation(LinearLayout.VERTICAL);
         leftCol.setPadding(0, dp(d, 2), dp(d, 12), dp(d, 14));
         leftSv.addView(leftCol, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Painel Direito (66%): Jogos do Campeonato selecionado
-        ScrollView rightSv = new ScrollView(act);
+        // Painel Direito (64%): Jogos do Campeonato selecionado
+        final ScrollView rightSv = new ScrollView(act);
         rightSv.setVerticalScrollBarEnabled(false);
+        rightSv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         final LinearLayout rightCol = new LinearLayout(act);
         rightCol.setOrientation(LinearLayout.VERTICAL);
         rightCol.setPadding(dp(d, 12), dp(d, 2), dp(d, 2), dp(d, 14));
@@ -290,22 +369,29 @@ public class TvSportsHubHelper {
         split.addView(rightSv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.64f));
 
         final int[] selIdx = {0};
-        final Runnable[] renderRight = new Runnable[1];
-        renderRight[0] = () -> {
-            rightCol.removeAllViews();
+        final int[] renderedIdx = {-1};
+        final Runnable[] pendingRender = {null};
+
+        final Runnable renderRightNow = () -> {
             if (leagues == null || leagues.isEmpty()) return;
-            TvSportsGuideHelper.League lg = leagues.get(Math.min(selIdx[0], leagues.size() - 1));
+            int idx = Math.min(selIdx[0], leagues.size() - 1);
+            if (renderedIdx[0] == idx) return;
+            renderedIdx[0] = idx;
+            rightCol.removeAllViews();
+            rightSv.scrollTo(0, 0);
+
+            TvSportsGuideHelper.League lg = leagues.get(idx);
 
             TextView rTtl = new TextView(act);
             rTtl.setText(lg.name);
             rTtl.setTextColor(Color.WHITE);
             rTtl.setTextSize(19f);
-            rTtl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            rTtl.setTypeface(TF_BOLD);
             rightCol.addView(rTtl);
 
             TextView rCh = new TextView(act);
             rCh.setText("Onde assistir: " + lg.channelsText());
-            rCh.setTextColor(Color.parseColor("#E8BE68"));
+            rCh.setTextColor(C_GOLD_LIGHT);
             rCh.setTextSize(12.5f);
             rCh.setPadding(0, dp(d, 2), 0, dp(d, 14));
             rightCol.addView(rCh);
@@ -313,7 +399,7 @@ public class TvSportsHubHelper {
             if (lg.upcoming.isEmpty()) {
                 TextView emp = new TextView(act);
                 emp.setText("Sem partidas pendentes nos próximos 7 dias para este campeonato.");
-                emp.setTextColor(Color.parseColor("#8A94A6"));
+                emp.setTextColor(C_TEXT_MUTED);
                 emp.setTextSize(14f);
                 emp.setPadding(0, dp(d, 20), 0, 0);
                 rightCol.addView(emp);
@@ -327,10 +413,19 @@ public class TvSportsHubHelper {
             }
         };
 
+        final Runnable scheduleRenderRight = () -> {
+            if (pendingRender[0] != null) h.removeCallbacks(pendingRender[0]);
+            pendingRender[0] = renderRightNow;
+            h.postDelayed(renderRightNow, 120L);
+        };
+
         if (leagues != null) {
+            final int dp1 = dp(d, 1);
+            final int dp2 = dp(d, 2);
             for (int i = 0; i < leagues.size(); i++) {
                 final int idx = i;
                 final TvSportsGuideHelper.League lg = leagues.get(i);
+                final boolean hasLive = lg.liveCount > 0;
                 LinearLayout item = new LinearLayout(act);
                 item.setOrientation(LinearLayout.HORIZONTAL);
                 item.setGravity(Gravity.CENTER_VERTICAL);
@@ -338,46 +433,47 @@ public class TvSportsHubHelper {
                 item.setFocusable(true);
                 item.setClickable(true);
                 final GradientDrawable ibg = new GradientDrawable();
-                ibg.setColor(Color.parseColor(lg.liveCount > 0 ? "#0E1E19" : "#0D1322"));
+                ibg.setColor(hasLive ? C_BG_ITEM_LIVE : C_BG_CARD);
                 ibg.setCornerRadius(dp(d, 12));
-                ibg.setStroke(dp(d, 1), Color.parseColor(lg.liveCount > 0 ? "#5534D399" : "#22FFFFFF"));
+                ibg.setStroke(dp1, hasLive ? C_GREEN_ITEM : C_STROKE_IDLE);
                 item.setBackground(ibg);
 
                 TextView nm = new TextView(act);
                 nm.setText(lg.shortName != null && !lg.shortName.isEmpty() ? lg.shortName : lg.name);
                 nm.setTextColor(Color.WHITE);
                 nm.setTextSize(14f);
-                nm.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                nm.setTypeface(TF_BOLD);
                 nm.setMaxLines(1);
                 nm.setEllipsize(TextUtils.TruncateAt.END);
                 item.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                 TextView cnt = new TextView(act);
-                if (lg.liveCount > 0) {
+                if (hasLive) {
                     cnt.setText("● " + lg.liveCount);
-                    cnt.setTextColor(Color.parseColor("#34D399"));
+                    cnt.setTextColor(C_GREEN);
                 } else if (lg.upcomingCount > 0) {
                     cnt.setText(lg.upcomingCount + (lg.upcomingCount == 1 ? " jogo" : " jogos"));
-                    cnt.setTextColor(Color.parseColor("#E8BE68"));
+                    cnt.setTextColor(C_GOLD_LIGHT);
                 } else {
                     cnt.setText("Agenda");
-                    cnt.setTextColor(Color.parseColor("#7D879C"));
+                    cnt.setTextColor(C_TEXT_DIM);
                 }
                 cnt.setTextSize(11f);
                 cnt.setTypeface(Typeface.DEFAULT_BOLD);
                 item.addView(cnt);
 
                 item.setOnFocusChangeListener((v, has) -> {
-                    ibg.setColor(Color.parseColor(has ? "#1A2540" : (lg.liveCount > 0 ? "#0E1E19" : "#0D1322")));
-                    ibg.setStroke(dp(d, has ? 2 : 1), Color.parseColor(has ? "#D9A441" : (lg.liveCount > 0 ? "#5534D399" : "#22FFFFFF")));
+                    ibg.setColor(has ? C_BG_ITEM_FOCUS : (hasLive ? C_BG_ITEM_LIVE : C_BG_CARD));
+                    ibg.setStroke(has ? dp2 : dp1, has ? C_GOLD : (hasLive ? C_GREEN_ITEM : C_STROKE_IDLE));
                     if (has && selIdx[0] != idx) {
                         selIdx[0] = idx;
-                        renderRight[0].run();
+                        scheduleRenderRight.run();
                     }
                 });
                 item.setOnClickListener(v -> {
                     selIdx[0] = idx;
-                    renderRight[0].run();
+                    if (pendingRender[0] != null) h.removeCallbacks(pendingRender[0]);
+                    renderRightNow.run();
                 });
 
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -386,12 +482,14 @@ public class TvSportsHubHelper {
             }
         }
 
-        renderRight[0].run();
-        parent.addView(split, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        renderRightNow.run();
+        return split;
     }
 
     private static LinearLayout makeTvMatchCard(Activity act, float d, final TvSportsGuideHelper.Match m, boolean showDate, final MatchPick onPick) {
         final boolean isLive = "live".equals(m.status);
+        final int dp1 = dp(d, 1);
+        final int dp2 = dp(d, 2);
         final LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(d, 16), dp(d, 13), dp(d, 16), dp(d, 13));
@@ -399,22 +497,23 @@ public class TvSportsHubHelper {
         card.setClickable(true);
 
         final GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor(isLive ? "#0D1E19" : "#0D1322"));
+        bg.setColor(isLive ? C_BG_CARD_LIVE : C_BG_CARD);
         bg.setCornerRadius(dp(d, 14));
-        bg.setStroke(dp(d, 1), Color.parseColor(isLive ? "#6634D399" : "#22FFFFFF"));
+        bg.setStroke(dp1, isLive ? C_GREEN_STROKE : C_STROKE_IDLE);
         card.setBackground(bg);
 
         card.setOnFocusChangeListener((v, has) -> {
-            bg.setColor(Color.parseColor(has ? "#18233B" : (isLive ? "#0D1E19" : "#0D1322")));
-            bg.setStroke(dp(d, has ? 2 : 1), Color.parseColor(has ? "#E8BE68" : (isLive ? "#6634D399" : "#22FFFFFF")));
-            v.animate().scaleX(has ? 1.02f : 1f).scaleY(has ? 1.02f : 1f).setDuration(110).start();
+            bg.setColor(has ? C_BG_CARD_FOCUS : (isLive ? C_BG_CARD_LIVE : C_BG_CARD));
+            bg.setStroke(has ? dp2 : dp1, has ? C_GOLD_LIGHT : (isLive ? C_GREEN_STROKE : C_STROKE_IDLE));
+            v.animate().cancel();
+            v.animate().scaleX(has ? 1.015f : 1f).scaleY(has ? 1.015f : 1f).setDuration(90).start();
         });
 
         LinearLayout top = new LinearLayout(act);
         top.setOrientation(LinearLayout.HORIZONTAL);
         TextView tvLg = new TextView(act);
         tvLg.setText(m.league);
-        tvLg.setTextColor(Color.parseColor("#9BA5B8"));
+        tvLg.setTextColor(C_TEXT_SUB);
         tvLg.setTextSize(11f);
         tvLg.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(tvLg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -426,7 +525,7 @@ public class TvSportsHubHelper {
                 : (isPost ? "Encerrado"
                 : (showDate && !m.dateBrt.isEmpty() ? (m.dateBrt + " às " + m.timeBrt) : ("Hoje · " + m.timeBrt)));
         tvSt.setText(stTxt);
-        tvSt.setTextColor(Color.parseColor(isLive ? "#34D399" : (isPost ? "#94A3B8" : "#E8BE68")));
+        tvSt.setTextColor(isLive ? C_GREEN : (isPost ? C_TEXT_POST : C_GOLD_LIGHT));
         tvSt.setTextSize(11.5f);
         tvSt.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(tvSt);
@@ -441,7 +540,7 @@ public class TvSportsHubHelper {
         tvTeams.setText(score);
         tvTeams.setTextColor(Color.WHITE);
         tvTeams.setTextSize(16f);
-        tvTeams.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvTeams.setTypeface(TF_BOLD);
         tvTeams.setMaxLines(1);
         tvTeams.setEllipsize(TextUtils.TruncateAt.END);
         tvTeams.setPadding(0, dp(d, 6), 0, dp(d, 4));
@@ -450,7 +549,7 @@ public class TvSportsHubHelper {
         if (m.venue != null && !m.venue.isEmpty()) {
             TextView tvV = new TextView(act);
             tvV.setText(m.venue);
-            tvV.setTextColor(Color.parseColor("#7D879C"));
+            tvV.setTextColor(C_TEXT_DIM);
             tvV.setTextSize(11f);
             tvV.setMaxLines(1);
             tvV.setEllipsize(TextUtils.TruncateAt.END);
@@ -462,14 +561,14 @@ public class TvSportsHubHelper {
         bot.setOrientation(LinearLayout.HORIZONTAL);
         TextView tvCh = new TextView(act);
         tvCh.setText(m.channelsText());
-        tvCh.setTextColor(Color.parseColor("#D9A441"));
+        tvCh.setTextColor(C_GOLD);
         tvCh.setTextSize(12f);
-        tvCh.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvCh.setTypeface(TF_BOLD);
         bot.addView(tvCh, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView tvGo = new TextView(act);
         tvGo.setText("Assistir ›");
-        tvGo.setTextColor(Color.parseColor("#E6ECF6"));
+        tvGo.setTextColor(C_TEXT_GO);
         tvGo.setTextSize(11.5f);
         bot.addView(tvGo);
         card.addView(bot);
@@ -478,125 +577,135 @@ public class TvSportsHubHelper {
         return card;
     }
 
+    private static String normalizeText(String s) {
+        if (s == null || s.isEmpty()) return "";
+        String nfd = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD);
+        return RE_DIACRITICS.matcher(nfd).replaceAll("").toLowerCase(Locale.ROOT).trim();
+    }
+
     /**
-     * Ao apertar OK em um jogo na Fire TV, busca canais esportivos correspondentes no CatalogDb
-     * e mostra um seletor rápido para dar Play direto no PlayerActivity!
+     * Ao apertar OK em um jogo na TV, busca canais esportivos correspondentes no CatalogDb
+     * com parada antecipada (baixo custo SQLite) e trava anti-duplo-clique.
      */
     private static void openChannelsForMatch(final Activity act, final Dialog parentDlg, final TvSportsGuideHelper.Match m) {
+        if (openingChannels) return;
+        openingChannels = true;
         AppExecutors.io(() -> {
-            CatalogDb db = CatalogDb.get(act);
-            List<CatalogDb.Item> found = new ArrayList<>();
-            Set<String> seen = new LinkedHashSet<>();
+            try {
+                CatalogDb db = CatalogDb.get(act);
+                List<CatalogDb.Item> found = new ArrayList<>();
+                Set<String> seen = new LinkedHashSet<>();
 
-            List<String> queries = new ArrayList<>();
-            // 1a passada: sempre prioriza os canais reais de transmissao
-            if (m.channels != null && !m.channels.isEmpty()) {
-                queries.addAll(m.channels);
-            }
-            // Fallback: nomes dos times so entram se a busca por canais retornar vazio
-            List<String> fallbackTeamQueries = new ArrayList<>();
-            if (m.home != null && m.home.length() >= 4) fallbackTeamQueries.add(m.home);
-            if (m.away != null && m.away.length() >= 4) fallbackTeamQueries.add(m.away);
-            if (queries.isEmpty()) {
-                queries.addAll(fallbackTeamQueries);
-                fallbackTeamQueries.clear();
-            }
-
-            Set<String> seenNames = new LinkedHashSet<>();
-            for (String q : queries) {
-                if (q == null || q.trim().isEmpty()) continue;
-                String qTrim = q.trim();
-                String qNorm = java.text.Normalizer.normalize(qTrim, java.text.Normalizer.Form.NFD)
-                        .replaceAll("\\p{InCombiningDiacriticalMarks}+", "").toLowerCase(Locale.ROOT).trim();
-                List<String> terms = new ArrayList<>();
-                terms.add(qTrim);
-                if (!qNorm.equalsIgnoreCase(qTrim)) terms.add(qNorm);
-                String qComp = qNorm.replaceAll("[^a-z0-9]", "");
-                if (qComp.length() >= 3 && !terms.contains(qComp)) terms.add(qComp);
-                if (qNorm.contains("caze")) { terms.add("cazetv"); terms.add("caze tv"); terms.add("caze"); terms.add("casimiro"); terms.add("cazetv 1"); terms.add("cazetv 2"); terms.add("cazetv 3"); }
-                else if (qNorm.contains("sportv") || qNorm.equals("stv")) { terms.add("sportv"); terms.add("sport tv"); terms.add("stv"); terms.add("sportv 1"); }
-                else if (qNorm.contains("premiere") || qNorm.equals("pfc")) { terms.add("premiere"); terms.add("pfc"); terms.add("premiere clubes"); terms.add("premiere fc"); }
-                else if (qNorm.contains("disney") || qNorm.contains("star+")) { terms.add("disney+"); terms.add("disney plus"); terms.add("disney"); terms.add("star+"); terms.add("star plus"); }
-                else if (qNorm.contains("paramount")) { terms.add("paramount+"); terms.add("paramount plus"); terms.add("paramount"); }
-                else if (qNorm.contains("prime") || qNorm.contains("amazon")) { terms.add("prime video"); terms.add("amazon prime"); terms.add("amazon"); terms.add("prime"); }
-                else if (qNorm.contains("ge tv") || qNorm.contains("getv") || qNorm.contains("globo esporte")) { terms.add("ge tv"); terms.add("getv"); terms.add("globo esporte"); terms.add("globoesporte"); terms.add("globoplay"); terms.add("globo"); }
-                else if (qNorm.contains("globo")) { terms.add("globo"); terms.add("tv globo"); terms.add("globo sp"); terms.add("globo rj"); terms.add("ge tv"); terms.add("getv"); terms.add("globoplay"); }
-                else if (qNorm.contains("goat")) { terms.add("canal goat"); terms.add("goat"); terms.add("goat tv"); }
-                else if (qNorm.contains("bandsports") || qNorm.contains("band sports")) { terms.add("bandsports"); terms.add("band sports"); }
-                else if (qNorm.equals("band")) { terms.add("band"); terms.add("bandeirantes"); terms.add("tv band"); }
-                else if (qNorm.contains("sbt")) { terms.add("sbt"); terms.add("sbt sports"); terms.add("sbt+"); }
-                else if (qNorm.contains("redetv") || qNorm.contains("rede tv")) { terms.add("redetv"); terms.add("rede tv"); }
-                else if (qNorm.contains("record")) { terms.add("record"); terms.add("record tv"); terms.add("record news"); }
-                else if (qNorm.contains("sportynet") || qNorm.contains("nosso futebol")) { terms.add("sportynet"); terms.add("sporty net"); terms.add("nosso futebol"); }
-                else if (qNorm.contains("xsports") || qNorm.contains("x sports")) { terms.add("xsports"); terms.add("x sports"); }
-                else if (qNorm.contains("apple tv") || qNorm.equals("mls")) { terms.add("apple tv"); terms.add("appletv"); terms.add("mls"); }
-                else if (qNorm.contains("espn brasil")) { terms.add("espn"); terms.add("espn brasil"); terms.add("espn 2"); }
-                else if (qNorm.contains("espn extra")) { terms.add("espn extra"); terms.add("espn 6"); }
-                else if (qNorm.contains("espn 4") || qNorm.equals("espn4")) { terms.add("espn 4"); terms.add("espn4"); terms.add("fox sports"); }
-                else if (qNorm.contains("espn 5") || qNorm.equals("espn5")) { terms.add("espn 5"); terms.add("espn5"); terms.add("fox sports 2"); }
-                else if (qNorm.equals("tnt") || qNorm.equals("max") || qNorm.equals("space")) { terms.add("tnt"); terms.add("tnt sports"); terms.add("max"); terms.add("hbo max"); terms.add("space"); }
-                else if (qNorm.contains("combate") || qNorm.contains("ufc")) { terms.add("combate"); terms.add("ufc"); terms.add("ufc fight pass"); }
-                else if (qNorm.contains("nba")) { terms.add("nba"); terms.add("nba league pass"); terms.add("nba tv"); }
-                else if (qNorm.contains("dazn")) { terms.add("dazn"); }
-                else if (qNorm.contains("nsports") || qNorm.contains("n sports")) { terms.add("nsports"); terms.add("n sports"); }
-                else if (qNorm.contains("desimpedidos")) { terms.add("desimpedidos"); }
-                else if (qNorm.contains("tv brasil")) { terms.add("tv brasil"); }
-
-                List<CatalogDb.Item> hits = new ArrayList<>();
-                for (String term : terms) {
-                    if (term != null && term.length() >= 3) hits.addAll(db.searchByType(0, term, 10));
+                List<String> queries = new ArrayList<>();
+                // 1a passada: sempre prioriza os canais reais de transmissao
+                if (m.channels != null && !m.channels.isEmpty()) {
+                    queries.addAll(m.channels);
                 }
-                int perNetwork = 0;
-                boolean qHasNum = qNorm.matches(".*\\d.*");
-                for (CatalogDb.Item it : hits) {
-                    if (it.url == null || it.name == null) continue;
-                    String lowName = java.text.Normalizer.normalize(it.name, java.text.Normalizer.Form.NFD)
-                            .replaceAll("\\p{InCombiningDiacriticalMarks}+", "").toLowerCase(Locale.ROOT).trim();
-                    if (lowName.matches("^(24h|24\\s*h|24\\s*horas)\\b.*")) continue;
-                    String grpLow = it.grp == null ? "" : java.text.Normalizer.normalize(it.grp, java.text.Normalizer.Form.NFD)
-                            .replaceAll("\\p{InCombiningDiacriticalMarks}+", "").toLowerCase(Locale.ROOT);
-                    if (grpLow.contains("24h") || grpLow.contains("24 horas") || grpLow.contains("infantil") || grpLow.contains("religios")) continue;
-                    if (qHasNum && !lowName.contains(qNorm) && !lowName.replaceAll("[^a-z0-9]", "").contains(qComp)) {
-                        if (!(qNorm.contains("espn 4") && lowName.contains("fox sports"))) continue;
+                // Fallback: nomes dos times so entram se a busca por canais retornar vazio
+                List<String> fallbackTeamQueries = new ArrayList<>();
+                if (m.home != null && m.home.length() >= 4) fallbackTeamQueries.add(m.home);
+                if (m.away != null && m.away.length() >= 4) fallbackTeamQueries.add(m.away);
+                if (queries.isEmpty()) {
+                    queries.addAll(fallbackTeamQueries);
+                    fallbackTeamQueries.clear();
+                }
+
+                Set<String> seenNames = new LinkedHashSet<>();
+                for (String q : queries) {
+                    if (q == null || q.trim().isEmpty()) continue;
+                    String qTrim = q.trim();
+                    String qNorm = normalizeText(qTrim);
+                    LinkedHashSet<String> terms = new LinkedHashSet<>();
+                    terms.add(qTrim);
+                    if (!qNorm.equalsIgnoreCase(qTrim)) terms.add(qNorm);
+                    String qComp = RE_NON_ALNUM.matcher(qNorm).replaceAll("");
+                    if (qComp.length() >= 3) terms.add(qComp);
+                    if (qNorm.contains("caze")) { terms.add("cazetv"); terms.add("caze tv"); terms.add("caze"); terms.add("casimiro"); }
+                    else if (qNorm.contains("sportv") || qNorm.equals("stv")) { terms.add("sportv"); terms.add("sport tv"); terms.add("stv"); }
+                    else if (qNorm.contains("premiere") || qNorm.equals("pfc")) { terms.add("premiere"); terms.add("pfc"); terms.add("premiere clubes"); }
+                    else if (qNorm.contains("disney") || qNorm.contains("star+")) { terms.add("disney+"); terms.add("disney plus"); terms.add("disney"); terms.add("star+"); }
+                    else if (qNorm.contains("paramount")) { terms.add("paramount+"); terms.add("paramount plus"); terms.add("paramount"); }
+                    else if (qNorm.contains("prime") || qNorm.contains("amazon")) { terms.add("prime video"); terms.add("amazon prime"); terms.add("amazon"); terms.add("prime"); }
+                    else if (qNorm.contains("ge tv") || qNorm.contains("getv") || qNorm.contains("globo esporte")) { terms.add("ge tv"); terms.add("getv"); terms.add("globoplay"); terms.add("globo"); }
+                    else if (qNorm.contains("globo")) { terms.add("globo"); terms.add("tv globo"); terms.add("globo sp"); terms.add("globo rj"); }
+                    else if (qNorm.contains("goat")) { terms.add("canal goat"); terms.add("goat"); }
+                    else if (qNorm.contains("bandsports") || qNorm.contains("band sports")) { terms.add("bandsports"); terms.add("band sports"); }
+                    else if (qNorm.equals("band")) { terms.add("band"); terms.add("bandeirantes"); }
+                    else if (qNorm.contains("sbt")) { terms.add("sbt"); terms.add("sbt sports"); }
+                    else if (qNorm.contains("redetv") || qNorm.contains("rede tv")) { terms.add("redetv"); terms.add("rede tv"); }
+                    else if (qNorm.contains("record")) { terms.add("record"); terms.add("record tv"); }
+                    else if (qNorm.contains("sportynet") || qNorm.contains("nosso futebol")) { terms.add("sportynet"); terms.add("nosso futebol"); }
+                    else if (qNorm.contains("xsports") || qNorm.contains("x sports")) { terms.add("xsports"); terms.add("x sports"); }
+                    else if (qNorm.contains("apple tv") || qNorm.equals("mls")) { terms.add("apple tv"); terms.add("mls"); }
+                    else if (qNorm.contains("espn brasil")) { terms.add("espn"); terms.add("espn brasil"); }
+                    else if (qNorm.contains("espn extra")) { terms.add("espn extra"); terms.add("espn 6"); }
+                    else if (qNorm.contains("espn 4") || qNorm.equals("espn4")) { terms.add("espn 4"); terms.add("espn4"); terms.add("fox sports"); }
+                    else if (qNorm.contains("espn 5") || qNorm.equals("espn5")) { terms.add("espn 5"); terms.add("espn5"); terms.add("fox sports 2"); }
+                    else if (qNorm.equals("tnt") || qNorm.equals("max") || qNorm.equals("space")) { terms.add("tnt"); terms.add("tnt sports"); terms.add("max"); terms.add("hbo max"); terms.add("space"); }
+                    else if (qNorm.contains("combate") || qNorm.contains("ufc")) { terms.add("combate"); terms.add("ufc"); }
+                    else if (qNorm.contains("nba")) { terms.add("nba"); terms.add("nba league pass"); }
+                    else if (qNorm.contains("dazn")) { terms.add("dazn"); }
+                    else if (qNorm.contains("nsports") || qNorm.contains("n sports")) { terms.add("nsports"); }
+                    else if (qNorm.contains("desimpedidos")) { terms.add("desimpedidos"); }
+                    else if (qNorm.contains("tv brasil")) { terms.add("tv brasil"); }
+
+                    int perNetwork = 0;
+                    boolean qHasNum = RE_HAS_DIGIT.matcher(qNorm).matches();
+                    for (String term : terms) {
+                        if (term == null || term.length() < 3) continue;
+                        List<CatalogDb.Item> hits = db.searchByType(0, term, 10);
+                        for (CatalogDb.Item it : hits) {
+                            if (it.url == null || it.name == null) continue;
+                            String lowName = normalizeText(it.name);
+                            if (RE_24H_PREFIX.matcher(lowName).matches()) continue;
+                            String grpLow = normalizeText(it.grp);
+                            if (grpLow.contains("24h") || grpLow.contains("24 horas") || grpLow.contains("infantil") || grpLow.contains("religios")) continue;
+                            if (qHasNum && !lowName.contains(qNorm) && !RE_NON_ALNUM.matcher(lowName).replaceAll("").contains(qComp)) {
+                                if (!(qNorm.contains("espn 4") && lowName.contains("fox sports"))) continue;
+                            }
+                            String baseKey = RE_SPACES.matcher(RE_QUAL_WORDS.matcher(lowName).replaceAll("")).replaceAll(" ").trim();
+                            if (!seenNames.add(baseKey) || !seen.add(it.url)) continue;
+                            found.add(it);
+                            perNetwork++;
+                            if (perNetwork >= 6 || found.size() >= 18) break;
+                        }
+                        if (perNetwork >= 6 || found.size() >= 18) break;
                     }
-                    String baseKey = lowName.replaceAll("\\b(4k|uhd|fhd|hd|sd|h265|hevc|1080p|720p|alt|backup|bkp)\\b", "")
-                            .replaceAll("\\s+", " ").trim();
-                    if (!seenNames.add(baseKey) || !seen.add(it.url)) continue;
-                    found.add(it);
-                    perNetwork++;
-                    if (perNetwork >= 6 || found.size() >= 20) break;
+                    if (found.size() >= 18) break;
                 }
-                if (found.size() >= 20) break;
-            }
 
-            // Se nenhum canal nomeado bateu na lista do cliente, tenta fallback por nome do confronto/time (ex: PPV/Eventos)
-            if (found.isEmpty() && !fallbackTeamQueries.isEmpty()) {
-                for (String fq : fallbackTeamQueries) {
-                    if (fq == null || fq.trim().length() < 4) continue;
-                    List<CatalogDb.Item> fHits = db.searchByType(0, fq.trim(), 8);
-                    for (CatalogDb.Item it : fHits) {
-                        if (it.url == null || it.name == null) continue;
-                        String grpLow = it.grp == null ? "" : it.grp.toLowerCase(Locale.ROOT);
-                        if (grpLow.contains("24h") || grpLow.contains("infantil") || grpLow.contains("religios")) continue;
-                        if (seen.add(it.url)) found.add(it);
+                // Se nenhum canal nomeado bateu na lista do cliente, tenta fallback por nome do confronto/time (ex: PPV/Eventos)
+                if (found.isEmpty() && !fallbackTeamQueries.isEmpty()) {
+                    for (String fq : fallbackTeamQueries) {
+                        if (fq == null || fq.trim().length() < 4) continue;
+                        List<CatalogDb.Item> fHits = db.searchByType(0, fq.trim(), 8);
+                        for (CatalogDb.Item it : fHits) {
+                            if (it.url == null || it.name == null) continue;
+                            String grpLow = it.grp == null ? "" : it.grp.toLowerCase(Locale.ROOT);
+                            if (grpLow.contains("24h") || grpLow.contains("infantil") || grpLow.contains("religios")) continue;
+                            if (seen.add(it.url)) found.add(it);
+                            if (found.size() >= 10) break;
+                        }
                         if (found.size() >= 10) break;
                     }
-                    if (found.size() >= 10) break;
                 }
-            }
 
-            act.runOnUiThread(() -> {
-                if (act.isFinishing() || act.isDestroyed()) return;
-                if (found.isEmpty()) {
-                    parentDlg.dismiss();
-                    Toast.makeText(act, "Abrindo canais Ao Vivo...", Toast.LENGTH_SHORT).show();
-                    Intent i = new Intent(act, MainActivity.class);
-                    i.putExtra("category_type", 0);
-                    act.startActivity(i);
-                    return;
-                }
-                showChannelPickerModal(act, parentDlg, m, found);
-            });
+                act.runOnUiThread(() -> {
+                    openingChannels = false;
+                    if (act.isFinishing() || act.isDestroyed()) return;
+                    if (found.isEmpty()) {
+                        parentDlg.dismiss();
+                        Toast.makeText(act, "Abrindo canais Ao Vivo...", Toast.LENGTH_SHORT).show();
+                        Intent i = new Intent(act, MainActivity.class);
+                        i.putExtra("category_type", 0);
+                        act.startActivity(i);
+                        return;
+                    }
+                    showChannelPickerModal(act, parentDlg, m, found);
+                });
+            } catch (Exception ignored) {
+                act.runOnUiThread(() -> openingChannels = false);
+            }
         });
     }
 
@@ -609,14 +718,14 @@ public class TvSportsHubHelper {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(d, 24), dp(d, 20), dp(d, 24), dp(d, 20));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#0B101B"));
+        bg.setColor(C_BG_MODAL);
         bg.setCornerRadius(dp(d, 18));
-        bg.setStroke(dp(d, 1), Color.parseColor("#44D9A441"));
+        bg.setStroke(dp(d, 1), C_GOLD_STROKE);
         box.setBackground(bg);
 
         TextView ey = new TextView(act);
         ey.setText("ESCOLHER CANAL PARA ASSISTIR");
-        ey.setTextColor(Color.parseColor("#D9A441"));
+        ey.setTextColor(C_GOLD);
         ey.setTextSize(10.5f);
         ey.setLetterSpacing(0.15f);
         ey.setTypeface(Typeface.DEFAULT_BOLD);
@@ -626,11 +735,12 @@ public class TvSportsHubHelper {
         ttl.setText(m.home + " × " + m.away);
         ttl.setTextColor(Color.WHITE);
         ttl.setTextSize(18f);
-        ttl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        ttl.setTypeface(TF_BOLD);
         ttl.setPadding(0, dp(d, 3), 0, dp(d, 14));
         box.addView(ttl);
 
         ScrollView sv = new ScrollView(act);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout listCol = new LinearLayout(act);
         listCol.setOrientation(LinearLayout.VERTICAL);
         View firstBtn = null;
@@ -667,7 +777,7 @@ public class TvSportsHubHelper {
         if (firstBtn != null) firstBtn.requestFocus();
     }
 
-    private static TextView makeTvPill(Activity act, float d, String text, final int tier) {
+    private static TextView makeTvPill(Activity act, float d, String text, int initialTier) {
         final TextView tv = new TextView(act);
         tv.setText(text);
         tv.setGravity(Gravity.CENTER);
@@ -675,30 +785,43 @@ public class TvSportsHubHelper {
         tv.setFocusable(true);
         tv.setClickable(true);
         tv.setTextSize(13f);
-        tv.setTypeface(Typeface.create("sans-serif-medium", tier == 2 ? Typeface.BOLD : Typeface.NORMAL));
         tv.setPadding(dp(d, 18), 0, dp(d, 18), 0);
-        styleTvPill(tv, d, tier, false);
-        tv.setOnFocusChangeListener((v, has) -> styleTvPill(tv, d, tier, has));
+
+        final GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(d, 20));
+        tv.setBackground(bg);
+        tv.setTag(initialTier);
+        applyPillStyle(tv, bg, d, initialTier, false);
+
+        tv.setOnFocusChangeListener((v, has) -> {
+            int curTier = (v.getTag() instanceof Integer) ? (Integer) v.getTag() : initialTier;
+            applyPillStyle(tv, bg, d, curTier, has);
+        });
         return tv;
     }
 
-    private static void styleTvPill(TextView tv, float d, int tier, boolean hasFocus) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(d, 20));
-        if (tier == 2) {
-            bg.setColor(Color.parseColor(hasFocus ? "#F3C767" : "#D9A441"));
-            bg.setStroke(hasFocus ? dp(d, 2) : 0, Color.WHITE);
-            tv.setTextColor(Color.parseColor("#120E08"));
-        } else if (tier == 1) {
-            bg.setColor(Color.parseColor(hasFocus ? "#1E2B46" : "#131B2C"));
-            bg.setStroke(dp(d, hasFocus ? 2 : 1), Color.parseColor(hasFocus ? "#E8BE68" : "#2A354B"));
-            tv.setTextColor(Color.parseColor("#F1F5FA"));
-        } else {
-            bg.setColor(Color.parseColor(hasFocus ? "#1A2336" : "#0D1322"));
-            bg.setStroke(dp(d, hasFocus ? 2 : 1), Color.parseColor(hasFocus ? "#D9A441" : "#22FFFFFF"));
-            tv.setTextColor(Color.parseColor(hasFocus ? "#FFFFFF" : "#B8C4D8"));
+    private static void setPillTier(TextView tv, float d, int tier) {
+        tv.setTag(tier);
+        if (tv.getBackground() instanceof GradientDrawable) {
+            applyPillStyle(tv, (GradientDrawable) tv.getBackground(), d, tier, tv.hasFocus());
         }
-        tv.setBackground(bg);
+    }
+
+    private static void applyPillStyle(TextView tv, GradientDrawable bg, float d, int tier, boolean hasFocus) {
+        tv.setTypeface(tier == 2 ? TF_BOLD : TF_MED);
+        if (tier == 2) {
+            bg.setColor(hasFocus ? C_GOLD_FOCUS : C_GOLD);
+            bg.setStroke(hasFocus ? dp(d, 2) : 0, Color.WHITE);
+            tv.setTextColor(C_TEXT_DARK);
+        } else if (tier == 1) {
+            bg.setColor(hasFocus ? C_PILL1_FOCUS : C_PILL1_BG);
+            bg.setStroke(dp(d, hasFocus ? 2 : 1), hasFocus ? C_GOLD_LIGHT : C_PILL1_STROKE);
+            tv.setTextColor(C_PILL1_TEXT);
+        } else {
+            bg.setColor(hasFocus ? C_PILL0_FOCUS : C_BG_CARD);
+            bg.setStroke(dp(d, hasFocus ? 2 : 1), hasFocus ? C_GOLD : C_STROKE_IDLE);
+            tv.setTextColor(hasFocus ? Color.WHITE : C_PILL0_TEXT);
+        }
     }
 
     private static int dp(float d, int v) { return Math.round(v * d); }

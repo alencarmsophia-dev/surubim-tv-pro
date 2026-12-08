@@ -15,8 +15,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Cliente ultra-leve de /api/esportes para Fire TV (cache local de 3 minutos em RAM).
- * Só consulta a rede quando o usuário abre a Central de Jogos — zero peso na Home.
+ * Cliente ultra-leve de /api/esportes para TV (cache local de 3 minutos em RAM + deduplicacao in-flight).
+ * So consulta a rede quando o usuario abre a Central de Jogos — zero peso na Home.
  */
 public class TvSportsGuideHelper {
 
@@ -32,15 +32,21 @@ public class TvSportsGuideHelper {
         public String timeBrt;
         public String venue;
         public List<String> channels = new ArrayList<>();
+        private String cachedChannelsText;
 
         public String channelsText() {
-            if (channels.isEmpty()) return "Canais de Esportes";
+            if (cachedChannelsText != null) return cachedChannelsText;
+            if (channels.isEmpty()) {
+                cachedChannelsText = "Canais de Esportes";
+                return cachedChannelsText;
+            }
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < channels.size(); i++) {
                 if (i > 0) sb.append(" · ");
                 sb.append(channels.get(i));
             }
-            return sb.toString();
+            cachedChannelsText = sb.toString();
+            return cachedChannelsText;
         }
     }
 
@@ -53,15 +59,21 @@ public class TvSportsGuideHelper {
         public int upcomingCount;
         public List<String> channels = new ArrayList<>();
         public List<Match> upcoming = new ArrayList<>();
+        private String cachedChannelsText;
 
         public String channelsText() {
-            if (channels.isEmpty()) return "Canais de Esportes";
+            if (cachedChannelsText != null) return cachedChannelsText;
+            if (channels.isEmpty()) {
+                cachedChannelsText = "Canais de Esportes";
+                return cachedChannelsText;
+            }
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < channels.size(); i++) {
                 if (i > 0) sb.append(" · ");
                 sb.append(channels.get(i));
             }
-            return sb.toString();
+            cachedChannelsText = sb.toString();
+            return cachedChannelsText;
         }
     }
 
@@ -74,25 +86,43 @@ public class TvSportsGuideHelper {
         void onLoaded(GuideData data);
     }
 
+    private static final long CACHE_TTL_MS = 180_000L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static GuideData cachedData = null;
-    private static long cachedAtMs = 0L;
+    private static final Object LOCK = new Object();
+    private static volatile GuideData cachedData = null;
+    private static volatile long cachedAtMs = 0L;
+    private static boolean inFlight = false;
+    private static final List<Callback> waiters = new ArrayList<>();
+
+    public static GuideData getFreshCacheOrNull() {
+        GuideData d = cachedData;
+        if (d != null && (System.currentTimeMillis() - cachedAtMs) < CACHE_TTL_MS) {
+            return d;
+        }
+        return null;
+    }
 
     public static void fetchAsync(final Callback cb) {
-        final long now = System.currentTimeMillis();
-        if (cachedData != null && (now - cachedAtMs) < 180_000L) {
-            MAIN.post(() -> cb.onLoaded(cachedData));
+        if (cb == null) return;
+        GuideData fresh = getFreshCacheOrNull();
+        if (fresh != null) {
+            MAIN.post(() -> cb.onLoaded(fresh));
             return;
         }
-        new Thread(() -> {
+        synchronized (LOCK) {
+            waiters.add(cb);
+            if (inFlight) return;
+            inFlight = true;
+        }
+        AppExecutors.io(() -> {
             GuideData out = new GuideData();
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(ApiClient.SITE + "/api/esportes").openConnection();
-                c.setConnectTimeout(9000);
-                c.setReadTimeout(9000);
+                c.setConnectTimeout(6500);
+                c.setReadTimeout(7500);
                 if (c.getResponseCode() == 200) {
-                    StringBuilder sb = new StringBuilder();
+                    StringBuilder sb = new StringBuilder(16384);
                     try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
                         String line;
                         while ((line = br.readLine()) != null) sb.append(line);
@@ -134,16 +164,28 @@ public class TvSportsGuideHelper {
                             out.leagues.add(lg);
                         }
                     }
-                    cachedData = out;
-                    cachedAtMs = System.currentTimeMillis();
+                    if (!out.matches.isEmpty() || !out.leagues.isEmpty()) {
+                        cachedData = out;
+                        cachedAtMs = System.currentTimeMillis();
+                    }
                 }
             } catch (Exception ignored) {
             } finally {
                 if (c != null) c.disconnect();
             }
             final GuideData res = (cachedData != null && out.matches.isEmpty() && out.leagues.isEmpty()) ? cachedData : out;
-            MAIN.post(() -> cb.onLoaded(res));
-        }).start();
+            final List<Callback> pending;
+            synchronized (LOCK) {
+                pending = new ArrayList<>(waiters);
+                waiters.clear();
+                inFlight = false;
+            }
+            MAIN.post(() -> {
+                for (Callback w : pending) {
+                    try { w.onLoaded(res); } catch (Exception ignored) {}
+                }
+            });
+        });
     }
 
     private static Match parseMatch(JSONObject o) {
