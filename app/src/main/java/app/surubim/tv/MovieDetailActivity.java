@@ -412,18 +412,25 @@ public class MovieDetailActivity extends AppCompatActivity {
     }
 
     private void refreshButtons() {
-        CatalogDb db = CatalogDb.get(this);
-        long saved = db.getProgress(movieUrl);
-        if (saved > 15000L) {
-            btnPlay.setText("▶  Continuar  " + fmtTime(saved));
-            btnClearProg.setVisibility(View.VISIBLE);
-        } else {
-            btnPlay.setText("▶  Assistir");
-            btnClearProg.setVisibility(View.GONE);
-        }
-        CatalogDb.Item tmp = buildItem();
-        boolean fav = db.isFavorite(tmp);
-        btnFav.setText(fav ? "★  Na Minha Lista" : "+  Minha Lista");
+        final android.content.Context appCtx = getApplicationContext();
+        final String u = movieUrl;
+        final CatalogDb.Item tmp = buildItem();
+        AppExecutors.io(() -> {
+            CatalogDb db = CatalogDb.get(appCtx);
+            final long saved = db.getProgress(u);
+            final boolean fav = db.isFavorite(tmp);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (saved > 15000L) {
+                    btnPlay.setText("▶  Continuar  " + fmtTime(saved));
+                    btnClearProg.setVisibility(View.VISIBLE);
+                } else {
+                    btnPlay.setText("▶  Assistir");
+                    btnClearProg.setVisibility(View.GONE);
+                }
+                btnFav.setText(fav ? "★  Na Minha Lista" : "+  Minha Lista");
+            });
+        });
     }
 
     private CatalogDb.Item buildItem() {

@@ -449,11 +449,26 @@ public class MainActivity extends AppCompatActivity {
         final String tok = sp.getString("token", "");
         if (tok.isEmpty()) { finish(); return; }
 
-        if (sp.getBoolean("loaded_" + categoryType, false) && CatalogDb.get(this).countByType(categoryType) > 0) {
-            loadGroupsAndFirstPage();
+        if (sp.getBoolean("loaded_" + categoryType, false)) {
+            final android.content.Context appCtx = getApplicationContext();
+            final int catType = categoryType;
+            AppExecutors.io(() -> {
+                final boolean hasItems = CatalogDb.get(appCtx).countByType(catType) > 0;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (hasItems) {
+                        loadGroupsAndFirstPage();
+                    } else {
+                        startCategoryImport(sp, tok);
+                    }
+                });
+            });
             return;
         }
+        startCategoryImport(sp, tok);
+    }
 
+    private void startCategoryImport(final SharedPreferences sp, final String tok) {
         final String label = categoryLabel();
         bodySplit.setVisibility(View.GONE);
         searchControlsBox.setVisibility(View.INVISIBLE);

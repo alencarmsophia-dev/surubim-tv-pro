@@ -327,7 +327,14 @@ public class PlayerActivity extends AppCompatActivity {
                     player.seekTo(0L);
                     player.play();
                     pulseSeekBarState(false);
-                    if (currentUrl != null) { CatalogDb.get(PlayerActivity.this).clearProgress(currentUrl); CloudSyncHelper.pushAsync(PlayerActivity.this); }
+                    if (currentUrl != null) {
+                        final String uClr = currentUrl;
+                        final android.content.Context appCtx = getApplicationContext();
+                        AppExecutors.io(() -> {
+                            CatalogDb.get(appCtx).clearProgress(uClr);
+                            CloudSyncHelper.pushAsync(appCtx);
+                        });
+                    }
                 }
                 if (seekBar != null) seekBar.requestFocus();
                 resetHudTimer();
@@ -1170,7 +1177,10 @@ public class PlayerActivity extends AppCompatActivity {
             player.play();
             updatePlayPauseLabel();
             if (currentType != 0 && currentUrl != null && target >= 5000L) {
-                CatalogDb.get(this).saveProgress(currentUrl, target, Math.max(0L, player.getDuration()));
+                final String uSave = currentUrl;
+                final long dSave = Math.max(0L, player.getDuration());
+                final android.content.Context appCtx = getApplicationContext();
+                AppExecutors.io(() -> CatalogDb.get(appCtx).saveProgress(uSave, target, dSave));
             }
         }
         handler.postDelayed(() -> userSeeking = false, 450);
@@ -1370,8 +1380,12 @@ public class PlayerActivity extends AppCompatActivity {
                 } else if (state == Player.STATE_ENDED) {
                     pbBuffering.setVisibility(View.GONE);
                     if (currentType != 0 && currentUrl != null) {
-                        CatalogDb.get(PlayerActivity.this).clearProgress(currentUrl);
-                        CloudSyncHelper.pushAsync(PlayerActivity.this);
+                        final String uEnd = currentUrl;
+                        final android.content.Context appCtx = getApplicationContext();
+                        AppExecutors.io(() -> {
+                            CatalogDb.get(appCtx).clearProgress(uEnd);
+                            CloudSyncHelper.pushAsync(appCtx);
+                        });
                     }
                     if (sleepMode == 4) {
                         sleepFinishTask.run();
@@ -1804,10 +1818,12 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void savePos() {
         if (player != null && currentType != 0 && currentUrl != null) {
-            long pos = Math.max(0L, player.getCurrentPosition());
-            long dur = Math.max(0L, player.getDuration());
+            final long pos = Math.max(0L, player.getCurrentPosition());
+            final long dur = Math.max(0L, player.getDuration());
             if (pos >= 5000L) {
-                CatalogDb.get(this).saveProgress(currentUrl, pos, dur);
+                final String uSave = currentUrl;
+                final android.content.Context appCtx = getApplicationContext();
+                AppExecutors.io(() -> CatalogDb.get(appCtx).saveProgress(uSave, pos, dur));
             }
         }
     }
