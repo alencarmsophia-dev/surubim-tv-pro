@@ -134,36 +134,6 @@ public class HomeActivity extends AppCompatActivity {
         clockHandler.removeCallbacks(clockTick);
     }
 
-    private int ssConsumedKeyCode = -1;
-
-    @Override
-    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
-        if (proHome != null && event != null) {
-            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-                if (proHome.dismissScreensaverIfActive()) {
-                    ssConsumedKeyCode = event.getKeyCode();
-                    return true;
-                }
-                proHome.notifyUserInteraction();
-            } else if (event.getAction() == android.view.KeyEvent.ACTION_UP && ssConsumedKeyCode == event.getKeyCode()) {
-                ssConsumedKeyCode = -1;
-                return true;
-            }
-        }
-        return super.dispatchKeyEvent(event);
-    }
-
-    @Override
-    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
-        if (proHome != null && ev != null) {
-            if (ev.getAction() == android.view.MotionEvent.ACTION_DOWN && proHome.dismissScreensaverIfActive()) {
-                return true;
-            }
-            proHome.notifyUserInteraction();
-        }
-        return super.dispatchTouchEvent(ev);
-    }
-
     @Override
     protected void onDestroy() {
         if (proHome != null) proHome.destroy();
@@ -324,7 +294,6 @@ public class HomeActivity extends AppCompatActivity {
         proSearchHost = new FrameLayout(this);
         proSearchHost.setBackgroundColor(Color.parseColor("#05070C"));
         proSearchHost.setVisibility(View.GONE);
-        if (proHome != null) proHome.setExternalOverlayBlocking(false);
         FrameLayout.LayoutParams shLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         shLp.leftMargin = dp(62);
@@ -396,13 +365,11 @@ public class HomeActivity extends AppCompatActivity {
         nLp.topMargin = dp(20);
         cinemaStage.addView(tvNotice, nLp);
 
-        proHome.attachScreensaverHost(wrapper);
         proHome.loadRowsAsync();
 
         // 4. Vinheta animada cinematografica original da TV (S transparente + SURUBIM)
         // Fluxo nativo: Logo -> Escolha de Perfis (se Conta Dupla) -> Carrega dados do perfil -> Revela Home
         if (!introShown) {
-            proHome.setExternalOverlayBlocking(true);
             introShown = true;
             introFinished = false;
             root.setVisibility(View.INVISIBLE);
@@ -1190,7 +1157,6 @@ public class HomeActivity extends AppCompatActivity {
 
 
     private void revealHomeSmooth() {
-        if (proHome != null) proHome.setExternalOverlayBlocking(false);
         if (homeRootView != null) homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         if (proSidebar != null) {
             proSidebar.setVisibility(View.VISIBLE);
@@ -1329,7 +1295,6 @@ public class HomeActivity extends AppCompatActivity {
         proSearchHost.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         proSearchHost.setAlpha(0f);
         proSearchHost.setVisibility(View.VISIBLE);
-        if (proHome != null) proHome.setExternalOverlayBlocking(true);
         proSearchHost.animate().alpha(1f).setDuration(180L).start();
         if (proSidebar != null) {
             proSidebar.bringToFront();

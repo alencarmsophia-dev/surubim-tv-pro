@@ -134,32 +134,6 @@ public class ProCinemaHomeHelper {
     private static final LruCache<String, Integer> GLOW_COLOR_CACHE = new LruCache<>(64);
     private final ArgbEvaluator argbEval = new ArgbEvaluator();
 
-    // Tela de Descanso Cinematográfica (Screensaver após 3 min de inatividade)
-    private static final long SCREENSAVER_IDLE_MS = 180_000L;
-    private static final long SCREENSAVER_SLIDE_MS = 11_000L;
-    private FrameLayout screensaverOverlay;
-    private FocalCropImageView ssBgA;
-    private FocalCropImageView ssBgB;
-    private boolean ssUseB = false;
-    private ImageView ssLogo;
-    private TextView ssTitle;
-    private TextView ssMeta;
-    private TextView ssOverview;
-    private TextView ssClock;
-    private boolean screensaverActive = false;
-    private boolean hostResumed = true;
-    private boolean externalOverlayBlocking = false;
-    private int ssSlideIdx = 0;
-    private int ssSwapSeq = 0;
-    private final Runnable screensaverIdleTick = this::enterScreensaverIfAllowed;
-    private final Runnable screensaverSlideTick = this::advanceScreensaverSlide;
-    private final Runnable screensaverClockTick = new Runnable() {
-        @Override public void run() {
-            if (!screensaverActive || ssClock == null || act.isFinishing() || act.isDestroyed()) return;
-            ssClock.setText(new java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(new java.util.Date()));
-            handler.postDelayed(this, 15_000L);
-        }
-    };
     private Runnable pendingStagePreview;
     private CatalogDb.Item activeStagePreviewItem;
     private View lastFocusedContentView = null;
@@ -261,7 +235,7 @@ public class ProCinemaHomeHelper {
         rootStage.setClipChildren(true);
         rootStage.setClipToPadding(true);
 
-        rowsScroll = new ScrollView(act);
+        rowsScroll = new CinemaScrollView(act);
         rowsScroll.setVerticalScrollBarEnabled(false);
         rowsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         rowsScroll.setBackgroundColor(Color.parseColor("#05070C"));
@@ -356,7 +330,7 @@ public class ProCinemaHomeHelper {
         ));
         heroImgClip.addView(imgBotFeather, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(heroCompactH * 0.50f), Gravity.BOTTOM));
+                Math.round(heroCompactH * 0.78f), Gravity.BOTTOM));
 
         // Sombra bem sutil no topo para acabamento cinematográfico
         View imgTopFeather = new View(act);
@@ -385,25 +359,11 @@ public class ProCinemaHomeHelper {
                 Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.60f),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
-        View botGrad = new View(act);
-        botGrad.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#FA05070C"),
-                        Color.parseColor("#B805070C"),
-                        Color.parseColor("#3805070C"),
-                        Color.parseColor("#0005070C")
-                }
-        ));
-        heroStage.addView(botGrad, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroCompactH * 0.65f), Gravity.BOTTOM));
-
-        // Aura de Ambient Glow Cinematográfico (radial suave atrás da área de título/logo, zero alocação em onDraw)
+        // Aura de Ambient Glow Cinematográfico (ABAIXO do degradê inferior para fusão 100% invisível sem corte retangular!)
         ambientGlowDrawable = new GradientDrawable();
         ambientGlowDrawable.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        ambientGlowDrawable.setGradientCenter(0.18f, 0.38f);
-        ambientGlowDrawable.setGradientRadius(Math.max(dp(340), Math.round(screenWidthPx * 0.42f)));
+        ambientGlowDrawable.setGradientCenter(0.18f, 0.34f);
+        ambientGlowDrawable.setGradientRadius(Math.max(dp(320), Math.round(screenWidthPx * 0.40f)));
         applyAmbientGlowColor(currentGlowColor);
         ambientGlowView = new View(act);
         ambientGlowView.setBackground(ambientGlowDrawable);
@@ -411,6 +371,23 @@ public class ProCinemaHomeHelper {
         ambientGlowView.setFocusable(false);
         heroStage.addView(ambientGlowView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Degradê inferior amplo em 7 níveis com base sólida #FF05070C: dissolve imagem + Ambient Glow sem nenhuma linha de corte!
+        View botGrad = new View(act);
+        botGrad.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#FA05070C"),
+                        Color.parseColor("#E005070C"),
+                        Color.parseColor("#9C05070C"),
+                        Color.parseColor("#4405070C"),
+                        Color.parseColor("#0005070C")
+                }
+        ));
+        heroStage.addView(botGrad, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroCompactH * 0.85f), Gravity.BOTTOM));
 
         heroInfoBox = new LinearLayout(act);
         LinearLayout heroInfo = heroInfoBox;
@@ -443,7 +420,7 @@ public class ProCinemaHomeHelper {
 
         ivHeroLogo.setAdjustViewBounds(true);
         ivHeroLogo.setVisibility(View.GONE);
-        heroInfo.addView(ivHeroLogo, new LinearLayout.LayoutParams(dp(330), dp(74)));
+        heroInfo.addView(ivHeroLogo, new LinearLayout.LayoutParams(dp(440), dp(104)));
 
         tvHeroTitle = new TextView(act);
         tvHeroTitle.setText("");
@@ -784,8 +761,8 @@ public class ProCinemaHomeHelper {
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
             if (heroInfoBox != null) heroInfoBox.setPadding(dp(40), dp(12), dp(36), dp(14));
             if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
-                ivHeroLogo.getLayoutParams().width = dp(245);
-                ivHeroLogo.getLayoutParams().height = dp(54);
+                ivHeroLogo.getLayoutParams().width = dp(340);
+                ivHeroLogo.getLayoutParams().height = dp(82);
                 ivHeroLogo.requestLayout();
             }
         } else {
@@ -794,8 +771,8 @@ public class ProCinemaHomeHelper {
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(3);
             if (heroInfoBox != null) heroInfoBox.setPadding(dp(40), dp(20), dp(36), dp(22));
             if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
-                ivHeroLogo.getLayoutParams().width = dp(330);
-                ivHeroLogo.getLayoutParams().height = dp(74);
+                ivHeroLogo.getLayoutParams().width = dp(440);
+                ivHeroLogo.getLayoutParams().height = dp(104);
                 ivHeroLogo.requestLayout();
             }
             velvetScrollV(0);
@@ -1602,7 +1579,6 @@ public class ProCinemaHomeHelper {
     }
 
     public void pauseBackgroundWork() {
-        hostResumed = false;
         if (pendingStagePreview != null) {
             handler.removeCallbacks(pendingStagePreview);
             pendingStagePreview = null;
@@ -1610,19 +1586,13 @@ public class ProCinemaHomeHelper {
         handler.removeCallbacks(autoCarouselTick);
         handler.removeCallbacks(lazyScrollFlush);
         handler.removeCallbacks(syncTipTick);
-        handler.removeCallbacks(screensaverIdleTick);
-        handler.removeCallbacks(screensaverSlideTick);
-        handler.removeCallbacks(screensaverClockTick);
-        if (screensaverActive) dismissScreensaverIfActive();
     }
 
     public void resumeBackgroundWork() {
-        hostResumed = true;
         if (!stageCompact && heroItems.size() > 1) {
             handler.removeCallbacks(autoCarouselTick);
             handler.postDelayed(autoCarouselTick, 11000L);
         }
-        resetScreensaverIdleTimer();
     }
 
     private void warmPreloadSectionsAsync(final List<CatalogDb.Item> featured,
@@ -2844,7 +2814,7 @@ public class ProCinemaHomeHelper {
         tv.setPadding(dp(6), 0, 0, dp(8));
         sec.addView(tv);
 
-        HorizontalScrollView hsv = new HorizontalScrollView(act);
+        HorizontalScrollView hsv = new CinemaHorizontalScrollView(act);
         hsv.setHorizontalScrollBarEnabled(false);
         hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         hsv.setSmoothScrollingEnabled(true);
@@ -3421,21 +3391,13 @@ public class ProCinemaHomeHelper {
      */
     private void styleCleanBorder(FrameLayout card, boolean focused, int radius) {
         if (focused) {
-            GradientDrawable innerDark = new GradientDrawable();
-            innerDark.setColor(Color.TRANSPARENT);
-            innerDark.setCornerRadius(Math.max(0, radius - dp(2)));
-            innerDark.setStroke(dp(2), Color.parseColor("#D905070C"));
-
+            int thinPx = Math.max(2, Math.round(act.getResources().getDisplayMetrics().density * 1.5f));
             GradientDrawable outerWhite = new GradientDrawable();
             outerWhite.setColor(Color.TRANSPARENT);
             outerWhite.setCornerRadius(radius);
-            outerWhite.setStroke(dp(3), Color.parseColor("#F8FAFC"));
-
-            LayerDrawable ld = new LayerDrawable(new android.graphics.drawable.Drawable[]{ innerDark, outerWhite });
-            ld.setLayerInset(0, dp(2), dp(2), dp(2), dp(2));
-            ld.setLayerInset(1, 0, 0, 0, 0);
+            outerWhite.setStroke(thinPx, Color.parseColor("#EBF8FAFC"));
             if (Build.VERSION.SDK_INT >= 23) {
-                card.setForeground(ld);
+                card.setForeground(outerWhite);
             } else {
                 card.setBackground(outerWhite);
             }
@@ -3670,281 +3632,40 @@ public class ProCinemaHomeHelper {
         }
     }
 
-    // ==================== TELA DE DESCANSO CINEMATOGRÁFICA (SCREENSAVER APPLE TV) ====================
-    public void attachScreensaverHost(FrameLayout host) {
-        if (host == null || screensaverOverlay != null) return;
-        screensaverOverlay = new FrameLayout(act);
-        screensaverOverlay.setBackgroundColor(Color.parseColor("#05070C"));
-        screensaverOverlay.setVisibility(View.GONE);
-        screensaverOverlay.setAlpha(0f);
-        screensaverOverlay.setClickable(true);
-        screensaverOverlay.setFocusable(false);
+    /**
+     * HorizontalScrollView sem auto-scroll brusco nativo:
+     * impede que o Android brigue com o motor lockstep 420ms ao navegar para a direita ou voltar para a esquerda!
+     */
+    private static final class CinemaHorizontalScrollView extends HorizontalScrollView {
+        CinemaHorizontalScrollView(android.content.Context ctx) { super(ctx); }
 
-        FrameLayout bgWrap = new FrameLayout(act);
-        bgWrap.setClipChildren(true);
-        bgWrap.setClipToPadding(true);
-        ssBgA = new FocalCropImageView(act, 0.24f);
-        ssBgA.setAlpha(0f);
-        bgWrap.addView(ssBgA, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        ssBgB = new FocalCropImageView(act, 0.24f);
-        ssBgB.setAlpha(0f);
-        bgWrap.addView(ssBgB, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        screensaverOverlay.addView(bgWrap, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        @Override
+        public boolean requestChildRectangleOnScreen(View child, android.graphics.Rect rectangle, boolean immediate) {
+            return false;
+        }
 
-        // Vinheta cinematográfica inferior e esquerda para leitura impecável
-        View botVig = new View(act);
-        botVig.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{ Color.parseColor("#F005070C"), Color.parseColor("#9905070C"), Color.parseColor("#0005070C") }
-        ));
-        screensaverOverlay.addView(botVig, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(290), Gravity.BOTTOM));
-
-        View topVig = new View(act);
-        topVig.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{ Color.parseColor("#8805070C"), Color.parseColor("#0005070C") }
-        ));
-        screensaverOverlay.addView(topVig, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(100), Gravity.TOP));
-
-        // Marca discreta SURUBIM CINEMA no topo esquerdo
-        LinearLayout brandPill = new LinearLayout(act);
-        brandPill.setOrientation(LinearLayout.HORIZONTAL);
-        brandPill.setGravity(Gravity.CENTER_VERTICAL);
-        brandPill.setPadding(dp(14), dp(8), dp(16), dp(8));
-        GradientDrawable bpBg = new GradientDrawable();
-        bpBg.setColor(Color.parseColor("#6605070C"));
-        bpBg.setCornerRadius(dp(99));
-        bpBg.setStroke(dp(1), Color.parseColor("#2AFFFFFF"));
-        brandPill.setBackground(bpBg);
-
-        ImageView ssBrandIcon = new ImageView(act);
-        ssBrandIcon.setImageResource(R.drawable.ic_brand_s_gold);
-        ssBrandIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        brandPill.addView(ssBrandIcon, new LinearLayout.LayoutParams(dp(18), dp(18)));
-
-        TextView ssBrandTxt = new TextView(act);
-        ssBrandTxt.setText("SURUBIM CINEMA");
-        ssBrandTxt.setTextColor(Color.parseColor("#E5B85C"));
-        ssBrandTxt.setTextSize(10.5f);
-        ssBrandTxt.setLetterSpacing(0.18f);
-        ssBrandTxt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        LinearLayout.LayoutParams btlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btlp.leftMargin = dp(8);
-        brandPill.addView(ssBrandTxt, btlp);
-
-        FrameLayout.LayoutParams brandLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        brandLp.leftMargin = dp(48);
-        brandLp.topMargin = dp(34);
-        screensaverOverlay.addView(brandPill, brandLp);
-
-        // Relógio minimalista no topo direito
-        ssClock = new TextView(act);
-        ssClock.setTextColor(Color.parseColor("#E2E8F0"));
-        ssClock.setTextSize(20f);
-        ssClock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        ssClock.setPadding(dp(18), dp(8), dp(18), dp(8));
-        GradientDrawable clkBg = new GradientDrawable();
-        clkBg.setColor(Color.parseColor("#6605070C"));
-        clkBg.setCornerRadius(dp(99));
-        clkBg.setStroke(dp(1), Color.parseColor("#24FFFFFF"));
-        ssClock.setBackground(clkBg);
-        FrameLayout.LayoutParams clkLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        clkLp.rightMargin = dp(48);
-        clkLp.topMargin = dp(32);
-        screensaverOverlay.addView(ssClock, clkLp);
-
-        // Bloco de título + logo transparente + nota + sinopse na base esquerda
-        LinearLayout infoCol = new LinearLayout(act);
-        infoCol.setOrientation(LinearLayout.VERTICAL);
-        infoCol.setGravity(Gravity.BOTTOM | Gravity.START);
-
-        ssLogo = new ImageView(act);
-        ssLogo.setScaleType(ImageView.ScaleType.FIT_START);
-        ssLogo.setVisibility(View.GONE);
-        infoCol.addView(ssLogo, new LinearLayout.LayoutParams(dp(360), dp(86)));
-
-        ssTitle = new TextView(act);
-        ssTitle.setTextColor(Color.parseColor("#F8FAFC"));
-        ssTitle.setTextSize(34f);
-        ssTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        ssTitle.setMaxLines(2);
-        ssTitle.setEllipsize(TextUtils.TruncateAt.END);
-        ssTitle.setShadowLayer(8f, 0f, 3f, Color.parseColor("#CC000000"));
-        infoCol.addView(ssTitle, new LinearLayout.LayoutParams(dp(560), ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        ssMeta = new TextView(act);
-        ssMeta.setTextColor(Color.parseColor("#F6D98E"));
-        ssMeta.setTextSize(13f);
-        ssMeta.setLetterSpacing(0.06f);
-        ssMeta.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        ssMeta.setPadding(0, dp(10), 0, dp(6));
-        infoCol.addView(ssMeta);
-
-        ssOverview = new TextView(act);
-        ssOverview.setTextColor(Color.parseColor("#CBD5E1"));
-        ssOverview.setTextSize(13.5f);
-        ssOverview.setMaxLines(2);
-        ssOverview.setEllipsize(TextUtils.TruncateAt.END);
-        ssOverview.setLineSpacing(dp(3), 1f);
-        infoCol.addView(ssOverview, new LinearLayout.LayoutParams(dp(540), ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        FrameLayout.LayoutParams infoLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
-        infoLp.leftMargin = dp(52);
-        infoLp.bottomMargin = dp(44);
-        screensaverOverlay.addView(infoCol, infoLp);
-
-        // Dica ultra-discreta no canto inferior direito
-        TextView hint = new TextView(act);
-        hint.setText("Pressione qualquer tecla para voltar");
-        hint.setTextColor(Color.parseColor("#88CBD5E1"));
-        hint.setTextSize(11.5f);
-        hint.setLetterSpacing(0.04f);
-        FrameLayout.LayoutParams hintLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
-        hintLp.rightMargin = dp(48);
-        hintLp.bottomMargin = dp(44);
-        screensaverOverlay.addView(hint, hintLp);
-
-        screensaverOverlay.setOnClickListener(v -> dismissScreensaverIfActive());
-        host.addView(screensaverOverlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        resetScreensaverIdleTimer();
-    }
-
-    public void setExternalOverlayBlocking(boolean blocking) {
-        externalOverlayBlocking = blocking;
-        if (blocking) {
-            handler.removeCallbacks(screensaverIdleTick);
-            if (screensaverActive) dismissScreensaverIfActive();
-        } else {
-            resetScreensaverIdleTimer();
+        @Override
+        protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
+            return 0;
         }
     }
 
-    public boolean isScreensaverActive() {
-        return screensaverActive;
-    }
+    /**
+     * ScrollView vertical sem saltos nativos:
+     * deixa o velvetScrollV (400ms ease-out) controlar 100% da rolagem vertical entre fileiras.
+     */
+    private static final class CinemaScrollView extends ScrollView {
+        CinemaScrollView(android.content.Context ctx) { super(ctx); }
 
-    public void notifyUserInteraction() {
-        resetScreensaverIdleTimer();
-    }
-
-    private void resetScreensaverIdleTimer() {
-        handler.removeCallbacks(screensaverIdleTick);
-        if (hostResumed && !externalOverlayBlocking && !screensaverActive && screensaverOverlay != null) {
-            handler.postDelayed(screensaverIdleTick, SCREENSAVER_IDLE_MS);
+        @Override
+        public boolean requestChildRectangleOnScreen(View child, android.graphics.Rect rectangle, boolean immediate) {
+            return false;
         }
-    }
 
-    public boolean dismissScreensaverIfActive() {
-        if (!screensaverActive) return false;
-        screensaverActive = false;
-        handler.removeCallbacks(screensaverSlideTick);
-        handler.removeCallbacks(screensaverClockTick);
-        if (screensaverOverlay != null) {
-            screensaverOverlay.animate().cancel();
-            screensaverOverlay.animate().alpha(0f).setDuration(320L).setInterpolator(velvetInterp).withEndAction(() -> {
-                if (!screensaverActive && screensaverOverlay != null) {
-                    screensaverOverlay.setVisibility(View.GONE);
-                }
-            }).start();
+        @Override
+        protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
+            return 0;
         }
-        resetScreensaverIdleTimer();
-        return true;
-    }
-
-    private void enterScreensaverIfAllowed() {
-        if (screensaverActive || !hostResumed || externalOverlayBlocking || screensaverOverlay == null) return;
-        if (act.isFinishing() || act.isDestroyed() || !act.hasWindowFocus()) { resetScreensaverIdleTimer(); return; }
-        if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) { resetScreensaverIdleTimer(); return; }
-        if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) { resetScreensaverIdleTimer(); return; }
-        if (heroItems.isEmpty()) { resetScreensaverIdleTimer(); return; }
-
-        screensaverActive = true;
-        ssSlideIdx = 0;
-        screensaverOverlay.animate().cancel();
-        screensaverOverlay.setVisibility(View.VISIBLE);
-        screensaverOverlay.setAlpha(0f);
-        screensaverOverlay.animate().alpha(1f).setDuration(650L).setInterpolator(velvetInterp).start();
-        handler.removeCallbacks(screensaverClockTick);
-        handler.post(screensaverClockTick);
-        advanceScreensaverSlide();
-    }
-
-    private void advanceScreensaverSlide() {
-        if (!screensaverActive || heroItems.isEmpty() || act.isFinishing() || act.isDestroyed()) return;
-        final CatalogDb.Item it = heroItems.get(ssSlideIdx % heroItems.size());
-        ssSlideIdx++;
-        final int mySeq = ++ssSwapSeq;
-        final String cleanTitle = CatalogDb.stripYear2000(
-                it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
-
-        if (ssTitle != null) {
-            ssTitle.setText(cleanTitle);
-            ssTitle.setVisibility(View.VISIBLE);
-        }
-        if (ssLogo != null) ssLogo.setVisibility(View.GONE);
-        if (ssMeta != null) ssMeta.setText(it.type == 2 ? "SÉRIE EM DESTAQUE" : "FILME EM DESTAQUE");
-        if (ssOverview != null) ssOverview.setText("");
-
-        TmdbClient.fetchDetails(act, it.type, cleanTitle, it.grp, entry -> {
-            if (!screensaverActive || mySeq != ssSwapSeq || act.isFinishing() || act.isDestroyed()) return;
-            if (entry != null) {
-                StringBuilder mb = new StringBuilder();
-                mb.append(it.type == 2 ? "Série" : "Filme");
-                if (entry.year != null && !entry.year.isEmpty()) mb.append("  •  ").append(entry.year);
-                if (entry.rating != null && !entry.rating.isEmpty() && !"0.0".equals(entry.rating)) {
-                    mb.append("  •  ★ ").append(entry.rating);
-                }
-                if (ssMeta != null) ssMeta.setText(mb.toString());
-                if (ssOverview != null && entry.overview != null && !entry.overview.isEmpty()) {
-                    ssOverview.setText(entry.overview);
-                }
-                if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                    final FocalCropImageView incoming = ssUseB ? ssBgB : ssBgA;
-                    final FocalCropImageView outgoing = ssUseB ? ssBgA : ssBgB;
-                    ssUseB = !ssUseB;
-                    loadHdBackdropStatic(act, entry.backdrop, incoming, false, () -> {
-                        if (!screensaverActive || mySeq != ssSwapSeq || act.isFinishing() || act.isDestroyed()) return;
-                        incoming.animate().cancel();
-                        incoming.setScaleX(1.0f);
-                        incoming.setScaleY(1.0f);
-                        incoming.setAlpha(0f);
-                        incoming.bringToFront();
-                        ObjectAnimator ssFade = ObjectAnimator.ofFloat(incoming, "alpha", 0f, 0.95f);
-                        ssFade.setDuration(900L);
-                        ssFade.setInterpolator(velvetInterp);
-                        ssFade.start();
-                        incoming.animate().scaleX(1.07f).scaleY(1.07f).setDuration(11500L).start();
-                        if (outgoing != null && outgoing != incoming) {
-                            outgoing.animate().cancel();
-                            outgoing.animate().alpha(0f).setDuration(900L).start();
-                        }
-                    });
-                }
-            }
-        });
-
-        TmdbClient.fetchTitleLogoAsync(act, it.type, cleanTitle, it.grp, bmp -> {
-            if (!screensaverActive || mySeq != ssSwapSeq || act.isFinishing() || act.isDestroyed()) return;
-            if (bmp != null && !bmp.isRecycled() && ssLogo != null) {
-                ssLogo.setImageBitmap(bmp);
-                ssLogo.setVisibility(View.VISIBLE);
-                if (ssTitle != null) ssTitle.setVisibility(View.GONE);
-            }
-        });
-
-        handler.removeCallbacks(screensaverSlideTick);
-        handler.postDelayed(screensaverSlideTick, SCREENSAVER_SLIDE_MS);
     }
 
     /**
