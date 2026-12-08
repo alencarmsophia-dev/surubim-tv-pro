@@ -85,6 +85,40 @@ public class TvSportsHubHelper {
 
     private static volatile boolean openingChannels = false;
 
+    private static final class IndexedLiveChannel {
+        final CatalogDb.Item item;
+        final String lowName;
+        final String compName;
+        final String baseKey;
+
+        IndexedLiveChannel(CatalogDb.Item item, String lowName, String compName, String baseKey) {
+            this.item = item;
+            this.lowName = lowName;
+            this.compName = compName;
+            this.baseKey = baseKey;
+        }
+    }
+
+    private static List<IndexedLiveChannel> buildLiveIndex(android.content.Context appCtx) {
+        List<IndexedLiveChannel> idx = new ArrayList<>(1024);
+        try {
+            List<CatalogDb.Item> raw = CatalogDb.get(appCtx).queryPage(0, null, 6000, 0);
+            if (raw != null) {
+                for (CatalogDb.Item it : raw) {
+                    if (it == null || it.url == null || it.name == null) continue;
+                    String lowName = normalizeText(it.name);
+                    if (lowName.isEmpty() || RE_24H_PREFIX.matcher(lowName).matches()) continue;
+                    String grpLow = normalizeText(it.grp);
+                    if (grpLow.contains("24h") || grpLow.contains("24 horas") || grpLow.contains("infantil") || grpLow.contains("religios")) continue;
+                    String compName = RE_NON_ALNUM.matcher(lowName).replaceAll("");
+                    String baseKey = RE_SPACES.matcher(RE_QUAL_WORDS.matcher(lowName).replaceAll("")).replaceAll(" ").trim();
+                    idx.add(new IndexedLiveChannel(it, lowName, compName, baseKey));
+                }
+            }
+        } catch (Exception ignored) {}
+        return idx;
+    }
+
     public static void open(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         if (ProfileManager.isKidsMode(act)) return;
@@ -92,7 +126,17 @@ public class TvSportsHubHelper {
         final Handler h = new Handler(Looper.getMainLooper());
         final Dialog dlg = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dlg.setOnDismissListener(d0 -> h.removeCallbacksAndMessages(null));
+        final List<IndexedLiveChannel>[] liveIndexHolder = new List[]{null};
+        final android.content.Context appCtx = act.getApplicationContext();
+        AppExecutors.io(() -> {
+            if (dlg.isShowing()) {
+                liveIndexHolder[0] = buildLiveIndex(appCtx);
+            }
+        });
+        dlg.setOnDismissListener(d0 -> {
+            h.removeCallbacksAndMessages(null);
+            liveIndexHolder[0] = null;
+        });
 
         final FrameLayout root = new FrameLayout(act);
         root.setBackgroundColor(C_BG_ROOT);
@@ -202,14 +246,14 @@ public class TvSportsHubHelper {
 
             if (curTab[0] == 0) {
                 if (cachedTabs[0] == null) {
-                    cachedTabs[0] = buildTodayGrid(act, d, holder[0], m -> openChannelsForMatch(act, dlg, m));
+                    cachedTabs[0] = buildTodayGrid(act, d, holder[0], m -> openChannelsForMatch(act, dlg, m, liveIndexHolder));
                     bodyWrap.addView(cachedTabs[0], new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 }
                 cachedTabs[0].setVisibility(View.VISIBLE);
                 if (cachedTabs[1] != null) cachedTabs[1].setVisibility(View.GONE);
             } else {
                 if (cachedTabs[1] == null) {
-                    cachedTabs[1] = buildLeaguesSplitView(act, d, h, holder[0].leagues, m -> openChannelsForMatch(act, dlg, m));
+                    cachedTabs[1] = buildLeaguesSplitView(act, d, h, holder[0].leagues, m -> openChannelsForMatch(act, dlg, m, liveIndexHolder));
                     bodyWrap.addView(cachedTabs[1], new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 }
                 cachedTabs[1].setVisibility(View.VISIBLE);
@@ -587,12 +631,20 @@ public class TvSportsHubHelper {
      * Ao apertar OK em um jogo na TV, busca canais esportivos correspondentes no CatalogDb
      * com parada antecipada (baixo custo SQLite) e trava anti-duplo-clique.
      */
-    private static void openChannelsForMatch(final Activity act, final Dialog parentDlg, final TvSportsGuideHelper.Match m) {
+    private static void openChannelsForMatch(final Activity act, final Dialog parentDlg, final TvSportsGuideHelper.Match m, final List<IndexedLiveChannel>[] liveIndexHolder) {
         if (openingChannels) return;
         openingChannels = true;
+        final android.content.Context appCtx = act.getApplicationContext();
         AppExecutors.io(() -> {
             try {
-                CatalogDb db = CatalogDb.get(act);
+                List<IndexedLiveChannel> liveIdx = liveIndexHolder != null ? liveIndexHolder[0] : null;
+                if (liveIdx == null) {
+                    liveIdx = buildLiveIndex(appCtx);
+                    if (liveIndexHolder != null && parentDlg.isShowing()) {
+                        liveIndexHolder[0] = liveIdx;
+                    }
+                }
+
                 List<CatalogDb.Item> found = new ArrayList<>();
                 Set<String> seen = new LinkedHashSet<>();
 
@@ -613,12 +665,11 @@ public class TvSportsHubHelper {
                 Set<String> seenNames = new LinkedHashSet<>();
                 for (String q : queries) {
                     if (q == null || q.trim().isEmpty()) continue;
-                    String qTrim = q.trim();
-                    String qNorm = normalizeText(qTrim);
-                    LinkedHashSet<String> terms = new LinkedHashSet<>();
-                    terms.add(qTrim);
-                    if (!qNorm.equalsIgnoreCase(qTrim)) terms.add(qNorm);
+                    String qNorm = normalizeText(q);
+                    if (qNorm.length() < 3) continue;
                     String qComp = RE_NON_ALNUM.matcher(qNorm).replaceAll("");
+                    LinkedHashSet<String> terms = new LinkedHashSet<>();
+                    terms.add(qNorm);
                     if (qComp.length() >= 3) terms.add(qComp);
                     if (qNorm.contains("caze")) { terms.add("cazetv"); terms.add("caze tv"); terms.add("caze"); terms.add("casimiro"); }
                     else if (qNorm.contains("sportv") || qNorm.equals("stv")) { terms.add("sportv"); terms.add("sport tv"); terms.add("stv"); }
@@ -653,19 +704,14 @@ public class TvSportsHubHelper {
                     boolean qHasNum = RE_HAS_DIGIT.matcher(qNorm).matches();
                     for (String term : terms) {
                         if (term == null || term.length() < 3) continue;
-                        List<CatalogDb.Item> hits = db.searchByType(0, term, 10);
-                        for (CatalogDb.Item it : hits) {
-                            if (it.url == null || it.name == null) continue;
-                            String lowName = normalizeText(it.name);
-                            if (RE_24H_PREFIX.matcher(lowName).matches()) continue;
-                            String grpLow = normalizeText(it.grp);
-                            if (grpLow.contains("24h") || grpLow.contains("24 horas") || grpLow.contains("infantil") || grpLow.contains("religios")) continue;
-                            if (qHasNum && !lowName.contains(qNorm) && !RE_NON_ALNUM.matcher(lowName).replaceAll("").contains(qComp)) {
-                                if (!(qNorm.contains("espn 4") && lowName.contains("fox sports"))) continue;
+                        String termComp = RE_NON_ALNUM.matcher(term).replaceAll("");
+                        for (IndexedLiveChannel ch : liveIdx) {
+                            if (!ch.lowName.contains(term) && (termComp.length() < 3 || !ch.compName.contains(termComp))) continue;
+                            if (qHasNum && !ch.lowName.contains(qNorm) && !ch.compName.contains(qComp)) {
+                                if (!(qNorm.contains("espn 4") && ch.lowName.contains("fox sports"))) continue;
                             }
-                            String baseKey = RE_SPACES.matcher(RE_QUAL_WORDS.matcher(lowName).replaceAll("")).replaceAll(" ").trim();
-                            if (!seenNames.add(baseKey) || !seen.add(it.url)) continue;
-                            found.add(it);
+                            if (!seenNames.add(ch.baseKey) || !seen.add(ch.item.url)) continue;
+                            found.add(ch.item);
                             perNetwork++;
                             if (perNetwork >= 6 || found.size() >= 18) break;
                         }
@@ -677,17 +723,22 @@ public class TvSportsHubHelper {
                 // Se nenhum canal nomeado bateu na lista do cliente, tenta fallback por nome do confronto/time (ex: PPV/Eventos)
                 if (found.isEmpty() && !fallbackTeamQueries.isEmpty()) {
                     for (String fq : fallbackTeamQueries) {
-                        if (fq == null || fq.trim().length() < 4) continue;
-                        List<CatalogDb.Item> fHits = db.searchByType(0, fq.trim(), 8);
-                        for (CatalogDb.Item it : fHits) {
-                            if (it.url == null || it.name == null) continue;
-                            String grpLow = it.grp == null ? "" : it.grp.toLowerCase(Locale.ROOT);
-                            if (grpLow.contains("24h") || grpLow.contains("infantil") || grpLow.contains("religios")) continue;
-                            if (seen.add(it.url)) found.add(it);
+                        String fqNorm = normalizeText(fq);
+                        if (fqNorm.length() < 4) continue;
+                        for (IndexedLiveChannel ch : liveIdx) {
+                            if (!ch.lowName.contains(fqNorm)) continue;
+                            if (seen.add(ch.item.url)) found.add(ch.item);
                             if (found.size() >= 10) break;
                         }
                         if (found.size() >= 10) break;
                     }
+                }
+
+                // Pre-calcula rotulos EPG em background para zero trabalho de string na UI thread
+                final List<String> labels = new ArrayList<>(found.size());
+                for (CatalogDb.Item ch : found) {
+                    String nowProg = TvEpgHelper.getNow(ch.name);
+                    labels.add((nowProg != null && !nowProg.isEmpty()) ? (ch.name + "  ·  Agora: " + nowProg) : ch.name);
                 }
 
                 act.runOnUiThread(() -> {
@@ -701,7 +752,7 @@ public class TvSportsHubHelper {
                         act.startActivity(i);
                         return;
                     }
-                    showChannelPickerModal(act, parentDlg, m, found);
+                    showChannelPickerModal(act, parentDlg, m, found, labels);
                 });
             } catch (Exception ignored) {
                 act.runOnUiThread(() -> openingChannels = false);
@@ -709,7 +760,7 @@ public class TvSportsHubHelper {
         });
     }
 
-    private static void showChannelPickerModal(final Activity act, final Dialog parentDlg, final TvSportsGuideHelper.Match m, final List<CatalogDb.Item> channels) {
+    private static void showChannelPickerModal(final Activity act, final Dialog parentDlg, final TvSportsGuideHelper.Match m, final List<CatalogDb.Item> channels, final List<String> labels) {
         final float d = act.getResources().getDisplayMetrics().density;
         final Dialog pick = new Dialog(act);
         pick.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -745,9 +796,9 @@ public class TvSportsHubHelper {
         listCol.setOrientation(LinearLayout.VERTICAL);
         View firstBtn = null;
 
-        for (final CatalogDb.Item ch : channels) {
-            String nowProg = TvEpgHelper.getNow(ch.name);
-            String btnLbl = (nowProg != null && !nowProg.isEmpty()) ? (ch.name + "  ·  Agora: " + nowProg) : ch.name;
+        for (int ci = 0; ci < channels.size(); ci++) {
+            final CatalogDb.Item ch = channels.get(ci);
+            String btnLbl = (labels != null && ci < labels.size()) ? labels.get(ci) : ch.name;
             TextView b = makeTvPill(act, d, btnLbl, 1);
             b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             b.setOnClickListener(v -> {
