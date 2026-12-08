@@ -1062,4 +1062,149 @@ public class TmdbClient {
             }
         } catch (Exception ignored) {}
     }
+
+    // ==================== ORDEM DA SAGA / COLEÇÕES AUTOMÁTICAS (TMDB /collection) ====================
+    public static final class CollectionPart {
+        public final String title;
+        public final String originalTitle;
+        public final String year;
+        public final String releaseDate;
+        public final int order;
+
+        public CollectionPart(String title, String originalTitle, String year, String releaseDate, int order) {
+            this.title = title;
+            this.originalTitle = originalTitle;
+            this.year = year;
+            this.releaseDate = releaseDate;
+            this.order = order;
+        }
+    }
+
+    public static final class CollectionResult {
+        public final String name;
+        public final List<CollectionPart> parts;
+
+        public CollectionResult(String name, List<CollectionPart> parts) {
+            this.name = name;
+            this.parts = parts;
+        }
+    }
+
+    public interface CollectionCallback {
+        void onCollection(CollectionResult result);
+    }
+
+    private static final LruCache<String, CollectionResult> COLLECTION_CACHE = new LruCache<>(64);
+    private static final CollectionResult EMPTY_COLLECTION = new CollectionResult("", new ArrayList<CollectionPart>());
+
+    public static void fetchMovieCollectionAsync(final Context ctx, final String rawTitle,
+                                                 final String groupHint, final CollectionCallback cb) {
+        if (ctx == null || cb == null || rawTitle == null || rawTitle.trim().isEmpty()) {
+            if (cb != null) MAIN.post(() -> cb.onCollection(null));
+            return;
+        }
+        final String[] ty = cleanTitleAndYear(rawTitle);
+        final String clean = ty[0];
+        final String year = ty[1];
+        if (clean.length() < 2) {
+            MAIN.post(() -> cb.onCollection(null));
+            return;
+        }
+        final String cacheKey = "col:" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        CollectionResult cached = COLLECTION_CACHE.get(cacheKey);
+        if (cached != null) {
+            final CollectionResult out = (cached.parts == null || cached.parts.isEmpty()) ? null : cached;
+            MAIN.post(() -> cb.onCollection(out));
+            return;
+        }
+
+        final Context app = ctx.getApplicationContext();
+        EXEC.execute(() -> {
+            CollectionResult found = null;
+            try {
+                List<String> keys = getKeys(app);
+                int maxTries = Math.min(3, keys.size());
+                for (int ki = 0; ki < maxTries && found == null; ki++) {
+                    String apiKey = keys.get(ki);
+                    JSONArray arr = searchTmdbRaw(apiKey, "movie", clean, year);
+                    if ((arr == null || arr.length() == 0) && !year.isEmpty()) {
+                        arr = searchTmdbRaw(apiKey, "movie", clean, "");
+                    }
+                    if (arr != null && arr.length() > 0) {
+                        int movieId = arr.getJSONObject(0).optInt("id", 0);
+                        if (movieId > 0) {
+                            JSONObject det = fetchSimpleJson("https://api.themoviedb.org/3/movie/"
+                                    + movieId + "?api_key=" + apiKey + "&language=pt-BR");
+                            if (det != null) {
+                                JSONObject colObj = det.optJSONObject("belongs_to_collection");
+                                if (colObj != null && colObj.optInt("id", 0) > 0) {
+                                    int colId = colObj.optInt("id", 0);
+                                    String colName = colObj.optString("name", "").trim();
+                                    JSONObject colJson = fetchSimpleJson("https://api.themoviedb.org/3/collection/"
+                                            + colId + "?api_key=" + apiKey + "&language=pt-BR");
+                                    if (colJson != null) {
+                                        if (colName.isEmpty()) colName = colJson.optString("name", "").trim();
+                                        JSONArray partsArr = colJson.optJSONArray("parts");
+                                        if (partsArr != null && partsArr.length() >= 2) {
+                                            List<JSONObject> sorted = new ArrayList<>();
+                                            for (int i = 0; i < partsArr.length(); i++) {
+                                                JSONObject po = partsArr.optJSONObject(i);
+                                                if (po != null && !po.optString("title", "").trim().isEmpty()) {
+                                                    sorted.add(po);
+                                                }
+                                            }
+                                            java.util.Collections.sort(sorted, (a, b) -> {
+                                                String da = a.optString("release_date", "");
+                                                String db = b.optString("release_date", "");
+                                                if (da.isEmpty() && db.isEmpty()) return 0;
+                                                if (da.isEmpty()) return 1;
+                                                if (db.isEmpty()) return -1;
+                                                return da.compareTo(db);
+                                            });
+                                            List<CollectionPart> parts = new ArrayList<>();
+                                            for (int i = 0; i < sorted.size(); i++) {
+                                                JSONObject po = sorted.get(i);
+                                                String pt = po.optString("title", "").trim();
+                                                String ot = po.optString("original_title", "").trim();
+                                                String rd = po.optString("release_date", "").trim();
+                                                String yr = rd.length() >= 4 ? rd.substring(0, 4) : "";
+                                                parts.add(new CollectionPart(pt, ot, yr, rd, i + 1));
+                                            }
+                                            if (parts.size() >= 2) {
+                                                found = new CollectionResult(colName, parts);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+            COLLECTION_CACHE.put(cacheKey, found != null ? found : EMPTY_COLLECTION);
+            final CollectionResult fin = found;
+            MAIN.post(() -> cb.onCollection(fin));
+        });
+    }
+
+    private static JSONObject fetchSimpleJson(String urlStr) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setConnectTimeout(6500);
+            conn.setReadTimeout(7500);
+            if (conn.getResponseCode() != 200) return null;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            return new JSONObject(sb.toString());
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (conn != null) try { conn.disconnect(); } catch (Throwable ignored) {}
+        }
+    }
+
 }
