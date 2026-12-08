@@ -750,7 +750,7 @@ public class ProCinemaHomeHelper {
                 ivHeroLogo.getLayoutParams().height = dp(74);
                 ivHeroLogo.requestLayout();
             }
-            if (rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
+            velvetScrollV(0);
             if (!heroItems.isEmpty()) {
                 CatalogDb.Item hIt = heroItems.get(heroIdx % heroItems.size());
                 if (activeStagePreviewItem != hIt) bindHeroItem(hIt, true, null);
@@ -791,21 +791,9 @@ public class ProCinemaHomeHelper {
     }
 
     private void focusFirstShelfCard() {
-        LinearLayout[] candidateRows = { cwRow, top10Row, streamingRow, moviesRow, seriesRow };
-        LinearLayout[] candidateSecs = { cwSection, top10Section, streamingSection, moviesSection, seriesSection };
-        for (int i = 0; i < candidateRows.length; i++) {
-            if (candidateSecs[i] != null && candidateSecs[i].getVisibility() == View.VISIBLE
-                    && candidateRows[i] != null && candidateRows[i].getChildCount() > 0) {
-                View first = candidateRows[i].getChildAt(0);
-                if (first != null && first.requestFocus()) {
-                    setStageCompact(true);
-                    return;
-                }
-            }
-        }
-        if (dynamicRowsBox != null && dynamicRowsBox.getChildCount() > 0) {
-            View sec = dynamicRowsBox.getChildAt(0);
-            if (sec != null && sec.requestFocus()) setStageCompact(true);
+        List<View> shelves = getOrderedVisibleShelves();
+        if (!shelves.isEmpty() && focusFirstCardOfShelf(shelves.get(0))) {
+            setStageCompact(true);
         }
     }
 
@@ -816,7 +804,7 @@ public class ProCinemaHomeHelper {
     public void expandHeroAndFocusPlay() {
         userNavigatedRows = false;
         setStageCompact(false);
-        if (rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
+        velvetScrollV(0);
         if (btnHeroPlay != null) {
             btnHeroPlay.post(() -> {
                 if (btnHeroPlay != null && !act.isFinishing() && !act.isDestroyed()) {
@@ -1175,7 +1163,7 @@ public class ProCinemaHomeHelper {
     public void setMode(int mode) {
         if (mode != MODE_HOME && mode != MODE_MOVIES && mode != MODE_SERIES) mode = MODE_HOME;
         if (currentMode == mode) {
-            if (rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
+            velvetScrollV(0);
             return;
         }
         if (pendingStagePreview != null) {
@@ -2213,7 +2201,7 @@ public class ProCinemaHomeHelper {
         final int radius = dp(10);
         final int gap = dp(14);
 
-        top10Row.setPadding(dp(10), dp(12), dp(460), dp(12));
+        top10Row.setPadding(dp(6), dp(12), dp(460), dp(12));
 
         final int[] slotClosedX = new int[items.size()];
         int accX = 0;
@@ -2719,7 +2707,7 @@ public class ProCinemaHomeHelper {
         rowContainer.setOrientation(LinearLayout.HORIZONTAL);
         rowContainer.setClipChildren(false);
         rowContainer.setClipToPadding(false);
-        rowContainer.setPadding(dp(10), dp(12), dp(460), dp(12));
+        rowContainer.setPadding(dp(6), dp(12), dp(460), dp(12));
         hsv.addView(rowContainer);
         sec.addView(hsv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2818,7 +2806,7 @@ public class ProCinemaHomeHelper {
                 TmdbClient.fetchDetails(act, it.type, cwTitle, it.grp, entry -> {
                     if (act.isFinishing() || act.isDestroyed()) return;
                     if (entry != null && entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                        loadHdBackdropStatic(act, entry.backdrop, img, true, null);
+                        loadCardBackdropStatic(act, entry.backdrop, img);
                     } else {
                         TmdbClient.loadProPoster(act, it.type, cwTitle, it.grp, it.logo, img);
                     }
@@ -2858,7 +2846,7 @@ public class ProCinemaHomeHelper {
             card.addView(barFill, new FrameLayout.LayoutParams(barW, dp(3), Gravity.BOTTOM | Gravity.START));
 
             final int cwIdx = i;
-            if (i < (AppExecutors.isLowMemoryDevice() ? 3 : 5)) prefetchStageForItem(it);
+            
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, dp(10));
                 if (has) {
@@ -3469,9 +3457,12 @@ public class ProCinemaHomeHelper {
         HorizontalScrollView hsv = findShelfScroll(shelf);
         View first = findFirstCardInShelf(shelf);
         if (first == null) return false;
-        if (hsv != null) hsv.scrollTo(0, 0);
+        if (hsv != null) {
+            ObjectAnimator prev = hScrollAnims.get(hsv);
+            if (prev != null) prev.cancel();
+            hsv.scrollTo(0, 0);
+        }
         first.requestFocus();
-        if (hsv != null) hsv.post(() -> hsv.scrollTo(0, 0));
         return true;
     }
 
