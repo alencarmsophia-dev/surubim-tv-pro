@@ -1218,6 +1218,39 @@ public class ProCinemaHomeHelper {
      * - manual=true: disparado pelo botão "Atualizar catálogo" em Ajustes.
      * - manual=false: checagem automática leve (no máximo a cada 30 min) se houver nova versão no servidor.
      */
+    /**
+     * Força recarregamento completo do catálogo do zero (como no primeiro acesso),
+     * preservando login, favoritos e histórico de onde parou.
+     */
+    public static void forceFullCatalogReload(final Activity act, final String reasonToast) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        silentShadowRunning = false;
+        final android.content.Context appCtx = act.getApplicationContext();
+        if (reasonToast != null && !reasonToast.isEmpty()) {
+            Toast.makeText(act, reasonToast, Toast.LENGTH_LONG).show();
+        }
+        ApiClient.prefs(appCtx).edit()
+                .putBoolean("loaded_0", false)
+                .putBoolean("loaded_1", false)
+                .putBoolean("loaded_2", false)
+                .putInt("version", 0)
+                .putLong("cat_silent_chk", 0L)
+                .apply();
+        TmdbClient.cancelPendingCategory();
+        AppExecutors.io(() -> {
+            try {
+                CatalogDb.get(appCtx).clearItemsOnly();
+            } catch (Exception ignored) {}
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (act.isFinishing() || act.isDestroyed()) return;
+                android.content.Intent i = new android.content.Intent(act, HomeActivity.class);
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                act.startActivity(i);
+                act.finish();
+            });
+        });
+    }
+
     public static void startSilentCatalogUpdate(final Activity act, final boolean manual) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         if (silentShadowRunning) {
@@ -1244,6 +1277,18 @@ public class ProCinemaHomeHelper {
                     return;
                 }
                 sp.edit().putLong("cat_silent_chk", System.currentTimeMillis()).apply();
+                String remotePkgId = res.json.optString("package_id", "").trim();
+                String localPkgId = sp.getString("package_id", "").trim();
+                if (!remotePkgId.isEmpty() && !"null".equals(remotePkgId)) {
+                    if (!localPkgId.isEmpty() && !remotePkgId.equals(localPkgId)) {
+                        sp.edit().putString("package_id", remotePkgId).apply();
+                        mainH.post(() -> forceFullCatalogReload(act, "Nova lista detectada — atualizando catálogo completo…"));
+                        return;
+                    }
+                    if (localPkgId.isEmpty()) {
+                        sp.edit().putString("package_id", remotePkgId).apply();
+                    }
+                }
                 int remoteVer = res.json.optInt("version", 0);
                 int localVer = sp.getInt("version", 0);
                 if (!manual && remoteVer > 0 && remoteVer <= localVer) {

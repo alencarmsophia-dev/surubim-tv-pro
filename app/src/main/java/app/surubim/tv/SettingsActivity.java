@@ -175,8 +175,17 @@ public class SettingsActivity extends AppCompatActivity {
             HomeActivity.requestOpenPairOnResume = true;
             finish();
         });
-        addActionRow(left, "Atualizar catálogo", "Atualiza em segundo plano sem interromper o uso", "Atualizar", v -> {
-            ProCinemaHomeHelper.startSilentCatalogUpdate(this, true);
+        addActionRow(left, "Atualizar catálogo", "Atualize em segundo plano ou recarregue tudo do zero agora", "Atualizar", v -> {
+            ProCinemaDialog.showConfirm(
+                    this,
+                    "CATÁLOGO",
+                    "Como deseja atualizar?",
+                    "Em segundo plano: continua assistindo enquanto sincroniza.\n\nAtualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
+                    "Em segundo plano",
+                    () -> ProCinemaHomeHelper.startSilentCatalogUpdate(this, true),
+                    "Atualizar agora",
+                    () -> ProCinemaHomeHelper.forceFullCatalogReload(this, "Recarregando catálogo completo…")
+            );
         });
 
         addActionRow(left, "Limpar cache de capas", "Libera espaço em disco removendo imagens em cache", "Limpar", v -> {
@@ -616,6 +625,7 @@ public class SettingsActivity extends AppCompatActivity {
                             .remove("user_note")
                             .remove("expires_at")
                             .remove("pkg_name")
+                            .remove("package_id")
                             .remove("tmdb_keys")
                             .remove("omdb_keys")
                             .remove("dual_profiles_json")

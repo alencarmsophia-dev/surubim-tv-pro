@@ -561,6 +561,7 @@ public class HomeActivity extends AppCompatActivity {
                     Toast.makeText(this, r.error != null ? r.error : "Sessão expirada.", Toast.LENGTH_LONG).show();
                     ApiClient.prefs(this).edit()
                             .remove("token")
+                            .remove("package_id")
                             .remove("dual_profiles_json")
                             .remove("active_profile_id")
                             .remove("prof_snap_p1")
@@ -583,8 +584,13 @@ public class HomeActivity extends AppCompatActivity {
                 String exp = r.json.optString("expires_at", "").trim();
                 int remoteVer = r.json.optInt("version", 0);
                 int localVer = sp.getInt("version", 0);
+                String remotePkgId = r.json.optString("package_id", "").trim();
+                String localPkgId = sp.getString("package_id", "").trim();
+                boolean listTransferred = !remotePkgId.isEmpty() && !"null".equals(remotePkgId)
+                        && !localPkgId.isEmpty() && !remotePkgId.equals(localPkgId);
 
                 SharedPreferences.Editor ed = sp.edit();
+                if (!remotePkgId.isEmpty() && !"null".equals(remotePkgId)) ed.putString("package_id", remotePkgId);
                 if (!"null".equals(note) && !note.isEmpty()) ed.putString("user_note", note);
                 if (!"null".equals(exp)) ed.putString("expires_at", exp);
                 org.json.JSONArray tk = r.json.optJSONArray("tmdb_keys");
@@ -592,6 +598,11 @@ public class HomeActivity extends AppCompatActivity {
                 org.json.JSONArray ok = r.json.optJSONArray("omdb_keys");
                 if (ok != null && ok.length() > 0) ed.putString("omdb_keys", ok.toString());
                 ed.apply();
+
+                if (listTransferred) {
+                    runOnUiThread(() -> ProCinemaHomeHelper.forceFullCatalogReload(this, "Nova lista detectada — atualizando catálogo completo…"));
+                    return;
+                }
 
                 runOnUiThread(() -> {
                     refreshHeader();
