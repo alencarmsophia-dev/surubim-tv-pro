@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
  * - Redimensionamento automático para no máximo 240x360
  */
 public class ImageLoader {
-    private static final int MAX_MEM_KB = 12 * 1024;
+    private static final int MAX_MEM_KB = AppExecutors.isLowMemoryDevice() ? (14 * 1024) : (24 * 1024);
     private static final long MAX_DISK_BYTES = 35L * 1024L * 1024L;
     private static ImageLoader instance;
 
@@ -112,10 +112,10 @@ public class ImageLoader {
             int w = opts.outWidth, h = opts.outHeight;
             if (w <= 0 || h <= 0) return null;
             int sample = 1;
-            while ((w / sample) > 260 || (h / sample) > 380) sample *= 2;
+            while ((w / sample) > 520 || (h / sample) > 780) sample *= 2;
             BitmapFactory.Options o2 = new BitmapFactory.Options();
             o2.inSampleSize = sample;
-            o2.inPreferredConfig = Bitmap.Config.RGB_565;
+            o2.inPreferredConfig = AppExecutors.isLowMemoryDevice() ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
             return BitmapFactory.decodeFile(f.getAbsolutePath(), o2);
         } catch (Throwable t) {
             return null;
