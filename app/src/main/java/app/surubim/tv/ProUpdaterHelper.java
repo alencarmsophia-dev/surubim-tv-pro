@@ -24,9 +24,12 @@ import java.util.regex.Pattern;
 public class ProUpdaterHelper {
 
     private static final String RELEASES_API_PROD = "https://api.github.com/repos/alencarmsophia-dev/surubim-downloads/releases/tags/tv-pro-latest";
+    private static final String RELEASES_HTML_PROD = "https://github.com/alencarmsophia-dev/surubim-downloads/releases/tag/tv-pro-latest";
     private static final String FALLBACK_APK_PROD = "https://github.com/alencarmsophia-dev/surubim-downloads/releases/download/tv-pro-latest/Surubim-TV-Pro.apk";
     private static final String RELEASES_API_BETA = "https://api.github.com/repos/alencarmsophia-dev/surubim-downloads/releases/tags/tv-pro-beta";
+    private static final String RELEASES_HTML_BETA = "https://github.com/alencarmsophia-dev/surubim-downloads/releases/tag/tv-pro-beta";
     private static final String FALLBACK_APK_BETA = "https://github.com/alencarmsophia-dev/surubim-downloads/releases/download/tv-pro-beta/Surubim-TV-Beta.apk";
+    private static final Pattern HTML_TITLE_RE = Pattern.compile("<title>([^<]+)</title>", Pattern.CASE_INSENSITIVE);
 
     private static boolean isBetaApp(Activity act) {
         try {
@@ -52,51 +55,106 @@ public class ProUpdaterHelper {
         fetchLatest(act, true);
     }
 
+    private static String fetchTitleFromReleasePage(String htmlUrl) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(htmlUrl).openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(12000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android TV) SurubimTVPro");
+            if (c.getResponseCode() != 200) return "";
+            StringBuilder sb = new StringBuilder(8192);
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                char[] buf = new char[2048];
+                int n;
+                while ((n = br.read(buf)) > 0 && sb.length() < 12288) {
+                    sb.append(buf, 0, n);
+                    if (sb.indexOf("</title>") >= 0 || sb.indexOf("</TITLE>") >= 0) break;
+                }
+            }
+            Matcher m = HTML_TITLE_RE.matcher(sb.toString());
+            if (m.find()) {
+                String t = m.group(1).trim();
+                int dot = t.indexOf("·");
+                if (dot > 0) t = t.substring(0, dot).trim();
+                if (t.startsWith("Release ")) t = t.substring(8).trim();
+                return t;
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+        }
+        return "";
+    }
+
     private static void fetchLatest(final Activity act, final boolean manual) {
         final SharedPreferences sp = ApiClient.prefs(act);
         final long now = System.currentTimeMillis();
         final boolean beta = isBetaApp(act);
         final String apiUrl = beta ? RELEASES_API_BETA : RELEASES_API_PROD;
+        final String htmlUrl = beta ? RELEASES_HTML_BETA : RELEASES_HTML_PROD;
         final String fallbackUrl = beta ? FALLBACK_APK_BETA : FALLBACK_APK_PROD;
         AppExecutors.io(() -> {
             HttpURLConnection c = null;
+            int lastHttp = 0;
             try {
-                c = (HttpURLConnection) new URL(apiUrl).openConnection();
-                c.setConnectTimeout(12000);
-                c.setReadTimeout(14000);
-                c.setRequestProperty("Accept", "application/vnd.github+json");
-                c.setRequestProperty("User-Agent", "SurubimTVPro");
-                if (c.getResponseCode() != 200) {
-                    if (manual) act.runOnUiThread(() -> Toast.makeText(act, "Não foi possível verificar agora.", Toast.LENGTH_SHORT).show());
-                    return;
-                }
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line);
-                }
-                JSONObject j = new JSONObject(sb.toString());
-                String tag = j.optString("tag_name", "");
-                String relName = j.optString("name", tag);
-                String body = j.optString("body", "");
-
-                long remoteCode = extractBuildCode(relName, tag, body);
-
+                String tag = "";
+                String relName = "";
+                String body = "";
                 String apkUrl = "";
-                JSONArray assets = j.optJSONArray("assets");
-                if (assets != null) {
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject a = assets.optJSONObject(i);
-                        if (a == null) continue;
-                        String n = a.optString("name", "");
-                        String dl = a.optString("browser_download_url", "");
-                        if (n.endsWith(".apk") && dl.startsWith("https://")) {
-                            apkUrl = dl;
-                            break;
-                        }
+                long remoteCode = 0L;
+
+                // 1a tentativa: pagina HTML publica do GitHub (sem limite de 60 req/h por IP em CGNAT!)
+                String htmlTitle = fetchTitleFromReleasePage(htmlUrl);
+                if (!htmlTitle.isEmpty()) {
+                    long htmlCode = extractBuildCode(htmlTitle, "", "");
+                    if (htmlCode > 0L) {
+                        relName = htmlTitle;
+                        remoteCode = htmlCode;
+                        apkUrl = fallbackUrl;
                     }
                 }
-                if (apkUrl.isEmpty()) apkUrl = fallbackUrl;
+
+                // 2a tentativa (fallback): API JSON oficial do GitHub
+                if (remoteCode <= 0L) {
+                    c = (HttpURLConnection) new URL(apiUrl).openConnection();
+                    c.setConnectTimeout(12000);
+                    c.setReadTimeout(14000);
+                    c.setRequestProperty("Accept", "application/vnd.github+json");
+                    c.setRequestProperty("User-Agent", "SurubimTVPro");
+                    lastHttp = c.getResponseCode();
+                    if (lastHttp != 200) {
+                        final int codeShow = lastHttp;
+                        if (manual) act.runOnUiThread(() -> Toast.makeText(act, "Não foi possível verificar agora (HTTP " + codeShow + ").", Toast.LENGTH_SHORT).show());
+                        return;
+                    }
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) sb.append(line);
+                    }
+                    JSONObject j = new JSONObject(sb.toString());
+                    tag = j.optString("tag_name", "");
+                    relName = j.optString("name", tag);
+                    body = j.optString("body", "");
+                    remoteCode = extractBuildCode(relName, tag, body);
+
+                    JSONArray assets = j.optJSONArray("assets");
+                    if (assets != null) {
+                        for (int i = 0; i < assets.length(); i++) {
+                            JSONObject a = assets.optJSONObject(i);
+                            if (a == null) continue;
+                            String n = a.optString("name", "");
+                            String dl = a.optString("browser_download_url", "");
+                            if (n.endsWith(".apk") && dl.startsWith("https://")) {
+                                apkUrl = dl;
+                                break;
+                            }
+                        }
+                    }
+                    if (apkUrl.isEmpty()) apkUrl = fallbackUrl;
+                }
 
                 if (remoteCode <= 0L) {
                     if (manual) act.runOnUiThread(() -> Toast.makeText(act, "Nenhuma atualização publicada ainda.", Toast.LENGTH_SHORT).show());
@@ -114,7 +172,8 @@ public class ProUpdaterHelper {
                 if (remoteCode > localCode && !snoozed) {
                     act.runOnUiThread(() -> showUpdateDialog(act, fCode, fName, fUrl, fNotes));
                 } else if (manual) {
-                    act.runOnUiThread(() -> Toast.makeText(act, "Surubim TV Pro já está na última versão (" + fName + ").", Toast.LENGTH_LONG).show());
+                    final String appNm = beta ? "Surubim Beta" : "Surubim TV Pro";
+                    act.runOnUiThread(() -> Toast.makeText(act, appNm + " já está na última versão (" + fName + ").", Toast.LENGTH_LONG).show());
                 }
             } catch (Exception e) {
                 if (manual) act.runOnUiThread(() -> Toast.makeText(act, "Erro ao verificar atualização.", Toast.LENGTH_SHORT).show());
