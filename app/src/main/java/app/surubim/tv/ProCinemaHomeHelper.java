@@ -238,7 +238,7 @@ public class ProCinemaHomeHelper {
         rowsScroll = new CinemaScrollView(act);
         rowsScroll.setVerticalScrollBarEnabled(false);
         rowsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        rowsScroll.setBackgroundColor(Color.TRANSPARENT);
+        rowsScroll.setBackgroundColor(Color.parseColor("#05070C"));
         rowsScroll.setClipChildren(true);
         rowsScroll.setClipToPadding(true);
         rowsScroll.setFocusable(false);
@@ -260,9 +260,9 @@ public class ProCinemaHomeHelper {
 
         // ==================== PALCO FIXO NO TOPO ESTILO MAX (78% HERO <-> 44% DINÂMICO) ====================
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
-        heroExpandedH = Math.max(dp(380), Math.round(screenH * 0.78f));
+        heroExpandedH = Math.max(dp(360), Math.round(screenH * 0.70f));
         screenWidthPx = act.getResources().getDisplayMetrics().widthPixels;
-        heroCompactH = Math.max(dp(212), Math.round(screenH * 0.42f));
+        heroCompactH = Math.max(dp(220), Math.round(screenH * 0.44f));
 
         heroStage = new FrameLayout(act);
         // Fundo sólido idêntico ao das fileiras (#05070C) para fusão 100% invisível sem retângulo visível
@@ -307,13 +307,43 @@ public class ProCinemaHomeHelper {
         View imgTopFeather = new View(act);
         imgTopFeather.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{ Color.parseColor("#6605070C"), Color.parseColor("#0005070C") }
+                new int[]{ Color.parseColor("#5505070C"), Color.parseColor("#0005070C") }
         ));
         heroImgClip.addView(imgTopFeather, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42), Gravity.TOP));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36), Gravity.TOP));
+
+        // Fusão suave na borda esquerda da imagem (evita corte seco no modo Spotlight 16:9)
+        View imgLeftFeather = new View(act);
+        imgLeftFeather.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#CC05070C"),
+                        Color.parseColor("#6605070C"),
+                        Color.parseColor("#1805070C"),
+                        Color.parseColor("#0005070C")
+                }
+        ));
+        heroImgClip.addView(imgLeftFeather, new FrameLayout.LayoutParams(
+                dp(190), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+
+        // Fusão suave na base da imagem (dissolve direto em #05070C sem linha preta!)
+        View imgBotFeather = new View(act);
+        imgBotFeather.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#D805070C"),
+                        Color.parseColor("#7005070C"),
+                        Color.parseColor("#1A05070C"),
+                        Color.parseColor("#0005070C")
+                }
+        ));
+        heroImgClip.addView(imgBotFeather, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(96), Gravity.BOTTOM));
 
         heroStage.addView(heroImgClip, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.END));
 
         View leftGrad = new View(act);
         leftGrad.setBackground(new GradientDrawable(
@@ -343,21 +373,19 @@ public class ProCinemaHomeHelper {
         heroStage.addView(ambientGlowView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Degradê inferior amplo sobre o canvas 16:9 fixo (78%): deixa o topo 100% limpo e dissolve atrás das fileiras
+        // Degradê inferior leve ancorado na base do palco (zero linha preta e baixo overdraw)
         View botGrad = new View(act);
         botGrad.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
                         Color.parseColor("#FF05070C"),
-                        Color.parseColor("#F005070C"),
-                        Color.parseColor("#B805070C"),
-                        Color.parseColor("#6605070C"),
-                        Color.parseColor("#2005070C"),
+                        Color.parseColor("#B005070C"),
+                        Color.parseColor("#3805070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroStage.addView(botGrad, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroExpandedH * 0.60f), Gravity.BOTTOM));
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroCompactH * 0.48f), Gravity.BOTTOM));
 
         heroInfoBox = new LinearLayout(act);
         LinearLayout heroInfo = heroInfoBox;
@@ -768,15 +796,42 @@ public class ProCinemaHomeHelper {
     private void setStageCompact(final boolean compact) {
         if (stageCompact == compact) return;
         stageCompact = compact;
-        if (stageHeightAnim != null) stageHeightAnim.cancel();
+        if (stageHeightAnim != null) {
+            stageHeightAnim.cancel();
+            stageHeightAnim = null;
+        }
 
-        // Estratégia Cinema Full-Canvas (estilo Max/Apple TV+):
-        // O palco da imagem (heroStage) NUNCA achata para 42% (zero recorte de rostos e zero linha horizontal!).
-        // Apenas as fileiras (rowsScroll transparente) sobem/descem sobre o degradê suave da base.
-        final int targetTop = compact ? (heroCompactH - dp(12)) : (heroExpandedH - dp(14));
+        // Arquitetura Spotlight 16:9 (60 FPS reais em 1 GB RAM):
+        // - Hero (topo): palco full-bleed 70% limpo
+        // - Fileiras (compacto): palco 44% com prévia 16:9 exata no canto superior direito (zero corte de rostos!)
+        //   e fileiras sobre fundo sólido #05070C (zero overdraw!)
+        // - Transição 100% na GPU via translationY (ZERO requestLayout() por frame!)
+        final int targetStageH = compact ? heroCompactH : heroExpandedH;
+        final int targetTop = compact ? (heroCompactH - dp(8)) : (heroExpandedH - dp(14));
         final int curTop = (rowsScroll != null && rowsScroll.getLayoutParams() instanceof FrameLayout.LayoutParams)
                 ? ((FrameLayout.LayoutParams) rowsScroll.getLayoutParams()).topMargin
-                : (compact ? (heroExpandedH - dp(14)) : (heroCompactH - dp(12)));
+                : (compact ? (heroExpandedH - dp(14)) : (heroCompactH - dp(8)));
+
+        if (heroStage != null && heroStage.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) heroStage.getLayoutParams();
+            slp.height = targetStageH;
+            heroStage.setLayoutParams(slp);
+        }
+
+        if (heroImgClip != null && heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) heroImgClip.getLayoutParams();
+            if (compact) {
+                int spotW = Math.min(Math.round(screenWidthPx * 0.62f), Math.round(heroCompactH * 16f / 9f));
+                clp.width = spotW;
+                clp.height = heroCompactH;
+                clp.gravity = Gravity.TOP | Gravity.END;
+            } else {
+                clp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                clp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                clp.gravity = Gravity.TOP | Gravity.END;
+            }
+            heroImgClip.setLayoutParams(clp);
+        }
 
         if (compact) {
             handler.removeCallbacks(autoCarouselTick);
@@ -785,11 +840,11 @@ public class ProCinemaHomeHelper {
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
             if (heroInfoBox != null && heroInfoBox.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams ilp = (FrameLayout.LayoutParams) heroInfoBox.getLayoutParams();
-                ilp.height = heroCompactH - dp(8);
-                ilp.gravity = Gravity.TOP;
+                ilp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                ilp.gravity = Gravity.BOTTOM;
                 heroInfoBox.setLayoutParams(ilp);
                 heroInfoBox.setGravity(Gravity.BOTTOM);
-                heroInfoBox.setPadding(dp(82), dp(14), dp(36), dp(12));
+                heroInfoBox.setPadding(dp(82), dp(14), dp(36), dp(14));
             }
             if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
                 ivHeroLogo.getLayoutParams().width = dp(236);
@@ -822,18 +877,15 @@ public class ProCinemaHomeHelper {
             }
         }
 
-        stageHeightAnim = ValueAnimator.ofFloat(0f, 1f);
-        stageHeightAnim.setDuration(300L);
-        stageHeightAnim.setInterpolator(smoothInterp);
-        stageHeightAnim.addUpdateListener(anim -> {
-            float f = (float) anim.getAnimatedValue();
-            int valTop = Math.round(curTop + (targetTop - curTop) * f);
-            if (rowsScroll != null && rowsScroll.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                ((FrameLayout.LayoutParams) rowsScroll.getLayoutParams()).topMargin = valTop;
-                rowsScroll.requestLayout();
-            }
-        });
-        stageHeightAnim.start();
+        if (rowsScroll != null && rowsScroll.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams rlp = (FrameLayout.LayoutParams) rowsScroll.getLayoutParams();
+            rlp.topMargin = targetTop;
+            rowsScroll.setLayoutParams(rlp);
+            float startTy = curTop - targetTop;
+            rowsScroll.animate().cancel();
+            rowsScroll.setTranslationY(startTy);
+            rowsScroll.animate().translationY(0f).setDuration(220L).setInterpolator(smoothInterp).start();
+        }
     }
 
     private void focusFirstShelfCard() {
@@ -997,14 +1049,13 @@ public class ProCinemaHomeHelper {
             if (act.isFinishing() || act.isDestroyed()) return;
             bindStageVisual(it, true, null);
             if (rowItems != null) {
-                int ahead = AppExecutors.isLowMemoryDevice() ? 2 : 3;
+                int ahead = AppExecutors.isLowMemoryDevice() ? 1 : 2;
                 for (int k = 1; k <= ahead; k++) {
                     if (idx + k < rowItems.size()) prefetchStageForItem(rowItems.get(idx + k));
                 }
-                if (idx - 1 >= 0) prefetchStageForItem(rowItems.get(idx - 1));
             }
         };
-        handler.postDelayed(pendingStagePreview, 125L);
+        handler.postDelayed(pendingStagePreview, 220L);
     }
 
     private void prefetchStageForItem(final CatalogDb.Item it) {
@@ -1439,7 +1490,7 @@ public class ProCinemaHomeHelper {
             while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
             BitmapFactory.Options o2 = new BitmapFactory.Options();
             o2.inSampleSize = inSample;
-            o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            o2.inPreferredConfig = Bitmap.Config.RGB_565;
             return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
         } catch (OutOfMemoryError oom) {
             HD_CACHE.evictAll();
@@ -1620,7 +1671,7 @@ public class ProCinemaHomeHelper {
         while ((o.outWidth / inSample) > maxW || (o.outHeight / inSample) > maxH) inSample *= 2;
         BitmapFactory.Options o2 = new BitmapFactory.Options();
         o2.inSampleSize = inSample;
-        o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        o2.inPreferredConfig = Bitmap.Config.RGB_565;
         return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
     }
 

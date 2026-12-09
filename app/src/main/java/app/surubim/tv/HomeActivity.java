@@ -350,13 +350,16 @@ public class HomeActivity extends AppCompatActivity {
             @Override public void onSyncLockChanged(boolean locked) {
                 syncLocked = locked;
                 if (proSidebar != null) {
-                    if (locked) {
+                    if (locked || !introFinished || homeRootView == null || homeRootView.getVisibility() != View.VISIBLE) {
                         proSidebar.setExpanded(false);
+                        proSidebar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
                         proSidebar.setVisibility(View.GONE);
                     } else if (proSidebar.getVisibility() != View.VISIBLE) {
+                        proSidebar.setExpanded(false);
+                        proSidebar.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
                         proSidebar.setAlpha(0f);
                         proSidebar.setVisibility(View.VISIBLE);
-                        proSidebar.animate().alpha(1f).setDuration(320L).start();
+                        proSidebar.animate().alpha(1f).setDuration(260L).start();
                     }
                 }
                 if (tvClock != null) tvClock.setVisibility(locked ? View.GONE : View.VISIBLE);
@@ -405,7 +408,9 @@ public class HomeActivity extends AppCompatActivity {
             root.setAlpha(0f);
             root.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             if (proSidebar != null) {
-                proSidebar.setVisibility(View.INVISIBLE);
+                proSidebar.setExpanded(false);
+                proSidebar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                proSidebar.setVisibility(View.GONE);
                 proSidebar.setAlpha(0f);
             }
 
@@ -1067,21 +1072,38 @@ public class HomeActivity extends AppCompatActivity {
 
 
     private void revealHomeSmooth() {
-        if (homeRootView != null) homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-        if (proSidebar != null) {
-            proSidebar.setVisibility(View.VISIBLE);
-            proSidebar.animate().alpha(1f).setDuration(280L).start();
-        }
         if (isFinishing() || isDestroyed()) return;
-        if (homeRootView != null && homeRootView.getVisibility() != View.VISIBLE) {
-            homeRootView.setVisibility(View.VISIBLE);
-            homeRootView.animate().alpha(1f).setDuration(260).start();
+        if (homeRootView != null) {
+            homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            if (homeRootView.getVisibility() != View.VISIBLE) {
+                homeRootView.setVisibility(View.VISIBLE);
+                homeRootView.animate().alpha(1f).setDuration(240L).start();
+            }
         }
         if (introOverlayView != null && introOverlayView.getVisibility() == View.VISIBLE) {
             final FrameLayout ov = introOverlayView;
-            ov.animate().alpha(0f).setDuration(260).withEndAction(() -> ov.setVisibility(View.GONE)).start();
+            ov.animate().alpha(0f).setDuration(240L).withEndAction(() -> ov.setVisibility(View.GONE)).start();
         }
-        if (firstTile != null) firstTile.post(() -> firstTile.requestFocus());
+        if (firstTile != null) {
+            firstTile.requestFocus();
+            firstTile.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                firstTile.requestFocus();
+                if (proSidebar != null && !syncLocked) {
+                    proSidebar.setExpanded(false);
+                    proSidebar.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                    proSidebar.setAlpha(0f);
+                    proSidebar.setVisibility(View.VISIBLE);
+                    proSidebar.animate().alpha(1f).setDuration(240L).start();
+                }
+            });
+        } else if (proSidebar != null && !syncLocked) {
+            proSidebar.setExpanded(false);
+            proSidebar.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            proSidebar.setAlpha(0f);
+            proSidebar.setVisibility(View.VISIBLE);
+            proSidebar.animate().alpha(1f).setDuration(240L).start();
+        }
         maybeShowExpiryReminder();
         scheduleTvAppUpdateCheck();
     }
