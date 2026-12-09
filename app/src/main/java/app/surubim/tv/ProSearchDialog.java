@@ -435,7 +435,7 @@ public class ProSearchDialog {
         TextView tvFilterCap = new TextView(act);
         tvFilterCap.setText("FILTRAR POR");
         tvFilterCap.setTextColor(Color.parseColor("#64748B"));
-        tvFilterCap.setTextSize(10f);
+        tvFilterCap.setTextSize(11f);
         tvFilterCap.setTypeface(Typeface.DEFAULT_BOLD);
         if (Build.VERSION.SDK_INT >= 21) tvFilterCap.setLetterSpacing(0.10f);
         tvFilterCap.setPadding(dp(act, 2), 0, 0, dp(act, 8));
@@ -562,11 +562,67 @@ public class ProSearchDialog {
         }
     }
 
+    private static Drawable cachedKeyFoc, cachedKeyIdle;
+    private static Drawable cachedFilterFoc, cachedFilterSel, cachedFilterIdle;
+    private static Drawable cachedCardFoc, cachedCardIdle;
+    private static float cachedDensity = -1f;
+
+    private static void ensureSearchDrawables(Activity act) {
+        float d = act.getResources().getDisplayMetrics().density;
+        if (cachedKeyFoc != null && Math.abs(d - cachedDensity) < 0.01f) return;
+        cachedDensity = d;
+
+        GradientDrawable kf = new GradientDrawable();
+        kf.setCornerRadius(dp(act, 99));
+        kf.setColor(Color.parseColor("#FFFFFF"));
+        cachedKeyFoc = kf;
+
+        GradientDrawable ki = new GradientDrawable();
+        ki.setCornerRadius(dp(act, 99));
+        ki.setColor(Color.TRANSPARENT);
+        cachedKeyIdle = ki;
+
+        GradientDrawable ff = new GradientDrawable();
+        ff.setCornerRadius(dp(act, 8));
+        ff.setColor(Color.parseColor("#FFFFFF"));
+        cachedFilterFoc = ff;
+
+        GradientDrawable fs = new GradientDrawable();
+        fs.setCornerRadius(dp(act, 8));
+        fs.setColor(Color.parseColor("#24E8BC66"));
+        fs.setStroke(dp(act, 1), Color.parseColor("#E8BC66"));
+        cachedFilterSel = fs;
+
+        GradientDrawable fi = new GradientDrawable();
+        fi.setCornerRadius(dp(act, 8));
+        fi.setColor(Color.parseColor("#10FFFFFF"));
+        fi.setStroke(dp(act, 1), Color.parseColor("#1AFFFFFF"));
+        cachedFilterIdle = fi;
+
+        int rad = dp(act, 10);
+        GradientDrawable innerGap = new GradientDrawable();
+        innerGap.setColor(Color.TRANSPARENT);
+        innerGap.setCornerRadius(rad);
+        innerGap.setStroke(dp(act, 4), Color.parseColor("#E605070C"));
+
+        GradientDrawable outerRing = new GradientDrawable();
+        outerRing.setColor(Color.TRANSPARENT);
+        outerRing.setCornerRadius(rad);
+        outerRing.setStroke(Math.max(2, Math.round(2.5f * d)), Color.parseColor("#FFFFFF"));
+        cachedCardFoc = new LayerDrawable(new Drawable[]{ innerGap, outerRing });
+
+        GradientDrawable ci = new GradientDrawable();
+        ci.setColor(Color.TRANSPARENT);
+        ci.setCornerRadius(rad);
+        ci.setStroke(dp(act, 1), Color.parseColor("#18FFFFFF"));
+        cachedCardIdle = ci;
+    }
+
     private static TextView makeMinimalKeyBtn(Activity act, String txt, Interpolator interp) {
         final TextView tv = new TextView(act);
         tv.setText(txt);
         tv.setGravity(Gravity.CENTER);
-        tv.setTextSize(txt.length() > 1 ? 10.5f : 13f);
+        tv.setTextSize(txt.length() > 1 ? 11f : 13f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setFocusable(true);
         tv.setClickable(true);
@@ -577,63 +633,33 @@ public class ProSearchDialog {
     }
 
     private static void styleMinimalKey(Activity act, TextView tv, boolean focused, Interpolator interp) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(dp(act, 99));
-        if (focused) {
-            gd.setColor(Color.parseColor("#FFFFFF"));
-            tv.setTextColor(Color.parseColor("#05070C"));
-        } else {
-            gd.setColor(Color.TRANSPARENT);
-            tv.setTextColor(Color.parseColor("#CBD5E1"));
-        }
-        tv.setBackground(gd);
+        ensureSearchDrawables(act);
+        tv.setBackground(focused ? cachedKeyFoc : cachedKeyIdle);
+        tv.setTextColor(Color.parseColor(focused ? "#05070C" : "#CBD5E1"));
         tv.animate().scaleX(focused ? 1.12f : 1f).scaleY(focused ? 1.12f : 1f)
                 .setDuration(130L).setInterpolator(interp).start();
     }
 
     private static void styleNetflixFilterBtn(Activity act, TextView btn, boolean selected, boolean focused, Interpolator interp) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(dp(act, 8));
+        ensureSearchDrawables(act);
         if (focused) {
-            gd.setColor(Color.parseColor("#FFFFFF"));
+            btn.setBackground(cachedFilterFoc);
             btn.setTextColor(Color.parseColor("#05070C"));
         } else if (selected) {
-            gd.setColor(Color.parseColor("#24E8BC66"));
-            gd.setStroke(dp(act, 1), Color.parseColor("#E8BC66"));
+            btn.setBackground(cachedFilterSel);
             btn.setTextColor(Color.parseColor("#FFFFFF"));
         } else {
-            gd.setColor(Color.parseColor("#10FFFFFF"));
-            gd.setStroke(dp(act, 1), Color.parseColor("#1AFFFFFF"));
+            btn.setBackground(cachedFilterIdle);
             btn.setTextColor(Color.parseColor("#94A3B8"));
         }
-        btn.setBackground(gd);
         btn.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
                 .setDuration(130L).setInterpolator(interp).start();
     }
 
     private static void styleCardCinema(Activity act, FrameLayout card, boolean focused, Interpolator interp) {
-        int rad = dp(act, 10);
+        ensureSearchDrawables(act);
         if (Build.VERSION.SDK_INT >= 23) {
-            if (focused) {
-                GradientDrawable innerGap = new GradientDrawable();
-                innerGap.setColor(Color.TRANSPARENT);
-                innerGap.setCornerRadius(rad);
-                innerGap.setStroke(dp(act, 4), Color.parseColor("#E605070C"));
-
-                GradientDrawable outerRing = new GradientDrawable();
-                outerRing.setColor(Color.TRANSPARENT);
-                outerRing.setCornerRadius(rad);
-                outerRing.setStroke(Math.max(2, Math.round(2.5f * act.getResources().getDisplayMetrics().density)), Color.parseColor("#FFFFFF"));
-
-                LayerDrawable ld = new LayerDrawable(new Drawable[]{ innerGap, outerRing });
-                card.setForeground(ld);
-            } else {
-                GradientDrawable idle = new GradientDrawable();
-                idle.setColor(Color.TRANSPARENT);
-                idle.setCornerRadius(rad);
-                idle.setStroke(dp(act, 1), Color.parseColor("#18FFFFFF"));
-                card.setForeground(idle);
-            }
+            card.setForeground(focused ? cachedCardFoc : cachedCardIdle);
         }
         card.animate().scaleX(focused ? 1.05f : 1f).scaleY(focused ? 1.05f : 1f)
                 .setDuration(180L).setInterpolator(interp).start();

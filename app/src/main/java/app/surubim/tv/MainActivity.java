@@ -498,7 +498,7 @@ public class MainActivity extends AppCompatActivity {
             ctxTop.addView(tvCtxTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             tvCtxQual = new TextView(this);
-            tvCtxQual.setTextSize(9.5f);
+            tvCtxQual.setTextSize(11f);
             tvCtxQual.setTypeface(Typeface.DEFAULT_BOLD);
             tvCtxQual.setPadding(dp(7), dp(2), dp(7), dp(2));
             GradientDrawable cqBg = new GradientDrawable();
@@ -514,7 +514,7 @@ public class MainActivity extends AppCompatActivity {
             tvCtxGroup = new TextView(this);
             tvCtxGroup.setText("");
             tvCtxGroup.setTextColor(0xFFD9A441);
-            tvCtxGroup.setTextSize(10f);
+            tvCtxGroup.setTextSize(11f);
             tvCtxGroup.setLetterSpacing(0.10f);
             tvCtxGroup.setTypeface(Typeface.DEFAULT_BOLD);
             tvCtxGroup.setSingleLine(true);
@@ -526,7 +526,7 @@ public class MainActivity extends AppCompatActivity {
             TextView tvCtxHint = new TextView(this);
             tvCtxHint.setText("OK Assistir  ·  Segurar OK ★");
             tvCtxHint.setTextColor(0xFF7D879C);
-            tvCtxHint.setTextSize(10f);
+            tvCtxHint.setTextSize(11f);
             ctxTop.addView(tvCtxHint);
             ctxMid.addView(ctxTop);
 
@@ -1177,7 +1177,7 @@ public class MainActivity extends AppCompatActivity {
                 titleLine.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                 TextView tvQual = new TextView(p.getContext());
-                tvQual.setTextSize(9f);
+                tvQual.setTextSize(11f);
                 tvQual.setTypeface(Typeface.DEFAULT_BOLD);
                 tvQual.setPadding(dp(6), dp(2), dp(6), dp(2));
                 GradientDrawable qb = new GradientDrawable();

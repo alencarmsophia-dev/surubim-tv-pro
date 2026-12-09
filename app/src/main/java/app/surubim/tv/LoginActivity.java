@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -25,7 +26,7 @@ import org.json.JSONObject;
 
 public class LoginActivity extends AppCompatActivity {
     private EditText etUser, etPass;
-    private Button btnEnter, btnNewQr;
+    private TextView btnEnter, btnNewQr;
     private TextView tvStatus, tvQrCode, tvQrHint;
     private ImageView ivQr;
     private ProgressBar progressBar;
@@ -107,14 +108,17 @@ public class LoginActivity extends AppCompatActivity {
         tvQrHint.setGravity(Gravity.CENTER);
         left.addView(tvQrHint);
 
-        btnNewQr = new Button(this);
+        btnNewQr = new TextView(this);
         btnNewQr.setText("Novo código");
-        btnNewQr.setAllCaps(false);
+        btnNewQr.setGravity(Gravity.CENTER);
         btnNewQr.setTextColor(Color.parseColor("#DCE2EE"));
-        btnNewQr.setTextSize(12);
+        btnNewQr.setTextSize(12.5f);
+        btnNewQr.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         btnNewQr.setBackgroundResource(R.drawable.bg_card);
-        btnNewQr.setPadding(dp(18), 0, dp(18), 0);
+        btnNewQr.setPadding(dp(20), 0, dp(20), 0);
         btnNewQr.setFocusable(true);
+        btnNewQr.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnNewQr.setDefaultFocusHighlightEnabled(false);
         btnNewQr.setOnClickListener(v -> startQrSession());
         LinearLayout.LayoutParams qblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
         qblp.topMargin = dp(10);
@@ -147,14 +151,16 @@ public class LoginActivity extends AppCompatActivity {
         etPass = makeInput("Digite sua senha", true);
         card.addView(etPass);
 
-        btnEnter = new Button(this);
+        btnEnter = new TextView(this);
         btnEnter.setText("Entrar");
-        btnEnter.setAllCaps(false);
+        btnEnter.setGravity(Gravity.CENTER);
         btnEnter.setTextColor(Color.parseColor("#14110A"));
         btnEnter.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        btnEnter.setTextSize(15);
+        btnEnter.setTextSize(15f);
         btnEnter.setBackgroundResource(R.drawable.bg_btn);
         btnEnter.setFocusable(true);
+        btnEnter.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnEnter.setDefaultFocusHighlightEnabled(false);
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
         btnLp.topMargin = dp(20);
         card.addView(btnEnter, btnLp);

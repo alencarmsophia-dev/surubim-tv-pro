@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Color;
+import android.os.Build;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -323,6 +324,7 @@ public class TvSportsHubHelper {
 
     private static View buildTodayGrid(Activity act, float d, TvSportsGuideHelper.GuideData data, MatchPick onPick) {
         ScrollView sv = new ScrollView(act);
+        sv.setFocusable(false);
         sv.setVerticalScrollBarEnabled(false);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout col = new LinearLayout(act);
@@ -393,6 +395,7 @@ public class TvSportsHubHelper {
 
         // Painel Esquerdo (36%): Lista de Campeonatos
         ScrollView leftSv = new ScrollView(act);
+        leftSv.setFocusable(false);
         leftSv.setVerticalScrollBarEnabled(false);
         leftSv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout leftCol = new LinearLayout(act);
@@ -402,6 +405,7 @@ public class TvSportsHubHelper {
 
         // Painel Direito (64%): Jogos do Campeonato selecionado
         final ScrollView rightSv = new ScrollView(act);
+        rightSv.setFocusable(false);
         rightSv.setVerticalScrollBarEnabled(false);
         rightSv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         final LinearLayout rightCol = new LinearLayout(act);
@@ -475,6 +479,7 @@ public class TvSportsHubHelper {
                 item.setGravity(Gravity.CENTER_VERTICAL);
                 item.setPadding(dp(d, 14), dp(d, 12), dp(d, 14), dp(d, 12));
                 item.setFocusable(true);
+                if (Build.VERSION.SDK_INT >= 26) item.setDefaultFocusHighlightEnabled(false);
                 item.setClickable(true);
                 final GradientDrawable ibg = new GradientDrawable();
                 ibg.setColor(hasLive ? C_BG_ITEM_LIVE : C_BG_CARD);
@@ -538,6 +543,7 @@ public class TvSportsHubHelper {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(d, 16), dp(d, 13), dp(d, 16), dp(d, 13));
         card.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
         card.setClickable(true);
 
         final GradientDrawable bg = new GradientDrawable();
@@ -777,7 +783,7 @@ public class TvSportsHubHelper {
         TextView ey = new TextView(act);
         ey.setText("ESCOLHER CANAL PARA ASSISTIR");
         ey.setTextColor(C_GOLD);
-        ey.setTextSize(10.5f);
+        ey.setTextSize(11f);
         ey.setLetterSpacing(0.15f);
         ey.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(ey);
@@ -791,6 +797,7 @@ public class TvSportsHubHelper {
         box.addView(ttl);
 
         ScrollView sv = new ScrollView(act);
+        sv.setFocusable(false);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout listCol = new LinearLayout(act);
         listCol.setOrientation(LinearLayout.VERTICAL);
@@ -834,6 +841,7 @@ public class TvSportsHubHelper {
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
         tv.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
         tv.setClickable(true);
         tv.setTextSize(13f);
         tv.setPadding(dp(d, 18), 0, dp(d, 18), 0);

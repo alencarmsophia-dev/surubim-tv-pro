@@ -143,6 +143,7 @@ public class ProCinemaDialog {
         card.addView(tvTitle);
 
         ScrollView sv = new ScrollView(act);
+        sv.setFocusable(false);
         sv.setVerticalScrollBarEnabled(false);
         TextView tvMsg = new TextView(act);
         tvMsg.setText(message);
@@ -196,7 +197,7 @@ public class ProCinemaDialog {
         TextView badge = new TextView(act);
         badge.setText(versionBadge != null ? versionBadge : "NOVIDADES");
         badge.setTextColor(Color.parseColor("#E8BC66"));
-        badge.setTextSize(10.5f);
+        badge.setTextSize(11f);
         badge.setLetterSpacing(0.18f);
         badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         badge.setPadding(dp(act, 12), dp(act, 5), dp(act, 12), dp(act, 5));
@@ -217,6 +218,7 @@ public class ProCinemaDialog {
         card.addView(tvTitle);
 
         ScrollView sv = new ScrollView(act);
+        sv.setFocusable(false);
         sv.setVerticalScrollBarEnabled(false);
         LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);

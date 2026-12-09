@@ -373,7 +373,7 @@ public class ProCinemaHomeHelper {
         tvKidsBadge = new TextView(act);
         tvKidsBadge.setText("SURUBIM KIDS  ·  ATÉ 12 ANOS");
         tvKidsBadge.setTextColor(Color.parseColor("#E0F2FE"));
-        tvKidsBadge.setTextSize(10.5f);
+        tvKidsBadge.setTextSize(11f);
         tvKidsBadge.setLetterSpacing(0.14f);
         tvKidsBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvKidsBadge.setPadding(dp(12), dp(4), dp(12), dp(4));
@@ -729,18 +729,38 @@ public class ProCinemaHomeHelper {
         handler.postDelayed(autoCarouselTick, 11000L);
     }
 
+    private GradientDrawable heroBtnPriFoc, heroBtnPriIdle, heroBtnSecFoc, heroBtnSecIdle;
+
+    private void ensureHeroBtnDrawables() {
+        if (heroBtnPriFoc != null) return;
+        float r = dp(11);
+        heroBtnPriFoc = new GradientDrawable();
+        heroBtnPriFoc.setCornerRadius(r);
+        heroBtnPriFoc.setColor(Color.parseColor("#FFFFFF"));
+
+        heroBtnPriIdle = new GradientDrawable();
+        heroBtnPriIdle.setCornerRadius(r);
+        heroBtnPriIdle.setColor(Color.parseColor("#D6E2F0"));
+
+        heroBtnSecFoc = new GradientDrawable();
+        heroBtnSecFoc.setCornerRadius(r);
+        heroBtnSecFoc.setColor(Color.parseColor("#38FFFFFF"));
+        heroBtnSecFoc.setStroke(dp(1), Color.parseColor("#CCFFFFFF"));
+
+        heroBtnSecIdle = new GradientDrawable();
+        heroBtnSecIdle.setCornerRadius(r);
+        heroBtnSecIdle.setColor(Color.TRANSPARENT);
+    }
+
     private void styleHeroAction(TextView tv, boolean primary, boolean focused) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(dp(11));
+        ensureHeroBtnDrawables();
         if (primary) {
-            gd.setColor(Color.parseColor(focused ? "#FFFFFF" : "#D6E2F0"));
+            tv.setBackground(focused ? heroBtnPriFoc : heroBtnPriIdle);
             tv.setTextColor(Color.parseColor("#05070C"));
         } else {
-            gd.setColor(Color.parseColor(focused ? "#38FFFFFF" : "#00000000"));
-            gd.setStroke(dp(1), Color.parseColor(focused ? "#CCFFFFFF" : "#00000000"));
+            tv.setBackground(focused ? heroBtnSecFoc : heroBtnSecIdle);
             tv.setTextColor(Color.parseColor(focused ? "#FFFFFF" : "#E2E8F0"));
         }
-        tv.setBackground(gd);
         tv.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
                 .setDuration(180L).setInterpolator(smoothInterp).start();
     }

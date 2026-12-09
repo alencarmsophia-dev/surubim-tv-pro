@@ -94,9 +94,9 @@ public class PlayerActivity extends AppCompatActivity {
     private int currentThumbAlpha = 255;
     private LinearLayout nextEpCard;
     private TextView tvNextEpCardName;
-    private Button btnNextEpCardGo;
+    private TextView btnNextEpCardGo;
     private ImageButton btnPlayPause, btnRestart, btnNextEp;
-    private Button btnChannels, btnPrevCh;
+    private TextView btnChannels, btnPrevCh;
     private ImageButton btnSleep, btnAspect;
     private int sleepMode = 0; // 0=off, 1=30m, 2=60m, 3=90m, 4=fim do episodio
     private final Runnable sleepFinishTask = () -> {
@@ -570,7 +570,7 @@ public class PlayerActivity extends AppCompatActivity {
         TextView nEy = new TextView(this);
         nEy.setText("PRÓXIMO EPISÓDIO");
         nEy.setTextColor(Color.parseColor("#D9A441"));
-        nEy.setTextSize(10f);
+        nEy.setTextSize(11f);
         nEy.setLetterSpacing(0.16f);
         nEy.setTypeface(Typeface.DEFAULT_BOLD);
         nextEpCard.addView(nEy);
@@ -612,7 +612,7 @@ public class PlayerActivity extends AppCompatActivity {
             TextView tvCatEy = new TextView(this);
             tvCatEy.setText("CATEGORIAS");
             tvCatEy.setTextColor(0xFFD9A441);
-            tvCatEy.setTextSize(10f);
+            tvCatEy.setTextSize(11f);
             tvCatEy.setLetterSpacing(0.16f);
             tvCatEy.setTypeface(Typeface.DEFAULT_BOLD);
             tvCatEy.setPadding(dp(8), 0, dp(8), dp(10));
@@ -652,7 +652,7 @@ public class PlayerActivity extends AppCompatActivity {
             tvDrawerCount = new TextView(this);
             tvDrawerCount.setText("");
             tvDrawerCount.setTextColor(0xFFF6D98E);
-            tvDrawerCount.setTextSize(10.5f);
+            tvDrawerCount.setTextSize(11f);
             tvDrawerCount.setTypeface(Typeface.DEFAULT_BOLD);
             rHdr.addView(tvDrawerCount);
             rightPane.addView(rHdr);
@@ -660,7 +660,7 @@ public class PlayerActivity extends AppCompatActivity {
             TextView tvHint = new TextView(this);
             tvHint.setText("◀ Categorias  ·  OK Assistir  ·  ▶ Fechar");
             tvHint.setTextColor(0xFF7D879A);
-            tvHint.setTextSize(10.5f);
+            tvHint.setTextSize(11f);
             tvHint.setPadding(0, dp(2), 0, dp(10));
             rightPane.addView(tvHint);
 
@@ -741,7 +741,7 @@ public class PlayerActivity extends AppCompatActivity {
             zTop.addView(tvZapTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             tvZapQual = new TextView(this);
-            tvZapQual.setTextSize(10f);
+            tvZapQual.setTextSize(11f);
             tvZapQual.setTypeface(Typeface.DEFAULT_BOLD);
             tvZapQual.setPadding(dp(7), dp(2), dp(7), dp(2));
             GradientDrawable zqBg = new GradientDrawable();
@@ -756,7 +756,7 @@ public class PlayerActivity extends AppCompatActivity {
             TextView tvZapLive = new TextView(this);
             tvZapLive.setText("● AO VIVO");
             tvZapLive.setTextColor(0xFF34D399);
-            tvZapLive.setTextSize(9.5f);
+            tvZapLive.setTextSize(11f);
             tvZapLive.setTypeface(Typeface.DEFAULT_BOLD);
             LinearLayout.LayoutParams zlvlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             zlvlp.leftMargin = dp(10);
@@ -793,7 +793,7 @@ public class PlayerActivity extends AppCompatActivity {
                     }
                 }
                 List<String> rawGroups = db.getGroups(0);
-                boolean hideAdult = AdultContentFilter.isEnabled(this);
+                boolean hideAdult = AdultContentFilter.isEnabled(this) || ProfileManager.isKidsMode(this);
                 List<String> builtGroups = new ArrayList<>();
                 builtGroups.add(DRAWER_GRP_FAV);
                 builtGroups.add(DRAWER_GRP_REC);
@@ -898,11 +898,11 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
 
-    private Button makeHudBtn(String text, int tier) {
+    private TextView makeHudBtn(String text, int tier) {
         // tier: 2 = Primário Dourado, 1 = Secundário Vidro Obsidian, 0 = Utilitário Discreto
-        final Button b = new Button(this);
+        final TextView b = new TextView(this);
         b.setText(text);
-        b.setAllCaps(false);
+        b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
         b.setFocusable(true);
         b.setClickable(true);
@@ -2292,7 +2292,7 @@ public class PlayerActivity extends AppCompatActivity {
             TextView tvMono = new TextView(p.getContext());
             tvMono.setText("TV");
             tvMono.setTextColor(0xFFF6D98E);
-            tvMono.setTextSize(9.5f);
+            tvMono.setTextSize(11f);
             tvMono.setTypeface(Typeface.DEFAULT_BOLD);
             tvMono.setGravity(Gravity.CENTER);
             logoBox.addView(tvMono, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -2316,7 +2316,7 @@ public class PlayerActivity extends AppCompatActivity {
             col.addView(tvName);
 
             TextView tvEpg = new TextView(p.getContext());
-            tvEpg.setTextSize(10.5f);
+            tvEpg.setTextSize(11f);
             tvEpg.setSingleLine(true);
             tvEpg.setEllipsize(TextUtils.TruncateAt.END);
             col.addView(tvEpg);
@@ -2324,7 +2324,7 @@ public class PlayerActivity extends AppCompatActivity {
             row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView tvQual = new TextView(p.getContext());
-            tvQual.setTextSize(9f);
+            tvQual.setTextSize(11f);
             tvQual.setTypeface(Typeface.DEFAULT_BOLD);
             tvQual.setPadding(dp(6), dp(2), dp(6), dp(2));
             GradientDrawable qb = new GradientDrawable();
@@ -2339,7 +2339,7 @@ public class PlayerActivity extends AppCompatActivity {
             TextView tvDot = new TextView(p.getContext());
             tvDot.setText("●");
             tvDot.setTextColor(0xFF34D399);
-            tvDot.setTextSize(10f);
+            tvDot.setTextSize(11f);
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             dlp.leftMargin = dp(6);
             row.addView(tvDot, dlp);

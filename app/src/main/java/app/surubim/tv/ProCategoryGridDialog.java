@@ -54,6 +54,7 @@ public class ProCategoryGridDialog {
         root.addView(buildEditorialHeader(act, "CATÁLOGO SURUBIM", title, "", dlg));
 
         ScrollView scroll = new ScrollView(act);
+        scroll.setFocusable(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipChildren(true);
         scroll.setClipToPadding(true);
@@ -181,6 +182,7 @@ public class ProCategoryGridDialog {
         root.addView(buildEditorialHeader(act, "SUA SELEÇÃO", title, items.size() + (items.size() == 1 ? " título" : " títulos"), dlg));
 
         ScrollView scroll = new ScrollView(act);
+        scroll.setFocusable(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipChildren(true);
         scroll.setClipToPadding(true);
@@ -320,7 +322,7 @@ public class ProCategoryGridDialog {
         TextView tvEye = new TextView(act);
         tvEye.setText(eyebrow);
         tvEye.setTextColor(Color.parseColor("#E5B85C"));
-        tvEye.setTextSize(10f);
+        tvEye.setTextSize(11f);
         tvEye.setLetterSpacing(0.18f);
         tvEye.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         titleCol.addView(tvEye);

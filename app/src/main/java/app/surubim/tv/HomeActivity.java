@@ -1,6 +1,5 @@
 package app.surubim.tv;
 
-import android.app.AlertDialog;
 import android.view.WindowManager;
 import android.view.Window;
 import android.graphics.drawable.GradientDrawable;
@@ -58,16 +57,13 @@ public class HomeActivity extends AppCompatActivity {
     private FrameLayout introOverlayView;
     public static void markIntroShown() { introShown = true; }
     public static void resetSessionFlags() { introShown = false; profilePickedThisSession = false; expiryRemindedThisSession = false; }
-    private FrameLayout btnProfileTop;
-    private ProfilePickerHelper.AvatarCrestView topAvatarView;
     private ProSidebarView proSidebar;
     private ProCinemaHomeHelper proHome;
     private ProSearchDialog.EmbeddedController proSearchCtrl;
     private FrameLayout proSearchHost;
     private String lastNonSearchTab = "home";
-    private TextView tvClock, tvNotice, tvActionHint;
+    private TextView tvClock, tvNotice;
     private View firstTile;
-    private LinearLayout continueSection, continueRow;
     private long lastBackMs = 0;
     private volatile boolean isResumedForeground = false;
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
@@ -501,12 +497,7 @@ public class HomeActivity extends AppCompatActivity {
         ic.setImageResource(iconRes);
         btn.addView(ic, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
 
-        btn.setOnFocusChangeListener((v, has) -> {
-            if (tvActionHint != null) {
-                if (has) tvActionHint.setText(label);
-                else if (label.equals(tvActionHint.getText().toString())) tvActionHint.setText("");
-            }
-        });
+
         btn.setOnClickListener(v -> action.run());
         return btn;
     }
@@ -678,117 +669,13 @@ public class HomeActivity extends AppCompatActivity {
         }
     }
 
-    private void showTvUpdateDialog(final long code, String name, final String url) {
-        if (!isResumedForeground || isFinishing() || isDestroyed()) return;
-        Runnable snooze = () -> ApiClient.prefs(this).edit()
-                .putLong("tv_upd_skip", code)
-                .putLong("tv_upd_until", System.currentTimeMillis() + 24L * 3600L * 1000L).apply();
-        ProCinemaDialog.showConfirm(
-                this,
-                "ATUALIZAÇÃO",
-                "Atualização disponível",
-                "Nova versão do Surubim TV Pro" + (name.isEmpty() ? "" : " (" + name + ")") + " pronta para instalar direto pelo app.",
-                "Baixar e instalar",
-                () -> {
-                    snooze.run();
-                    AppUpdater.downloadAndInstall(this, url, name);
-                },
-                "Depois",
-                snooze
-        );
-    }
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
     private void refreshContinueWatching() {
-        if (proHome != null) { proHome.refreshContinueOnlyAsync(); return; }
-        if (continueSection == null || continueRow == null) return;
-        AppExecutors.io(() -> {
-            List<CatalogDb.Item> rawCw = CatalogDb.get(this).getContinueWatching(10);
-            final List<CatalogDb.Item> items = new ArrayList<>();
-            boolean hideAd = AdultContentFilter.isEnabled(this);
-            for (CatalogDb.Item ci : rawCw) {
-                if (!hideAd || !AdultContentFilter.isAdultItem(ci)) items.add(ci);
-            }
-            final long[] times = new long[items.size()];
-            for (int i = 0; i < items.size(); i++) {
-                times[i] = CatalogDb.get(this).getProgress(items.get(i).url);
-            }
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || continueSection == null || continueRow == null) return;
-                continueRow.removeAllViews();
-                if (items.isEmpty()) {
-                    continueSection.setVisibility(View.GONE);
-                    return;
-                }
-                continueSection.setVisibility(View.VISIBLE);
-                for (int i = 0; i < items.size(); i++) {
-                    final CatalogDb.Item it = items.get(i);
-                    final long posMs = times[i];
-                    LinearLayout card = new LinearLayout(this);
-                    card.setOrientation(LinearLayout.VERTICAL);
-                    card.setPadding(dp(16), dp(12), dp(16), dp(12));
-                    card.setFocusable(true);
-                    card.setClickable(true);
-                    card.setLongClickable(true);
-                    card.setBackground(makeContinueCardBg());
-                    if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
-
-                    TextView tag = new TextView(this);
-                    tag.setText(it.type == 2 ? "SÉRIE" : (it.type == 0 ? "AO VIVO" : "FILME"));
-                    tag.setTextColor(Color.parseColor("#C9A253"));
-                    tag.setTextSize(9.5f);
-                    tag.setLetterSpacing(0.14f);
-                    tag.setTypeface(Typeface.DEFAULT_BOLD);
-                    card.addView(tag);
-
-                    TextView nm = new TextView(this);
-                    nm.setText(it.name != null ? it.name : "Vídeo");
-                    nm.setTextColor(Color.parseColor("#F4F6FA"));
-                    nm.setTextSize(13.5f);
-                    nm.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                    nm.setMaxLines(1);
-                    nm.setEllipsize(TextUtils.TruncateAt.END);
-                    nm.setPadding(0, dp(2), 0, dp(3));
-                    card.addView(nm);
-
-                    TextView sub = new TextView(this);
-                    sub.setText(posMs > 0 ? ("Retomar em " + fmtShortTime(posMs)) : "Continuar agora");
-                    sub.setTextColor(Color.parseColor("#8A94A6"));
-                    sub.setTextSize(11.5f);
-                    card.addView(sub);
-
-                    card.setOnClickListener(v -> openContinueItem(it));
-                    card.setOnLongClickListener(v -> {
-                        showContinueOptionsDialog(it);
-                        return true;
-                    });
-
-                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(228), ViewGroup.LayoutParams.WRAP_CONTENT);
-                    if (i > 0) clp.leftMargin = dp(12);
-                    continueRow.addView(card, clp);
-                }
-            });
-        });
-    }
-
-    private StateListDrawable makeContinueCardBg() {
-        GradientDrawable focused = new GradientDrawable();
-        focused.setColor(Color.parseColor("#1C1A15"));
-        focused.setCornerRadius(dp(14));
-        focused.setStroke(dp(2), Color.parseColor("#D9A441"));
-
-        GradientDrawable normal = new GradientDrawable();
-        normal.setColor(Color.parseColor("#0E121B"));
-        normal.setCornerRadius(dp(14));
-        normal.setStroke(dp(2), Color.parseColor("#171D2B"));
-
-        StateListDrawable sld = new StateListDrawable();
-        sld.addState(new int[]{ android.R.attr.state_focused }, focused);
-        sld.addState(new int[]{}, normal);
-        return sld;
+        if (proHome != null) proHome.refreshContinueOnlyAsync();
     }
 
     private void openContinueItem(CatalogDb.Item it) {
@@ -909,7 +796,7 @@ public class HomeActivity extends AppCompatActivity {
         TextView tvEye = new TextView(this);
         tvEye.setText("OPÇÕES DO TÍTULO");
         tvEye.setTextColor(Color.parseColor("#E5B85C"));
-        tvEye.setTextSize(10f);
+        tvEye.setTextSize(11f);
         tvEye.setLetterSpacing(0.18f);
         tvEye.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         box.addView(tvEye);
@@ -998,30 +885,6 @@ public class HomeActivity extends AppCompatActivity {
         btnResume.requestFocus();
     }
 
-    private Button makeDialogOptionBtn(String text, String textColorHex) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.parseColor(textColorHex));
-        b.setTextSize(14f);
-        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        b.setPadding(dp(16), 0, dp(16), 0);
-        b.setFocusable(true);
-        if (Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
-        GradientDrawable foc = new GradientDrawable();
-        foc.setColor(Color.parseColor("#1B263C"));
-        foc.setCornerRadius(dp(12));
-        foc.setStroke(dp(2), Color.parseColor("#D9A441"));
-        GradientDrawable norm = new GradientDrawable();
-        norm.setColor(Color.parseColor("#131B2C"));
-        norm.setCornerRadius(dp(12));
-        norm.setStroke(dp(2), Color.parseColor("#222E44"));
-        StateListDrawable sld = new StateListDrawable();
-        sld.addState(new int[]{ android.R.attr.state_focused }, foc);
-        sld.addState(new int[]{}, norm);
-        b.setBackground(sld);
-        return b;
-    }
 
     private String fmtShortTime(long ms) {
         long sec = Math.max(0L, ms / 1000L);
@@ -1232,16 +1095,6 @@ public class HomeActivity extends AppCompatActivity {
     private void refreshProfileBadge() {
         ProfileManager.Profile apPro = ProfileManager.getActiveDisplayProfile(this);
         if (proSidebar != null) proSidebar.updateProfile(apPro);
-        if (btnProfileTop == null || topAvatarView == null) return;
-        ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(this);
-        if (ap != null) {
-            topAvatarView.update(ap.color, ap.name, ap.avatar);
-            if (proSidebar != null) proSidebar.updateProfile(ap);
-            btnProfileTop.setVisibility(View.VISIBLE);
-        } else {
-            btnProfileTop.setVisibility(View.GONE);
-            if (proSidebar != null) proSidebar.updateProfile(null);
-        }
     }
 
     private void maybeShowProfilePicker() {

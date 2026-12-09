@@ -225,6 +225,7 @@ public class SeriesActivity extends AppCompatActivity {
         similarSection.addView(simHdr);
 
         HorizontalScrollView simScroll = new HorizontalScrollView(this);
+        simScroll.setFocusable(false);
         simScroll.setHorizontalScrollBarEnabled(false);
         simScroll.setClipChildren(false);
         simScroll.setClipToPadding(false);
@@ -238,6 +239,7 @@ public class SeriesActivity extends AppCompatActivity {
         col.addView(similarSection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView detailScroll = new ScrollView(this);
+        detailScroll.setFocusable(false);
         detailScroll.setVerticalScrollBarEnabled(false);
         detailScroll.setClipChildren(false);
         detailScroll.setClipToPadding(false);
@@ -491,7 +493,7 @@ public class SeriesActivity extends AppCompatActivity {
         TextView eye = new TextView(this);
         eye.setText("TEMPORADAS & EPISÓDIOS");
         eye.setTextColor(Color.parseColor("#E5B85C"));
-        eye.setTextSize(10.5f);
+        eye.setTextSize(11f);
         eye.setLetterSpacing(0.18f);
         eye.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         titleBox.addView(eye);
@@ -534,6 +536,7 @@ public class SeriesActivity extends AppCompatActivity {
 
         // --- COLUNA ESQUERDA: TEMPORADAS ---
         ScrollView sScroll = new ScrollView(this);
+        sScroll.setFocusable(false);
         sScroll.setVerticalScrollBarEnabled(false);
         sScroll.setClipChildren(false);
         sScroll.setClipToPadding(false);
@@ -547,6 +550,7 @@ public class SeriesActivity extends AppCompatActivity {
 
         // --- COLUNA DIREITA: EPISÓDIOS ---
         ScrollView epScroll = new ScrollView(this);
+        epScroll.setFocusable(false);
         epScroll.setVerticalScrollBarEnabled(false);
         epScroll.setClipChildren(false);
         epScroll.setClipToPadding(false);
@@ -640,7 +644,7 @@ public class SeriesActivity extends AppCompatActivity {
                 TextView badge = new TextView(this);
                 badge.setText(String.format(Locale.US, "E%02d", epNum));
                 badge.setTextColor(Color.parseColor("#F4D58D"));
-                badge.setTextSize(10.5f);
+                badge.setTextSize(11f);
                 badge.setLetterSpacing(0.06f);
                 badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 badge.setPadding(dp(7), dp(2), dp(7), dp(2));
