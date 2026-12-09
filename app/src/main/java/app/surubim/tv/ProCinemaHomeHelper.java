@@ -298,35 +298,7 @@ public class ProCinemaHomeHelper {
         heroImgClip.addView(heroImgLayer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Degradê esquerdo ultra-suave acoplado à imagem (evita costura no modo compacto sem escurecer o Hero)
-        View imgLeftFeather = new View(act);
-        imgLeftFeather.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{
-                        Color.parseColor("#3405070C"),
-                        Color.parseColor("#1605070C"),
-                        Color.parseColor("#0005070C")
-                }
-        ));
-        heroImgClip.addView(imgLeftFeather, new FrameLayout.LayoutParams(
-                Math.round(screenWidthPx * 0.24f),
-                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
-
-        // Degradê inferior acoplado à própria imagem: funde suavemente na base com as fileiras
-        View imgBotFeather = new View(act);
-        imgBotFeather.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#F205070C"),
-                        Color.parseColor("#A605070C"),
-                        Color.parseColor("#3805070C"),
-                        Color.parseColor("#0005070C")
-                }
-        ));
-        heroImgClip.addView(imgBotFeather, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(heroCompactH * 0.78f), Gravity.BOTTOM));
+        // Sem camadas duplicadas dentro de heroImgClip: leftGrad e botGrad únicos preservam nitidez total do banner
 
         // Sombra bem sutil no topo para acabamento cinematográfico
         View imgTopFeather = new View(act);
@@ -368,22 +340,20 @@ public class ProCinemaHomeHelper {
         heroStage.addView(ambientGlowView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Degradê inferior amplo em 7 níveis com base sólida #FF05070C: dissolve imagem + Ambient Glow sem nenhuma linha de corte!
+        // Degradê inferior único e leve: funde com as fileiras sem tampar o banner com borrão preto
         View botGrad = new View(act);
         botGrad.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
                         Color.parseColor("#FF05070C"),
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#FA05070C"),
-                        Color.parseColor("#E005070C"),
-                        Color.parseColor("#9C05070C"),
-                        Color.parseColor("#4405070C"),
+                        Color.parseColor("#C405070C"),
+                        Color.parseColor("#6A05070C"),
+                        Color.parseColor("#2005070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroStage.addView(botGrad, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroCompactH * 0.85f), Gravity.BOTTOM));
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroCompactH * 0.44f), Gravity.BOTTOM));
 
         heroInfoBox = new LinearLayout(act);
         LinearLayout heroInfo = heroInfoBox;
@@ -771,7 +741,7 @@ public class ProCinemaHomeHelper {
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.GONE);
             if (dotsRow != null) dotsRow.setVisibility(View.GONE);
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
-            if (heroInfoBox != null) heroInfoBox.setPadding(dp(82), dp(12), dp(36), dp(14));
+            if (heroInfoBox != null) heroInfoBox.setPadding(dp(82), dp(12), dp(36), dp(10));
             if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
                 ivHeroLogo.getLayoutParams().width = dp(240);
                 ivHeroLogo.getLayoutParams().height = dp(56);
@@ -797,7 +767,7 @@ public class ProCinemaHomeHelper {
         }
 
         final int fullW = Math.max(dp(400), screenWidthPx);
-        final int compactW = Math.round(fullW * 0.76f);
+        final int compactW = fullW;
         final int startW = (heroImgClip != null && heroImgClip.getWidth() > 0) ? heroImgClip.getWidth() : (compact ? fullW : compactW);
         final int endW = compact ? compactW : fullW;
         if (heroImgClip != null && heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
@@ -1367,7 +1337,7 @@ public class ProCinemaHomeHelper {
             while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
             BitmapFactory.Options o2 = new BitmapFactory.Options();
             o2.inSampleSize = inSample;
-            o2.inPreferredConfig = Bitmap.Config.RGB_565;
+            o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
             return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
         } catch (OutOfMemoryError oom) {
             HD_CACHE.evictAll();
@@ -1966,7 +1936,7 @@ public class ProCinemaHomeHelper {
     private static final String[][] HERO_MOVIE_BLOCKBUSTERS = {
             {"Deadpool & Wolverine", "Deadpool e Wolverine", "Deadpool"},
             {"Avatar: O Caminho da Água", "Avatar: O Caminho da Agua", "Avatar 2", "Avatar: The Way of Water"},
-            {"Homem-Aranha: Sem Volta", "Homem Aranha: Sem Volta", "Spider-Man: No Way Home", "Sem Volta Para Casa"},
+            {"Homem-Aranha: Um Novo Dia", "Homem Aranha: Um Novo Dia", "Spider-Man: Brand New Day"},
             {"Duna: Parte Dois", "Dune: Part Two", "Duna 2"},
             {"Divertida Mente 2", "Inside Out 2"},
             {"Vingadores: Ultimato", "Vingadores: Guerra Infinita", "Avengers: Endgame"},
