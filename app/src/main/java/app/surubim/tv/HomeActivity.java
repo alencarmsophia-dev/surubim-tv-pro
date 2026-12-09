@@ -138,6 +138,33 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && proHome != null && (proSearchHost == null || proSearchHost.getVisibility() != View.VISIBLE)
+                && (proSidebar == null || !proSidebar.hasFocus())) {
+            proHome.ensureHeroFocusIfAtTop();
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (event != null && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+            int kc = event.getKeyCode();
+            if (kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT || kc == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+                    || kc == android.view.KeyEvent.KEYCODE_DPAD_DOWN || kc == android.view.KeyEvent.KEYCODE_DPAD_UP) {
+                boolean searchOpen = (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE);
+                boolean sidebarFocused = (proSidebar != null && proSidebar.hasFocus());
+                boolean introOpen = (introOverlayView != null && introOverlayView.getVisibility() == View.VISIBLE);
+                if (!searchOpen && !sidebarFocused && !introOpen && proHome != null
+                        && !proHome.isStageCompact() && !proHome.isHeroFocused() && !proHome.isRowsFocused()) {
+                    if (proHome.handleHeroKeyWhenFocusLost(kc)) return true;
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     protected void onDestroy() {
         if (proHome != null) proHome.destroy();
         if (proSearchCtrl != null) proSearchCtrl.destroy();

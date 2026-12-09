@@ -238,7 +238,7 @@ public class ProCinemaHomeHelper {
         rowsScroll = new CinemaScrollView(act);
         rowsScroll.setVerticalScrollBarEnabled(false);
         rowsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        rowsScroll.setBackgroundColor(Color.parseColor("#05070C"));
+        rowsScroll.setBackgroundColor(Color.TRANSPARENT);
         rowsScroll.setClipChildren(true);
         rowsScroll.setClipToPadding(true);
         rowsScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
@@ -250,7 +250,7 @@ public class ProCinemaHomeHelper {
 
         rowsContainer = new LinearLayout(act);
         rowsContainer.setOrientation(LinearLayout.VERTICAL);
-        rowsContainer.setBackgroundColor(Color.parseColor("#05070C"));
+        rowsContainer.setBackgroundColor(Color.TRANSPARENT);
         rowsContainer.setClipChildren(false);
         rowsContainer.setClipToPadding(false);
         rowsContainer.setPadding(0, 0, 0, dp(56));
@@ -340,20 +340,22 @@ public class ProCinemaHomeHelper {
         heroStage.addView(ambientGlowView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Degradê inferior único e leve: funde com as fileiras sem tampar o banner com borrão preto
+        // Degradê inferior contínuo em 7 níveis: chega a #FF05070C antes da base do palco, fundindo sem nenhuma linha
         View botGrad = new View(act);
         botGrad.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
                         Color.parseColor("#FF05070C"),
-                        Color.parseColor("#C405070C"),
-                        Color.parseColor("#6A05070C"),
-                        Color.parseColor("#2005070C"),
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#EE05070C"),
+                        Color.parseColor("#B405070C"),
+                        Color.parseColor("#6605070C"),
+                        Color.parseColor("#2205070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroStage.addView(botGrad, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroCompactH * 0.44f), Gravity.BOTTOM));
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroCompactH * 0.62f), Gravity.BOTTOM));
 
         heroInfoBox = new LinearLayout(act);
         LinearLayout heroInfo = heroInfoBox;
@@ -438,6 +440,13 @@ public class ProCinemaHomeHelper {
                 }
                 return handleLeftToSidebar(v, keyCode, ev);
             }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                if (v == btnHeroPlay && btnHeroDetails != null && btnHeroDetails.getVisibility() == View.VISIBLE) {
+                    btnHeroDetails.requestFocus();
+                    return true;
+                }
+                if (v == btnHeroDetails) return true;
+            }
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (v == btnHeroDetails && btnHeroPlay != null && btnHeroPlay.getVisibility() == View.VISIBLE) {
                     btnHeroPlay.requestFocus();
@@ -495,7 +504,7 @@ public class ProCinemaHomeHelper {
         // ==================== FILEIRAS COM CAIXAS MAIORES E ZERO POLUIÇÃO ====================
         LinearLayout shelvesWrap = new LinearLayout(act);
         shelvesWrap.setOrientation(LinearLayout.VERTICAL);
-        shelvesWrap.setBackgroundColor(Color.parseColor("#05070C"));
+        shelvesWrap.setBackgroundColor(Color.TRANSPARENT);
         shelvesWrap.setPadding(dp(76), dp(6), dp(40), dp(64));
         shelvesWrap.setClipChildren(false);
         shelvesWrap.setClipToPadding(false);
@@ -558,7 +567,7 @@ public class ProCinemaHomeHelper {
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         scrollLp.leftMargin = 0;
-        scrollLp.topMargin = heroExpandedH - dp(8);
+        scrollLp.topMargin = heroExpandedH - dp(14);
         rootStage.addView(rowsScroll, scrollLp);
 
         // Pílula discreta de sync em segundo plano
@@ -677,18 +686,21 @@ public class ProCinemaHomeHelper {
         }
         initialRevealDone = true;
         minLoaderUntilMs = 0L;
+        final Runnable unlockAndFocusHero = () -> {
+            if (act.isFinishing() || act.isDestroyed()) return;
+            if (syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE) {
+                if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            }
+            ensureHeroFocusIfAtTop();
+        };
         if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) {
             initialLoaderOverlay.animate().alpha(0f).setDuration(380L).setInterpolator(smoothInterp).withEndAction(() -> {
                 initialLoaderOverlay.setVisibility(View.GONE);
-                if (syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE) {
-                    if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-                    if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-                }
-                boolean alreadyInRows = userNavigatedRows || (rowsScroll != null && rowsScroll.hasFocus());
-                if (!alreadyInRows && (syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE) && btnHeroPlay != null) {
-                    btnHeroPlay.requestFocus();
-                }
+                unlockAndFocusHero.run();
             }).start();
+        } else {
+            unlockAndFocusHero.run();
         }
     }
 
@@ -790,7 +802,7 @@ public class ProCinemaHomeHelper {
                 heroImgClip.requestLayout();
             }
             if (rowsScroll != null && rowsScroll.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                ((FrameLayout.LayoutParams) rowsScroll.getLayoutParams()).topMargin = valH - dp(8);
+                ((FrameLayout.LayoutParams) rowsScroll.getLayoutParams()).topMargin = valH - dp(14);
                 rowsScroll.requestLayout();
             }
         });
@@ -816,6 +828,63 @@ public class ProCinemaHomeHelper {
 
     public boolean isStageCompact() {
         return stageCompact;
+    }
+
+    public boolean isHeroFocused() {
+        return (btnHeroPlay != null && btnHeroPlay.hasFocus())
+                || (btnHeroDetails != null && btnHeroDetails.hasFocus());
+    }
+
+    public boolean isRowsFocused() {
+        return rowsScroll != null && rowsScroll.hasFocus();
+    }
+
+    public void ensureHeroFocusIfAtTop() {
+        if (act.isFinishing() || act.isDestroyed()) return;
+        if (stageCompact || userNavigatedRows) return;
+        if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) return;
+        if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) return;
+        if (isRowsFocused() || isHeroFocused()) return;
+        if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (btnHeroPlay != null && btnHeroPlay.getVisibility() == View.VISIBLE) {
+            btnHeroPlay.post(() -> {
+                if (!act.isFinishing() && !act.isDestroyed() && !stageCompact && !userNavigatedRows
+                        && !isRowsFocused() && !isHeroFocused() && btnHeroPlay != null) {
+                    btnHeroPlay.requestFocus();
+                }
+            });
+        }
+    }
+
+    public boolean handleHeroKeyWhenFocusLost(int keyCode) {
+        if (stageCompact || userNavigatedRows || isRowsFocused()) return false;
+        if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) return false;
+        if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) return false;
+        if (btnHeroPlay != null && btnHeroPlay.getVisibility() == View.VISIBLE) {
+            if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            btnHeroPlay.requestFocus();
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (heroItems.size() > 1) stepHero(1);
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+            if (heroItems.size() > 1 && heroIdx > 0) {
+                stepHero(-1);
+                return true;
+            }
+            if (cb != null) cb.onFocusSidebar();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            focusFirstShelfCard();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            return true;
+        }
+        return false;
     }
 
     public void expandHeroAndFocusPlay() {
