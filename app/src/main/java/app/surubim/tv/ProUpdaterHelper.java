@@ -64,11 +64,11 @@ public class ProUpdaterHelper {
             c.setInstanceFollowRedirects(true);
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android TV) SurubimTVPro");
             if (c.getResponseCode() != 200) return "";
-            StringBuilder sb = new StringBuilder(8192);
+            StringBuilder sb = new StringBuilder(20480);
             try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                char[] buf = new char[2048];
+                char[] buf = new char[4096];
                 int n;
-                while ((n = br.read(buf)) > 0 && sb.length() < 12288) {
+                while ((n = br.read(buf)) > 0 && sb.length() < 49152) {
                     sb.append(buf, 0, n);
                     if (sb.indexOf("</title>") >= 0 || sb.indexOf("</TITLE>") >= 0) break;
                 }
