@@ -931,7 +931,7 @@ public class ProCinemaHomeHelper {
             return;
         }
         final int mySeq = ++stageSwapSeq;
-        final String hdUrl = backdropUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
+        final String hdUrl = backdropUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280").replace("/t/p/w300", "/t/p/w1280");
 
         final Runnable applyBmp = () -> {
             if (mySeq != stageSwapSeq || act.isFinishing() || act.isDestroyed()) return;
@@ -1401,7 +1401,7 @@ public class ProCinemaHomeHelper {
             if (onLoaded != null) onLoaded.run();
             return;
         }
-        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
+        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280").replace("/t/p/w300", "/t/p/w1280");
         target.setTag(hdUrl);
 
         Bitmap cached = HD_CACHE.get(hdUrl);
@@ -1674,7 +1674,7 @@ public class ProCinemaHomeHelper {
 
     private void prefetchHdIntoCache(final String rawUrl) {
         if (rawUrl == null || rawUrl.isEmpty()) return;
-        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
+        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280").replace("/t/p/w300", "/t/p/w1280");
         if (HD_CACHE.get(hdUrl) != null) return;
         if (!HD_IN_FLIGHT.add(hdUrl)) return;
         AppExecutors.io(() -> {
@@ -1924,6 +1924,243 @@ public class ProCinemaHomeHelper {
         });
     }
 
+    // ==================== CURADORIA CINEMA HERO (BLOCKBUSTERS & LANÇAMENTOS HD) ====================
+    private static final String[][] HERO_MOVIE_BLOCKBUSTERS = {
+            {"Deadpool & Wolverine", "Deadpool e Wolverine", "Deadpool"},
+            {"Avatar: O Caminho da Água", "Avatar: O Caminho da Agua", "Avatar 2", "Avatar: The Way of Water"},
+            {"Homem-Aranha: Sem Volta", "Homem Aranha: Sem Volta", "Spider-Man: No Way Home", "Sem Volta Para Casa"},
+            {"Duna: Parte Dois", "Dune: Part Two", "Duna 2"},
+            {"Divertida Mente 2", "Inside Out 2"},
+            {"Vingadores: Ultimato", "Vingadores: Guerra Infinita", "Avengers: Endgame"},
+            {"Gladiador II", "Gladiador 2", "Gladiator II"},
+            {"Top Gun: Maverick"},
+            {"John Wick 4", "John Wick: Baba Yaga"},
+            {"Oppenheimer"},
+            {"Sonic 3"},
+            {"Moana 2"},
+            {"Mufasa"},
+            {"Wicked"},
+            {"Batman", "The Batman"},
+            {"Venom: A Última Rodada", "Venom: A Ultima Rodada"},
+            {"Godzilla e Kong", "Godzilla x Kong"},
+            {"Planeta dos Macacos: O Reinado", "Kingdom of the Planet of the Apes"},
+            {"Guardiões da Galáxia Vol. 3", "Guardioes da Galaxia 3"},
+            {"Super Mario Bros"},
+            {"Velozes e Furiosos 10", "Velozes & Furiosos 10", "Fast X"},
+            {"Missão: Impossível", "Missao Impossivel"},
+            {"Capitão América: Admirável Mundo Novo", "Capitao America: Admiravel Mundo Novo"},
+            {"Quarteto Fantástico", "Quarteto Fantastico"},
+            {"Superman"},
+            {"Thunderbolts"},
+            {"Interestelar", "Interstellar"},
+            {"Pantera Negra: Wakanda", "Black Panther: Wakanda"}
+    };
+
+    private static final String[][] HERO_SERIES_BLOCKBUSTERS = {
+            {"The Last of Us"},
+            {"A Casa do Dragão", "A Casa do Dragao", "House of the Dragon"},
+            {"Stranger Things"},
+            {"Round 6", "Squid Game"},
+            {"Wandinha", "Wednesday"},
+            {"The Boys"},
+            {"Fallout"},
+            {"Pinguim", "The Penguin"},
+            {"Ruptura", "Severance"},
+            {"Reacher"},
+            {"Arcane"},
+            {"Game of Thrones"},
+            {"Breaking Bad"},
+            {"O Mandaloriano", "The Mandalorian"},
+            {"Loki"},
+            {"One Piece"}
+    };
+
+    private static final String[][] HERO_KIDS_BLOCKBUSTERS = {
+            {"Divertida Mente 2", "Inside Out 2"},
+            {"Moana 2"},
+            {"Super Mario Bros"},
+            {"Sonic 3"},
+            {"Robô Selvagem", "Robo Selvagem", "The Wild Robot"},
+            {"Kung Fu Panda 4"},
+            {"Meu Malvado Favorito 4"},
+            {"Homem-Aranha: Através do Aranhaverso", "Aranhaverso"},
+            {"Encanto"},
+            {"Frozen 2"},
+            {"Toy Story 4"},
+            {"Elementos", "Elemental"},
+            {"Garfield"},
+            {"Patrulha Canina"}
+    };
+
+    private static boolean isLowQualityHeroCandidate(CatalogDb.Item it) {
+        if (it == null || it.name == null) return true;
+        String low = it.name.toLowerCase(Locale.ROOT);
+        if (low.contains("hdcam") || low.contains(" cam ") || low.endsWith(" cam") || low.contains("(cam)")
+                || low.contains("[cam]") || low.contains("telesync") || low.contains("hdts")
+                || low.contains(" ts ") || low.contains("(ts)") || low.contains("[ts]")
+                || low.contains("screener") || low.contains("telecine") || low.contains("xxx")
+                || low.contains("18+") || low.contains("trailer") || low.contains("making of")) {
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isOldTitleYear(String title) {
+        if (title == null) return false;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:^|[^0-9])(19[0-9]{2}|20[0-1][0-9])(?:[^0-9]|$)").matcher(title);
+        if (m.find()) {
+            try {
+                int y = Integer.parseInt(m.group(1));
+                return y < 2020;
+            } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
+    private static int scoreHeroCandidate(CatalogDb.Item it) {
+        if (it == null || it.name == null) return -100;
+        String low = it.name.toLowerCase(Locale.ROOT);
+        String grp = it.grp != null ? it.grp.toLowerCase(Locale.ROOT) : "";
+        int score = 0;
+        if (low.contains("4k") || low.contains("uhd") || grp.contains("4k") || grp.contains("uhd")) score += 20;
+        if (low.contains("fhd") || low.contains("1080") || grp.contains("fhd")) score += 10;
+        if (low.contains("dub") || grp.contains("dub")) score += 8;
+        if (low.contains("leg") && !low.contains("dub")) score -= 6;
+        if (grp.contains("lança") || grp.contains("lanca") || grp.contains("2026") || grp.contains("2025") || grp.contains("2024")) score += 12;
+        if (isOldTitleYear(it.name)) score -= 25;
+        return score;
+    }
+
+    private CatalogDb.Item findBestCatalogMatch(CatalogDb db, int type, String[] aliases, boolean kidsMode,
+                                                boolean hideAdult, LinkedHashSet<String> usedHero) {
+        CatalogDb.Item best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (String q : aliases) {
+            List<CatalogDb.Item> found = db.searchByType(type, q, 8);
+            if (found == null || found.isEmpty()) continue;
+            for (CatalogDb.Item cand : found) {
+                if (cand == null || isLowQualityHeroCandidate(cand)) continue;
+                if (kidsMode && !KidsContentFilter.isAllowed(cand)) continue;
+                if (hideAdult && AdultContentFilter.isAdultItem(cand)) continue;
+                String uid = itemUid(cand);
+                if (usedHero.contains(uid)) continue;
+                int sc = scoreHeroCandidate(cand);
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    best = cand;
+                }
+            }
+            if (best != null) break;
+        }
+        return best;
+    }
+
+    private void addRecentReleaseHeroCandidates(CatalogDb db, int type, int targetCount, boolean kidsMode,
+                                                boolean hideAdult, LinkedHashSet<String> usedHero,
+                                                List<CatalogDb.Item> out) {
+        if (out.size() >= targetCount) return;
+        List<String> groups = db.getGroups(type);
+        if (groups == null) return;
+        List<String> releaseGroups = new ArrayList<>();
+        for (String g : groups) {
+            if (g == null) continue;
+            if (kidsMode && !KidsContentFilter.isKidsGroupAllowed(g)) continue;
+            if (hideAdult && AdultContentFilter.isAdultGroup(g)) continue;
+            String gl = g.toLowerCase(Locale.ROOT);
+            if (gl.contains("lança") || gl.contains("lanca") || gl.contains("2026") || gl.contains("2025")
+                    || gl.contains("2024") || gl.contains("cinema") || gl.contains("estréia")
+                    || gl.contains("estreia") || gl.contains("4k") || gl.contains("destaque")) {
+                releaseGroups.add(g);
+            }
+        }
+        for (String rg : releaseGroups) {
+            List<CatalogDb.Item> page = db.queryPage(type, rg, 20, 0);
+            if (page == null) continue;
+            for (CatalogDb.Item it : page) {
+                if (it == null || isLowQualityHeroCandidate(it) || isOldTitleYear(it.name)) continue;
+                if (kidsMode && !KidsContentFilter.isAllowed(it)) continue;
+                if (hideAdult && AdultContentFilter.isAdultItem(it)) continue;
+                String uid = itemUid(it);
+                if (usedHero.add(uid)) {
+                    out.add(it);
+                    if (out.size() >= targetCount) return;
+                }
+            }
+        }
+    }
+
+    private List<CatalogDb.Item> pickBlockbusterHeroItems(CatalogDb db, int modeSnap, boolean kidsMode,
+                                                          List<CatalogDb.Item> fallbackMovies,
+                                                          List<CatalogDb.Item> fallbackSeries) {
+        final List<CatalogDb.Item> picked = new ArrayList<>();
+        final LinkedHashSet<String> usedHero = new LinkedHashSet<>();
+        final boolean hideAdult = !kidsMode && AdultContentFilter.isEnabled(act);
+
+        final int movieQuota = (modeSnap == MODE_SERIES) ? 0 : (modeSnap == MODE_MOVIES ? 6 : 4);
+        final int seriesQuota = (modeSnap == MODE_MOVIES) ? 0 : (modeSnap == MODE_SERIES ? 6 : 2);
+        final int totalQuota = 6;
+
+        // 1) Blockbusters famosos no catálogo real (Filmes)
+        if (movieQuota > 0) {
+            String[][] pool = kidsMode ? HERO_KIDS_BLOCKBUSTERS : HERO_MOVIE_BLOCKBUSTERS;
+            int addedM = 0;
+            for (String[] aliases : pool) {
+                if (addedM >= movieQuota) break;
+                CatalogDb.Item match = findBestCatalogMatch(db, 1, aliases, kidsMode, hideAdult, usedHero);
+                if (match != null && usedHero.add(itemUid(match))) {
+                    picked.add(match);
+                    addedM++;
+                }
+            }
+            if (addedM < movieQuota) {
+                addRecentReleaseHeroCandidates(db, 1, Math.min(totalQuota, picked.size() + (movieQuota - addedM)),
+                        kidsMode, hideAdult, usedHero, picked);
+            }
+        }
+
+        // 2) Séries famosas de prestígio (ou animações Kids)
+        if (seriesQuota > 0) {
+            String[][] pool = kidsMode ? HERO_KIDS_BLOCKBUSTERS : HERO_SERIES_BLOCKBUSTERS;
+            int addedS = 0;
+            for (String[] aliases : pool) {
+                if (addedS >= seriesQuota || picked.size() >= totalQuota) break;
+                CatalogDb.Item match = findBestCatalogMatch(db, 2, aliases, kidsMode, hideAdult, usedHero);
+                if (match != null && usedHero.add(itemUid(match))) {
+                    picked.add(match);
+                    addedS++;
+                }
+            }
+            if (addedS < seriesQuota && picked.size() < totalQuota) {
+                addRecentReleaseHeroCandidates(db, 2, Math.min(totalQuota, picked.size() + (seriesQuota - addedS)),
+                        kidsMode, hideAdult, usedHero, picked);
+            }
+        }
+
+        // 3) Se ainda faltarem slots, completa com lançamentos recentes modernos (sem filmes antigos)
+        if (picked.size() < totalQuota && modeSnap != MODE_SERIES) {
+            addRecentReleaseHeroCandidates(db, 1, totalQuota, kidsMode, hideAdult, usedHero, picked);
+        }
+        if (picked.size() < totalQuota && modeSnap != MODE_MOVIES) {
+            addRecentReleaseHeroCandidates(db, 2, totalQuota, kidsMode, hideAdult, usedHero, picked);
+        }
+
+        // 4) Fallback final seguro (prefere títulos modernos antes de qualquer outro)
+        List<CatalogDb.Item> fbAll = new ArrayList<>();
+        if (modeSnap != MODE_SERIES && fallbackMovies != null) fbAll.addAll(fallbackMovies);
+        if (modeSnap != MODE_MOVIES && fallbackSeries != null) fbAll.addAll(fallbackSeries);
+        for (CatalogDb.Item it : fbAll) {
+            if (picked.size() >= totalQuota) break;
+            if (it == null || isLowQualityHeroCandidate(it) || isOldTitleYear(it.name)) continue;
+            if (usedHero.add(itemUid(it))) picked.add(it);
+        }
+        for (CatalogDb.Item it : fbAll) {
+            if (picked.size() >= totalQuota) break;
+            if (it == null || isLowQualityHeroCandidate(it)) continue;
+            if (usedHero.add(itemUid(it))) picked.add(it);
+        }
+        return picked;
+    }
+
     public void loadRowsAsync() {
         if (autoImportRunning) return;
         final int modeSnap = currentMode;
@@ -1997,15 +2234,7 @@ public class ProCinemaHomeHelper {
                 }
             }
 
-            final List<CatalogDb.Item> featured = new ArrayList<>();
-            if (modeSnap != MODE_SERIES && !movies.isEmpty()) {
-                int lim = (modeSnap == MODE_MOVIES) ? 6 : 4;
-                for (int i = 0; i < Math.min(lim, movies.size()); i++) featured.add(movies.get(i));
-            }
-            if (modeSnap != MODE_MOVIES && !series.isEmpty()) {
-                int lim = (modeSnap == MODE_SERIES) ? 6 : 2;
-                for (int i = 0; i < Math.min(lim, series.size()); i++) featured.add(series.get(i));
-            }
+            final List<CatalogDb.Item> featured = pickBlockbusterHeroItems(db, modeSnap, kidsMode, movies, series);
 
             handler.post(() -> {
                 if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
@@ -3262,15 +3491,25 @@ public class ProCinemaHomeHelper {
                         modeWarmLoaded[modeSnap] = true;
                         revealInitialStageSmooth();
                     }
-                    // Pré-aquece todos os demais slides do Hero em disco/RAM para trocas sem engasgo
-                    for (int hi = 0; hi < heroItems.size(); hi++) {
+                    // Pré-aquece todos os demais slides do Hero em HD e remove slides sem backdrop real
+                    final List<CatalogDb.Item> snapshot = new ArrayList<>(heroItems);
+                    for (int hi = 0; hi < snapshot.size(); hi++) {
                         if (hi == attemptIdx) continue;
-                        final CatalogDb.Item hItem = heroItems.get(hi);
+                        final CatalogDb.Item hItem = snapshot.get(hi);
                         final String hTitle = CatalogDb.stripYear2000(
                                 hItem.type == 2 && hItem.seriesName != null && !hItem.seriesName.isEmpty() ? hItem.seriesName : hItem.name);
                         TmdbClient.prefetchTitleLogoAsync(act, hItem.type, hTitle, hItem.grp);
                         TmdbClient.fetchDetails(act, hItem.type, hTitle, hItem.grp, ent -> {
-                            if (ent != null && ent.backdrop != null && !ent.backdrop.isEmpty()) prefetchHdIntoCache(ent.backdrop);
+                            if (ent != null && ent.backdrop != null && !ent.backdrop.isEmpty()) {
+                                prefetchHdIntoCache(ent.backdrop);
+                            } else if (currentMode == modeSnap && loadEpoch == myEpoch && heroItems.size() > 1 && hItem != activeHeroItem) {
+                                int rmIdx = heroItems.indexOf(hItem);
+                                if (rmIdx >= 0) {
+                                    heroItems.remove(rmIdx);
+                                    if (heroIdx >= heroItems.size()) heroIdx = 0;
+                                    renderDots();
+                                }
+                            }
                         });
                     }
                 });
