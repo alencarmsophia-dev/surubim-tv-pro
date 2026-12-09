@@ -298,20 +298,18 @@ public class ProCinemaHomeHelper {
         heroImgClip.addView(heroImgLayer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Degradê esquerdo sutil: deixa a Hero respirar até a borda esquerda sem efeito de caixote preto
+        // Degradê esquerdo ultra-suave acoplado à imagem (evita costura no modo compacto sem escurecer o Hero)
         View imgLeftFeather = new View(act);
         imgLeftFeather.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
-                        Color.parseColor("#7805070C"),
-                        Color.parseColor("#4C05070C"),
-                        Color.parseColor("#2205070C"),
-                        Color.parseColor("#0805070C"),
+                        Color.parseColor("#3405070C"),
+                        Color.parseColor("#1605070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroImgClip.addView(imgLeftFeather, new FrameLayout.LayoutParams(
-                Math.round(screenWidthPx * 0.34f),
+                Math.round(screenWidthPx * 0.24f),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
         // Degradê inferior acoplado à própria imagem: funde suavemente na base com as fileiras
@@ -346,15 +344,15 @@ public class ProCinemaHomeHelper {
         leftGrad.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
-                        Color.parseColor("#B005070C"),
-                        Color.parseColor("#8405070C"),
-                        Color.parseColor("#4405070C"),
-                        Color.parseColor("#1405070C"),
+                        Color.parseColor("#9605070C"),
+                        Color.parseColor("#6E05070C"),
+                        Color.parseColor("#3805070C"),
+                        Color.parseColor("#1205070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroStage.addView(leftGrad, new FrameLayout.LayoutParams(
-                Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.54f),
+                Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.50f),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
         // Aura de Ambient Glow Cinematográfico (ABAIXO do degradê inferior para fusão 100% invisível sem corte retangular!)
@@ -391,7 +389,7 @@ public class ProCinemaHomeHelper {
         LinearLayout heroInfo = heroInfoBox;
         heroInfo.setOrientation(LinearLayout.VERTICAL);
         heroInfo.setGravity(Gravity.BOTTOM);
-        heroInfo.setPadding(dp(40), dp(20), dp(36), dp(22));
+        heroInfo.setPadding(dp(82), dp(20), dp(36), dp(22));
         heroInfo.setClipChildren(false);
         heroInfo.setClipToPadding(false);
 
@@ -520,7 +518,7 @@ public class ProCinemaHomeHelper {
         LinearLayout shelvesWrap = new LinearLayout(act);
         shelvesWrap.setOrientation(LinearLayout.VERTICAL);
         shelvesWrap.setBackgroundColor(Color.parseColor("#05070C"));
-        shelvesWrap.setPadding(dp(34), dp(6), dp(40), dp(64));
+        shelvesWrap.setPadding(dp(76), dp(6), dp(40), dp(64));
         shelvesWrap.setClipChildren(false);
         shelvesWrap.setClipToPadding(false);
 
@@ -576,12 +574,12 @@ public class ProCinemaHomeHelper {
         // Palco Hero FIXO no topo + Fileiras rolando abaixo com transição suave de altura (78% <-> 44%)
         FrameLayout.LayoutParams heroStageLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, heroExpandedH, Gravity.TOP);
-        heroStageLp.leftMargin = dp(62);
+        heroStageLp.leftMargin = 0;
         rootStage.addView(heroStage, heroStageLp);
 
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        scrollLp.leftMargin = dp(62);
+        scrollLp.leftMargin = 0;
         scrollLp.topMargin = heroExpandedH - dp(8);
         rootStage.addView(rowsScroll, scrollLp);
 
@@ -757,7 +755,7 @@ public class ProCinemaHomeHelper {
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.GONE);
             if (dotsRow != null) dotsRow.setVisibility(View.GONE);
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
-            if (heroInfoBox != null) heroInfoBox.setPadding(dp(40), dp(12), dp(36), dp(14));
+            if (heroInfoBox != null) heroInfoBox.setPadding(dp(82), dp(12), dp(36), dp(14));
             if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
                 ivHeroLogo.getLayoutParams().width = dp(340);
                 ivHeroLogo.getLayoutParams().height = dp(82);
@@ -767,7 +765,7 @@ public class ProCinemaHomeHelper {
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.VISIBLE);
             if (dotsRow != null) dotsRow.setVisibility(View.VISIBLE);
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(3);
-            if (heroInfoBox != null) heroInfoBox.setPadding(dp(40), dp(20), dp(36), dp(22));
+            if (heroInfoBox != null) heroInfoBox.setPadding(dp(82), dp(20), dp(36), dp(22));
             if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
                 ivHeroLogo.getLayoutParams().width = dp(440);
                 ivHeroLogo.getLayoutParams().height = dp(104);
