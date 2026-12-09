@@ -86,7 +86,6 @@ public class MainActivity extends AppCompatActivity {
     private int currentAuraColor = 0xFF1E3A5F;
     private ImageView ivCtxLogo;
     private TextView tvCtxMono, tvCtxGroup, tvCtxTitle, tvCtxQual, tvCtxEpg;
-    private GradientDrawable grpFocBg, grpSelBg, grpIdleBg;
     private final DecelerateInterpolator cinemaInterp = new DecelerateInterpolator(2.1f);
     private GroupAdapter groupAdapter;
     private GridAdapter gridAdapter;
@@ -104,6 +103,13 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         categoryType = getIntent().getIntExtra("category_type", 0);
         buildUi();
+        if (categoryType == 0) {
+            TvEpgHelper.ensureLoaded(() -> {
+                if (!isFinishing() && !isDestroyed() && gridAdapter != null) {
+                    gridAdapter.notifyDataSetChanged();
+                }
+            });
+        }
         ensureCategoryLoaded();
     }
 
@@ -150,25 +156,8 @@ public class MainActivity extends AppCompatActivity {
         return 0xFFD9A441;
     }
 
-    private void ensureGroupDrawables() {
-        if (grpFocBg != null) return;
-        int rad = dp(categoryType == 0 ? 99 : 10);
-        grpFocBg = new GradientDrawable();
-        grpFocBg.setCornerRadius(rad);
-        grpFocBg.setColor(Color.parseColor("#FFFFFF"));
-
-        grpSelBg = new GradientDrawable();
-        grpSelBg.setCornerRadius(rad);
-        grpSelBg.setColor(Color.parseColor(categoryType == 0 ? "#24E8BC66" : "#24FFFFFF"));
-        grpSelBg.setStroke(dp(1), Color.parseColor(categoryType == 0 ? "#99E8BC66" : "#66FFFFFF"));
-
-        grpIdleBg = new GradientDrawable();
-        grpIdleBg.setCornerRadius(rad);
-        grpIdleBg.setColor(Color.parseColor(categoryType == 0 ? "#12FFFFFF" : "#0F1522"));
-    }
 
     private void buildUi() {
-        ensureGroupDrawables();
         FrameLayout outerWrap = new FrameLayout(this);
         outerWrap.setBackgroundColor(Color.parseColor("#05070C"));
         outerWrap.setClipChildren(false);
@@ -216,6 +205,7 @@ public class MainActivity extends AppCompatActivity {
         backIdle.setColor(Color.parseColor("#16FFFFFF"));
         backIdle.setStroke(dp(1), Color.parseColor("#26FFFFFF"));
         btnBack.setBackground(backIdle);
+        btnBack.setColorFilter(Color.parseColor("#F1F5F9"), PorterDuff.Mode.SRC_IN);
         btnBack.setOnFocusChangeListener((v, has) -> {
             btnBack.setBackground(has ? backFoc : backIdle);
             btnBack.setColorFilter(Color.parseColor(has ? "#05070C" : "#F1F5F9"), PorterDuff.Mode.SRC_IN);
@@ -535,7 +525,7 @@ public class MainActivity extends AppCompatActivity {
         gridAdapter = new GridAdapter();
         rvGrid.setClipToPadding(false);
         rvGrid.setClipChildren(false);
-        rvGrid.setPadding(dp(2), dp(8), dp(2), dp(18));
+        rvGrid.setPadding(dp(10), dp(12), dp(10), dp(26));
         rvGrid.setAdapter(gridAdapter);
         rvGrid.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -653,9 +643,10 @@ public class MainActivity extends AppCompatActivity {
 
             bodySplit.addView(liveContextBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            // Fita horizontal de categorias flutuantes (estilo Max/Apple TV)
-            LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-            gLp.bottomMargin = dp(8);
+            // Fita horizontal de categorias flutuantes (estilo Max/Apple TV, sem recorte no foco)
+            rvGroups.setPadding(dp(8), dp(4), dp(8), dp(4));
+            LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+            gLp.bottomMargin = dp(6);
             bodySplit.addView(rvGroups, gLp);
 
             // Grade 4 colunas 16:9 ocupando 100% da largura
@@ -1085,7 +1076,10 @@ public class MainActivity extends AppCompatActivity {
     private class GroupAdapter extends RecyclerView.Adapter<GroupAdapter.VH> {
         class VH extends RecyclerView.ViewHolder {
             final TextView tv;
-            VH(TextView t) { super(t); tv = t; }
+            final GradientDrawable bgFoc, bgSel, bgIdle;
+            VH(TextView t, GradientDrawable f, GradientDrawable s, GradientDrawable i) {
+                super(t); tv = t; bgFoc = f; bgSel = s; bgIdle = i;
+            }
         }
         @NonNull @Override
         public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
@@ -1095,8 +1089,8 @@ public class MainActivity extends AppCompatActivity {
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setGravity(categoryType == 0 ? Gravity.CENTER : (Gravity.START | Gravity.CENTER_VERTICAL));
-            tv.setPadding(dp(categoryType == 0 ? 18 : 14), dp(categoryType == 0 ? 7 : 10),
-                    dp(categoryType == 0 ? 18 : 12), dp(categoryType == 0 ? 7 : 10));
+            tv.setPadding(dp(categoryType == 0 ? 18 : 14), dp(categoryType == 0 ? 6 : 10),
+                    dp(categoryType == 0 ? 18 : 12), dp(categoryType == 0 ? 6 : 10));
             tv.setFocusable(true);
             tv.setClickable(true);
             if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
@@ -1104,13 +1098,29 @@ public class MainActivity extends AppCompatActivity {
                     ? new RecyclerView.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36))
                     : new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (categoryType == 0) {
-                lp.rightMargin = dp(8);
-                lp.topMargin = dp(4);
+                lp.rightMargin = dp(10);
+                lp.topMargin = dp(2);
             } else {
                 lp.bottomMargin = dp(4);
             }
             tv.setLayoutParams(lp);
-            return new VH(tv);
+
+            int rad = dp(categoryType == 0 ? 99 : 10);
+            GradientDrawable bgFoc = new GradientDrawable();
+            bgFoc.setCornerRadius(rad);
+            bgFoc.setColor(Color.parseColor("#FFFFFF"));
+
+            GradientDrawable bgSel = new GradientDrawable();
+            bgSel.setCornerRadius(rad);
+            bgSel.setColor(Color.parseColor(categoryType == 0 ? "#28E8BC66" : "#24FFFFFF"));
+            bgSel.setStroke(dp(1), Color.parseColor(categoryType == 0 ? "#B8E8BC66" : "#66FFFFFF"));
+
+            GradientDrawable bgIdle = new GradientDrawable();
+            bgIdle.setCornerRadius(rad);
+            bgIdle.setColor(Color.parseColor(categoryType == 0 ? "#14FFFFFF" : "#0F1522"));
+            bgIdle.setStroke(dp(1), Color.parseColor(categoryType == 0 ? "#1AFFFFFF" : "#00000000"));
+
+            return new VH(tv, bgFoc, bgSel, bgIdle);
         }
         @Override
         public void onBindViewHolder(@NonNull VH h, int pos) {
@@ -1123,23 +1133,28 @@ public class MainActivity extends AppCompatActivity {
             final boolean sel = g.equals(currentGroup) && activeSearchQuery.isEmpty();
             h.tv.setSelected(sel);
             h.tv.setTypeface(Typeface.create("sans-serif-medium", (SPECIAL_FAV.equals(g) || SPECIAL_RECENT.equals(g) || SPECIAL_CONT.equals(g) || sel) ? Typeface.BOLD : Typeface.NORMAL));
+            h.tv.animate().cancel();
+            boolean initFoc = h.tv.hasFocus();
+            h.tv.setScaleX(initFoc && categoryType == 0 ? 1.05f : 1f);
+            h.tv.setScaleY(initFoc && categoryType == 0 ? 1.05f : 1f);
             final Runnable paintGrp = () -> {
                 boolean f = h.tv.hasFocus();
                 if (f) {
-                    h.tv.setBackground(grpFocBg);
+                    h.tv.setBackground(h.bgFoc);
                     h.tv.setTextColor(Color.parseColor("#05070C"));
                 } else if (sel) {
-                    h.tv.setBackground(grpSelBg);
+                    h.tv.setBackground(h.bgSel);
                     h.tv.setTextColor(Color.parseColor("#FFFFFF"));
                 } else {
-                    h.tv.setBackground(grpIdleBg);
-                    h.tv.setTextColor(Color.parseColor("#B8C4D4"));
+                    h.tv.setBackground(h.bgIdle);
+                    h.tv.setTextColor(Color.parseColor("#C2CDDD"));
                 }
             };
             paintGrp.run();
             h.tv.setOnFocusChangeListener((v, has) -> {
                 paintGrp.run();
                 if (categoryType == 0) {
+                    v.animate().cancel();
                     v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(130L).setInterpolator(cinemaInterp).start();
                 }
             });
@@ -1235,37 +1250,42 @@ public class MainActivity extends AppCompatActivity {
             final TextView mono;
             final TextView qual;
             final TextView playArrow;
-            final GradientDrawable liveBg;
-            VH(FrameLayout b, ImageView i, ProgressBar l, TextView t, TextView e, TextView m, TextView q, TextView pa, GradientDrawable bg) {
-                super(b); box = b; img = i; loader = l; title = t; epg = e; mono = m; qual = q; playArrow = pa; liveBg = bg;
+            final GradientDrawable liveIdleBg;
+            final GradientDrawable liveFocBg;
+            VH(FrameLayout b, ImageView i, ProgressBar l, TextView t, TextView e, TextView m, TextView q, TextView pa, GradientDrawable idleBg, GradientDrawable focBg) {
+                super(b); box = b; img = i; loader = l; title = t; epg = e; mono = m; qual = q; playArrow = pa; liveIdleBg = idleBg; liveFocBg = focBg;
             }
         }
         @NonNull @Override
         public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
             if (categoryType == 0) {
                 final int dp1 = dp(1);
+                final int dp2 = dp(2);
                 final FrameLayout box = new FrameLayout(p.getContext());
                 box.setFocusable(true);
                 box.setClickable(true);
                 box.setClipChildren(true);
-                if (Build.VERSION.SDK_INT >= 21) {
-                    box.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
-                    box.setClipToOutline(true);
-                }
                 if (Build.VERSION.SDK_INT >= 26) box.setDefaultFocusHighlightEnabled(false);
 
-                final GradientDrawable cardBg = new GradientDrawable(
+                final GradientDrawable idleBg = new GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{ 0xFF131C2E, 0xFF0A0F1A });
-                cardBg.setCornerRadius(dp(14));
-                cardBg.setStroke(dp1, 0x1EFFFFFF);
-                box.setBackground(cardBg);
+                        new int[]{ 0xFF141E32, 0xFF0A0F1A });
+                idleBg.setCornerRadius(dp(14));
+                idleBg.setStroke(dp1, 0x22FFFFFF);
 
-                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(136));
+                final GradientDrawable focBg = new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{ 0xFF1E2D4A, 0xFF111A2E });
+                focBg.setCornerRadius(dp(14));
+                focBg.setStroke(dp2, 0xFFFFFFFF);
+
+                box.setBackground(idleBg);
+
+                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(142));
                 lp.setMargins(dp(7), dp(7), dp(7), dp(7));
                 box.setLayoutParams(lp);
 
-                // Palco superior do logo (centralizado, estilo Apple TV / Max Live)
+                // Zona central limpa do logo (completamente livre dos selos do topo e do texto da base!)
                 TextView tvMono = new TextView(p.getContext());
                 tvMono.setText("TV");
                 tvMono.setTextColor(0xFFF6D98E);
@@ -1273,15 +1293,17 @@ public class MainActivity extends AppCompatActivity {
                 tvMono.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 tvMono.setGravity(Gravity.CENTER);
                 FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(76), Gravity.TOP);
-                mlp.topMargin = dp(8);
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(54), Gravity.TOP);
+                mlp.topMargin = dp(28);
                 box.addView(tvMono, mlp);
 
                 ImageView iv = new ImageView(p.getContext());
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                iv.setPadding(dp(24), dp(14), dp(24), dp(8));
-                box.addView(iv, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(84), Gravity.TOP));
+                iv.setPadding(dp(26), dp(2), dp(26), dp(2));
+                FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(54), Gravity.TOP);
+                ilp.topMargin = dp(28);
+                box.addView(iv, ilp);
 
                 // Indicador discreto AO VIVO no canto superior esquerdo
                 TextView tvPlay = new TextView(p.getContext());
@@ -1291,7 +1313,7 @@ public class MainActivity extends AppCompatActivity {
                 FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
                 dotLp.leftMargin = dp(11);
-                dotLp.topMargin = dp(8);
+                dotLp.topMargin = dp(7);
                 box.addView(tvPlay, dotLp);
 
                 // Selo de qualidade no canto superior direito
@@ -1300,23 +1322,26 @@ public class MainActivity extends AppCompatActivity {
                 tvQual.setTypeface(Typeface.DEFAULT_BOLD);
                 tvQual.setPadding(dp(7), dp(2), dp(7), dp(2));
                 GradientDrawable qb = new GradientDrawable();
-                qb.setColor(0xA605070C);
+                qb.setColor(0xB805070C);
                 qb.setCornerRadius(dp(99));
                 qb.setStroke(dp1, 0x26FFFFFF);
                 tvQual.setBackground(qb);
                 FrameLayout.LayoutParams qlp = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
                 qlp.rightMargin = dp(10);
-                qlp.topMargin = dp(8);
+                qlp.topMargin = dp(7);
                 box.addView(tvQual, qlp);
 
-                // Faixa inferior limpa com nome do canal + programação EPG
+                // Faixa inferior limpa com cantos arredondados respeitados + nome do canal + programação EPG
                 LinearLayout txtCol = new LinearLayout(p.getContext());
                 txtCol.setOrientation(LinearLayout.VERTICAL);
-                txtCol.setPadding(dp(12), dp(8), dp(12), dp(10));
-                txtCol.setBackground(new GradientDrawable(
+                txtCol.setPadding(dp(12), dp(6), dp(12), dp(10));
+                GradientDrawable scrimBg = new GradientDrawable(
                         GradientDrawable.Orientation.BOTTOM_TOP,
-                        new int[]{ 0xF005070C, 0x9905070C, 0x0005070C }));
+                        new int[]{ 0xE605070C, 0x8005070C, 0x0005070C });
+                float rBot = dp(13);
+                scrimBg.setCornerRadii(new float[]{ 0f, 0f, 0f, 0f, rBot, rBot, rBot, rBot });
+                txtCol.setBackground(scrimBg);
 
                 TextView tv = new TextView(p.getContext());
                 tv.setTextColor(0xFFF8FAFC);
@@ -1334,13 +1359,17 @@ public class MainActivity extends AppCompatActivity {
                 tvEpg.setPadding(0, dp(2), 0, 0);
                 txtCol.addView(tvEpg);
 
-                box.addView(txtCol, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+                FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+                tlp.leftMargin = dp1;
+                tlp.rightMargin = dp1;
+                tlp.bottomMargin = dp1;
+                box.addView(txtCol, tlp);
 
                 ProgressBar pb = new ProgressBar(p.getContext(), null, android.R.attr.progressBarStyleSmall);
                 pb.setVisibility(View.GONE);
                 box.addView(pb, new FrameLayout.LayoutParams(dp(1), dp(1)));
-                return new VH(box, iv, pb, tv, tvEpg, tvMono, tvQual, tvPlay, cardBg);
+                return new VH(box, iv, pb, tv, tvEpg, tvMono, tvQual, tvPlay, idleBg, focBg);
             }
 
             int cardH = dp(216);
@@ -1384,17 +1413,28 @@ public class MainActivity extends AppCompatActivity {
             txtCol.addView(tvEpg);
 
             box.addView(txtCol, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-            return new VH(box, iv, pb, tv, tvEpg, null, null, null, null);
+            return new VH(box, iv, pb, tv, tvEpg, null, null, null, null, null);
         }
         @Override
         public void onBindViewHolder(@NonNull VH h, int pos) {
             final CatalogDb.Item it = items.get(pos);
             if (categoryType == 0) {
+                // Reset completo na reciclagem do RecyclerView (elimina borda presa, zoom preso e logo fantasma ao rolar!)
+                h.box.animate().cancel();
+                boolean initFocused = h.box.hasFocus();
+                h.box.setScaleX(initFocused ? 1.05f : 1f);
+                h.box.setScaleY(initFocused ? 1.05f : 1f);
+                if (Build.VERSION.SDK_INT >= 21) h.box.setZ(initFocused ? 10f : 1f);
+                if (h.liveIdleBg != null && h.liveFocBg != null) {
+                    h.box.setBackground(initFocused ? h.liveFocBg : h.liveIdleBg);
+                }
+
                 if (pos == 0 && liveContextBar != null && tvCtxTitle != null && "Selecione um canal".equals(tvCtxTitle.getText().toString())) {
                     updateLiveContextBar(it);
                 }
                 h.title.setText(cleanLiveTitle(it.name));
                 h.loader.setVisibility(View.GONE);
+                h.img.setImageDrawable(null);
                 if (it.logo != null && it.logo.startsWith("http")) {
                     if (h.mono != null) h.mono.setVisibility(View.GONE);
                     h.img.setVisibility(View.VISIBLE);
@@ -1416,30 +1456,24 @@ public class MainActivity extends AppCompatActivity {
                         h.qual.setTextColor(qc);
                     }
                 }
-                TvEpgHelper.ensureLoaded(() -> { if (gridAdapter != null) gridAdapter.notifyDataSetChanged(); });
                 String nowEpg = TvEpgHelper.getNow(it.name);
                 if (!nowEpg.isEmpty()) {
-                    h.epg.setText("●  " + nowEpg);
+                    h.epg.setText(nowEpg);
                     h.epg.setTextColor(0xFFE5CFA0);
                     h.epg.setVisibility(View.VISIBLE);
                 } else {
-                    h.epg.setText("●  AO VIVO" + (it.grp != null && !it.grp.isEmpty() ? ("  ·  " + cleanGroupLabel(it.grp)) : ""));
+                    h.epg.setText(it.grp != null && !it.grp.isEmpty() ? cleanGroupLabel(it.grp) : "Ao vivo");
                     h.epg.setTextColor(0xFF8A94A6);
                     h.epg.setVisibility(View.VISIBLE);
                 }
-                final int dp1 = dp(1);
-                final int dp2 = dp(2);
                 h.box.setOnFocusChangeListener((v, has) -> {
-                    if (h.liveBg != null) {
-                        h.liveBg.setColors(has
-                                ? new int[]{ 0xFF1D2B46, 0xFF10182B }
-                                : new int[]{ 0xFF131C2E, 0xFF0A0F1A });
-                        h.liveBg.setStroke(has ? dp2 : dp1, has ? 0xFFFFFFFF : 0x1EFFFFFF);
+                    if (h.liveIdleBg != null && h.liveFocBg != null) {
+                        v.setBackground(has ? h.liveFocBg : h.liveIdleBg);
                     }
                     v.animate().cancel();
-                    v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f)
-                            .setDuration(170L).setInterpolator(cinemaInterp).start();
-                    if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 12f : 1f);
+                    v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f)
+                            .setDuration(150L).setInterpolator(cinemaInterp).start();
+                    if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 10f : 1f);
                     if (has) updateLiveContextBar(it);
                 });
             } else {
