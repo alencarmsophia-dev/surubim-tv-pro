@@ -298,22 +298,20 @@ public class ProCinemaHomeHelper {
         heroImgClip.addView(heroImgLayer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Degradê esquerdo amplo em 7 níveis: dissolve organicamente sem nenhuma transição brusca
+        // Degradê esquerdo sutil: deixa a Hero respirar até a borda esquerda sem efeito de caixote preto
         View imgLeftFeather = new View(act);
         imgLeftFeather.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#FA05070C"),
-                        Color.parseColor("#DC05070C"),
-                        Color.parseColor("#A005070C"),
-                        Color.parseColor("#5C05070C"),
-                        Color.parseColor("#2005070C"),
+                        Color.parseColor("#7805070C"),
+                        Color.parseColor("#4C05070C"),
+                        Color.parseColor("#2205070C"),
+                        Color.parseColor("#0805070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroImgClip.addView(imgLeftFeather, new FrameLayout.LayoutParams(
-                Math.round((screenWidthPx - dp(68)) * 0.44f),
+                Math.round(screenWidthPx * 0.34f),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
         // Degradê inferior acoplado à própria imagem: funde suavemente na base com as fileiras
@@ -348,15 +346,15 @@ public class ProCinemaHomeHelper {
         leftGrad.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
-                        Color.parseColor("#FA05070C"),
-                        Color.parseColor("#DE05070C"),
-                        Color.parseColor("#7805070C"),
-                        Color.parseColor("#1805070C"),
+                        Color.parseColor("#B005070C"),
+                        Color.parseColor("#8405070C"),
+                        Color.parseColor("#4405070C"),
+                        Color.parseColor("#1405070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroStage.addView(leftGrad, new FrameLayout.LayoutParams(
-                Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.60f),
+                Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.54f),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
         // Aura de Ambient Glow Cinematográfico (ABAIXO do degradê inferior para fusão 100% invisível sem corte retangular!)
@@ -784,7 +782,7 @@ public class ProCinemaHomeHelper {
             }
         }
 
-        final int fullW = Math.max(dp(400), screenWidthPx - dp(68));
+        final int fullW = Math.max(dp(400), screenWidthPx);
         final int compactW = Math.round(fullW * 0.76f);
         final int startW = (heroImgClip != null && heroImgClip.getWidth() > 0) ? heroImgClip.getWidth() : (compact ? fullW : compactW);
         final int endW = compact ? compactW : fullW;
@@ -3602,8 +3600,8 @@ public class ProCinemaHomeHelper {
     // ==================== AMBIENT GLOW CINEMATOGRÁFICO (0ms na UI thread, 0 custo de API) ====================
     private void applyAmbientGlowColor(int accentColor) {
         if (ambientGlowDrawable == null) return;
-        int cCenter = Color.argb(66, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
-        int cMid = Color.argb(24, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
+        int cCenter = Color.argb(26, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
+        int cMid = Color.argb(10, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
         ambientGlowDrawable.setColors(new int[]{ cCenter, cMid, Color.TRANSPARENT });
     }
 

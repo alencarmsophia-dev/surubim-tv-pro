@@ -2,7 +2,6 @@ package app.surubim.tv;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -24,11 +23,10 @@ import java.util.List;
 
 /**
  * Menu Lateral Minimalista (estilo Max) para o SURUBIM TV Pro (60 FPS):
- * - Zero caixas, zero bordas, zero bolhas e zero divisórias pesadas
- * - Recolhido: apenas ícones centrais limpos flutuando sobre o fundo
- * - Expandido: véu degradê largo suave, Perfil + Minha Lista no topo, catálogo centralizado
- *   e Ajustes no rodapé, sem salto vertical ou horizontal dos ícones
- * - Foco minimalista puro: [Ícone] | Texto em branco nítido (filete vertical entre ícone e texto)
+ * - Zero caixas, zero bordas, zero sombra lateral (elevation 0) e zero fundo quando recolhido
+ * - Recolhido: apenas ícones centrais flutuando 100% transparentes sobre a Hero full-bleed
+ * - Expandido: véu degradê largo e neutro (560dp), cores suaves, alinhamento pixel-a-pixel
+ *   em coluna fixa (slot 24dp para todos os ícones + filete vertical "|" + rótulo)
  */
 public class ProSidebarView extends FrameLayout {
 
@@ -37,9 +35,10 @@ public class ProSidebarView extends FrameLayout {
         void onExitRight();
     }
 
-    private static final int C_WHITE       = 0xFFFFFFFF;
-    private static final int C_TEXT_IDLE   = 0xFFB8C2D4;
-    private static final int C_ICON_IDLE   = 0xFFDCE4F2;
+    // Cores neutras suaves (sem azul saturado ou branco estourado)
+    private static final int C_WHITE       = 0xF5FFFFFF;
+    private static final int C_TEXT_IDLE   = 0xA8FFFFFF;
+    private static final int C_ICON_IDLE   = 0xB8FFFFFF;
     private static final int C_KIDS_ACCENT = 0xFF7DD3FC;
 
     private final int collapsedPx;
@@ -58,7 +57,6 @@ public class ProSidebarView extends FrameLayout {
     private final List<View> focusBars = new ArrayList<>();
     private final List<String> itemKeys = new ArrayList<>();
 
-    private final GradientDrawable bgCollapsedScrim;
     private final GradientDrawable bgExpandedScrim;
 
     private LinearLayout profileRow;
@@ -189,34 +187,38 @@ public class ProSidebarView extends FrameLayout {
     public ProSidebarView(Context ctx, OnNavListener listener) {
         super(ctx);
         this.listener = listener;
-        this.collapsedPx = dp(64);
-        this.railExpandedPx = dp(260);
-        this.totalExpandedPx = dp(440);
+        this.collapsedPx = dp(68);
+        this.railExpandedPx = dp(264);
+        this.totalExpandedPx = dp(560);
 
         setClipChildren(true);
         setClipToPadding(true);
-        if (Build.VERSION.SDK_INT >= 21) setElevation(dp(24));
+        // Zero elevation: evita qualquer linha/sombra vertical de "caixote" sobre a Hero
+        if (Build.VERSION.SDK_INT >= 21) setElevation(0f);
 
-        // Véu degradê largo ultra-suave (recolhido quase invisível; expandido funde suavemente com o Hero)
-        bgCollapsedScrim = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0x5805070C, 0x0005070C}
-        );
+        // Véu degradê largo em 6 níveis neutros somente ao expandir (recolhido = 100% transparente)
         bgExpandedScrim = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xF405070C, 0xDF060A13, 0x8C05070C, 0x0005070C}
+                new int[]{
+                        0xE805070C,
+                        0xD205070C,
+                        0xA405070C,
+                        0x6205070C,
+                        0x2405070C,
+                        0x0005070C
+                }
         );
 
         scrimBg = new View(ctx);
-        scrimBg.setBackground(bgCollapsedScrim);
+        scrimBg.setBackground(null);
         addView(scrimBg, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         railCol = new LinearLayout(ctx);
         railCol.setOrientation(LinearLayout.VERTICAL);
-        railCol.setPadding(dp(20), dp(26), dp(12), dp(26));
+        railCol.setPadding(dp(22), dp(26), dp(12), dp(26));
         addView(railCol, new LayoutParams(collapsedPx, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
-        // ZONA SUPERIOR (oculta quando recolhido via INVISIBLE -> zero salto vertical!)
+        // ZONA SUPERIOR (INVISIBLE quando recolhido -> zero salto vertical dos ícones centrais)
         topZone = new LinearLayout(ctx);
         topZone.setOrientation(LinearLayout.VERTICAL);
         topZone.setVisibility(View.INVISIBLE);
@@ -228,7 +230,7 @@ public class ProSidebarView extends FrameLayout {
         // Respiro superior flexível (centraliza a navegação principal como no Max)
         railCol.addView(new View(ctx), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // ZONA CENTRAL (sempre visível recolhida e expandida, mesma posição exata X/Y!)
+        // ZONA CENTRAL (sempre visível recolhida e expandida, mesma posição exata X/Y)
         addNavItem(ctx, railCol, "search", 0, "Buscar", 0, dp(42));
         addNavItem(ctx, railCol, "home", -1, "Início", dp(4), dp(42));
         addNavItem(ctx, railCol, "live", R.drawable.ic_home_live, "Ao Vivo", dp(4), dp(42));
@@ -254,30 +256,37 @@ public class ProSidebarView extends FrameLayout {
         return collapsedPx;
     }
 
+    private FrameLayout wrapInIconSlot(Context ctx, View iconView, int iconSizePx) {
+        FrameLayout slot = new FrameLayout(ctx);
+        slot.addView(iconView, new FrameLayout.LayoutParams(iconSizePx, iconSizePx, Gravity.CENTER));
+        return slot;
+    }
+
     private void buildProfileItem(Context ctx, LinearLayout parent) {
         profileRow = new LinearLayout(ctx);
         profileRow.setOrientation(LinearLayout.HORIZONTAL);
         profileRow.setGravity(Gravity.CENTER_VERTICAL);
         profileRow.setFocusable(true);
         profileRow.setClickable(true);
+        profileRow.setBackground(null);
         if (Build.VERSION.SDK_INT >= 26) profileRow.setDefaultFocusHighlightEnabled(false);
 
         profileAvatar = new ProfilePickerHelper.AvatarCrestView(ctx, "gold", "P");
-        profileRow.addView(profileAvatar, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        profileRow.addView(wrapInIconSlot(ctx, profileAvatar, dp(22)), new LinearLayout.LayoutParams(dp(24), dp(24)));
 
         profileFocusBar = new View(ctx);
         profileFocusBar.setBackgroundColor(C_WHITE);
         profileFocusBar.setVisibility(View.INVISIBLE);
-        LinearLayout.LayoutParams fblp = new LinearLayout.LayoutParams(dp(2), dp(16));
+        LinearLayout.LayoutParams fblp = new LinearLayout.LayoutParams(dp(2), dp(15));
         fblp.leftMargin = dp(12);
-        fblp.rightMargin = dp(10);
+        fblp.rightMargin = dp(12);
         profileRow.addView(profileFocusBar, fblp);
 
         profileNameTv = new TextView(ctx);
         profileNameTv.setText("Perfil");
         profileNameTv.setTextColor(C_TEXT_IDLE);
         profileNameTv.setTextSize(14f);
-        profileNameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        profileNameTv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         profileNameTv.setSingleLine(true);
         profileNameTv.setEllipsize(TextUtils.TruncateAt.END);
         profileRow.addView(profileNameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -286,7 +295,7 @@ public class ProSidebarView extends FrameLayout {
             profileFocusBar.setVisibility(has ? View.VISIBLE : View.INVISIBLE);
             profileFocusBar.setBackgroundColor(kidsMode ? C_KIDS_ACCENT : C_WHITE);
             profileNameTv.setTextColor(has ? C_WHITE : (kidsMode ? C_KIDS_ACCENT : C_TEXT_IDLE));
-            profileNameTv.setTypeface(Typeface.create("sans-serif-medium", has ? Typeface.BOLD : Typeface.NORMAL));
+            profileNameTv.setTypeface(Typeface.create(has ? "sans-serif-medium" : "sans-serif", has ? Typeface.BOLD : Typeface.NORMAL));
             checkExpandState();
         });
         profileRow.setOnKeyListener(this::handleSideKey);
@@ -337,24 +346,25 @@ public class ProSidebarView extends FrameLayout {
         } else {
             ImageView iv = new ImageView(ctx);
             iv.setImageResource(iconRes);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             ic = iv;
         }
-        row.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        row.addView(wrapInIconSlot(ctx, ic, dp(19)), new LinearLayout.LayoutParams(dp(24), dp(24)));
 
-        // Assinatura minimalista estilo Max: filete vertical fino "|" entre o ícone e o texto quando focado
+        // Assinatura minimalista estilo Max: filete vertical fino "|" no eixo exato entre ícone e texto
         final View bar = new View(ctx);
         bar.setBackgroundColor(C_WHITE);
         bar.setVisibility(View.INVISIBLE);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(2), dp(16));
-        blp.leftMargin = dp(13);
-        blp.rightMargin = dp(10);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(2), dp(15));
+        blp.leftMargin = dp(12);
+        blp.rightMargin = dp(12);
         row.addView(bar, blp);
 
         final TextView tv = new TextView(ctx);
         tv.setText(label);
         tv.setTextColor(C_TEXT_IDLE);
-        tv.setTextSize(14.5f);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setTextSize(14f);
+        tv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         tv.setSingleLine(true);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setAlpha(0f);
@@ -398,13 +408,13 @@ public class ProSidebarView extends FrameLayout {
         } else if (isAct) {
             bar.setVisibility(View.INVISIBLE);
             tv.setTextColor(C_WHITE);
-            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            tintIcon(ic, C_WHITE, 1.0f, true);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tintIcon(ic, C_WHITE, 0.96f, true);
         } else {
             bar.setVisibility(View.INVISIBLE);
             tv.setTextColor(C_TEXT_IDLE);
-            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            tintIcon(ic, C_ICON_IDLE, 0.58f, false);
+            tv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            tintIcon(ic, C_ICON_IDLE, 0.56f, false);
         }
     }
 
@@ -489,7 +499,7 @@ public class ProSidebarView extends FrameLayout {
             railCol.setLayoutParams(rlp);
         }
 
-        scrimBg.setBackground(exp ? bgExpandedScrim : bgCollapsedScrim);
+        scrimBg.setBackground(exp ? bgExpandedScrim : null);
 
         if (exp) {
             topZone.animate().cancel();
