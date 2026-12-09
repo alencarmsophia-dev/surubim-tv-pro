@@ -952,7 +952,11 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private boolean isPausedState() {
-        return player != null && !player.isPlaying() && currentType != 0;
+        if (player == null || currentType == 0) return false;
+        int state = player.getPlaybackState();
+        return !player.getPlayWhenReady()
+                && state != Player.STATE_BUFFERING
+                && state != Player.STATE_ENDED;
     }
 
     private void showHud() {
@@ -1082,7 +1086,6 @@ public class PlayerActivity extends AppCompatActivity {
             bannerArea.animate().cancel();
             bannerArea.setPivotX(0f);
             bannerArea.setPivotY(0f);
-            bannerArea.animate().cancel();
             bannerArea.animate().translationY(-dp(36)).scaleX(1.04f).scaleY(1.04f).setDuration(420).start();
         }
     }
@@ -1123,7 +1126,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void updatePlayPauseLabel() {
         if (btnPlayPause != null && player != null) {
-            btnPlayPause.setImageResource(player.isPlaying() ? R.drawable.ic_tv_pause : R.drawable.ic_tv_play);
+            btnPlayPause.setImageResource(player.getPlayWhenReady() ? R.drawable.ic_tv_pause : R.drawable.ic_tv_play);
         }
         if (btnPlayPause != null && btnPlayPause.hasFocus()) {
             showActionLabelFor(btnPlayPause);
@@ -1711,6 +1714,8 @@ public class PlayerActivity extends AppCompatActivity {
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_BUFFERING) {
                     pbBuffering.setVisibility(View.VISIBLE);
+                    handler.removeCallbacks(pauseSpotlightTask);
+                    if (pauseSpotlightActive) exitPauseSpotlight();
                 } else if (state == Player.STATE_READY) {
                     pbBuffering.setVisibility(View.GONE);
                     retryCount = 0;
@@ -1752,7 +1757,7 @@ public class PlayerActivity extends AppCompatActivity {
                 if (isPlaying) { retryCount = 0; playbackStarted = true; }
                 updatePlayPauseLabel();
                 if (currentType != 0 && !scrubMode) {
-                    if (!isPlaying && player != null && player.getPlaybackState() == Player.STATE_READY) {
+                    if (!isPlaying && player != null && !player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_READY) {
                         savePos();
                         if (!hudVisible) showHud(); else resetHudTimer();
                     } else if (isPlaying) {
@@ -1761,7 +1766,7 @@ public class PlayerActivity extends AppCompatActivity {
                     }
                 }
                 if (player != null) {
-                    CloudSyncHelper.reportTvStatusAsync(PlayerActivity.this, true, !isPlaying,
+                    CloudSyncHelper.reportTvStatusAsync(PlayerActivity.this, true, !player.getPlayWhenReady(),
                             currentTitle, Math.max(0L, player.getCurrentPosition()), Math.max(0L, player.getDuration()), currentType, true);
                 }
             }
