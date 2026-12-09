@@ -300,8 +300,7 @@ public class HomeActivity extends AppCompatActivity {
         wrapper.addView(proSearchHost, shLp);
 
         FrameLayout.LayoutParams sbLp = new FrameLayout.LayoutParams(
-                proSidebar.getCollapsedWidthPx(), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
-        sbLp.leftMargin = dp(8);
+                proSidebar.getCollapsedWidthPx(), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
         wrapper.addView(proSidebar, sbLp);
 
         // Etapa 2: Dashboard Cinematográfico SURUBIM TV Pro (Hero Full-Bleed + Hubs + Fileiras Poster)
