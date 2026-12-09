@@ -1167,6 +1167,7 @@ public class ProfilePickerHelper {
 
         final String[] pickedAvatar = { (pr.avatar != null && !pr.avatar.isEmpty()) ? pr.avatar : ProfileManager.defaultAvatarFor(pr.id) };
         HorizontalScrollView avScroll = new HorizontalScrollView(act);
+        avScroll.setFocusable(false);
         avScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout avRow = new LinearLayout(act);
         avRow.setOrientation(LinearLayout.HORIZONTAL);

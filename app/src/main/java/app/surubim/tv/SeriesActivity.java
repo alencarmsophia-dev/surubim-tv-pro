@@ -951,10 +951,15 @@ public class SeriesActivity extends AppCompatActivity {
     }
 
     private void styleSeasonPill(TextView tv, boolean selected, boolean focused) {
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(99));
+        GradientDrawable g = (tv.getBackground() instanceof GradientDrawable) ? (GradientDrawable) tv.getBackground() : null;
+        if (g == null) {
+            g = new GradientDrawable();
+            g.setCornerRadius(dp(99));
+            tv.setBackground(g);
+        }
         if (focused) {
             g.setColor(Color.parseColor("#FFFFFF"));
+            g.setStroke(0, Color.TRANSPARENT);
             tv.setTextColor(Color.parseColor("#05070C"));
         } else if (selected) {
             g.setColor(Color.parseColor("#30FFFFFF"));
@@ -965,12 +970,15 @@ public class SeriesActivity extends AppCompatActivity {
             g.setStroke(dp(1), Color.parseColor("#22FFFFFF"));
             tv.setTextColor(Color.parseColor("#94A3B8"));
         }
-        tv.setBackground(g);
     }
 
     private void styleEpRow(LinearLayout row, boolean focused) {
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(10));
+        GradientDrawable g = (row.getBackground() instanceof GradientDrawable) ? (GradientDrawable) row.getBackground() : null;
+        if (g == null) {
+            g = new GradientDrawable();
+            g.setCornerRadius(dp(10));
+            row.setBackground(g);
+        }
         if (focused) {
             g.setColor(Color.parseColor("#2AFFFFFF"));
             g.setStroke(dp(2), Color.parseColor("#F1F5F9"));
