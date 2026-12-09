@@ -567,6 +567,7 @@ public class SettingsActivity extends AppCompatActivity {
 
         root.addView(card, new FrameLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
+        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         et.requestFocus();
     }
@@ -768,6 +769,7 @@ public class SettingsActivity extends AppCompatActivity {
         card.addView(qrCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(card, new FrameLayout.LayoutParams(dp(610), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
+        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         btnClose.requestFocus();
     }

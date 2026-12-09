@@ -97,6 +97,7 @@ public class ProCinemaDialog {
         root.addView(card, new FrameLayout.LayoutParams(dp(act, 480), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         dlg.setContentView(root);
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         btnPri.post(btnPri::requestFocus);
     }
@@ -163,6 +164,7 @@ public class ProCinemaDialog {
 
         root.addView(card, new FrameLayout.LayoutParams(dp(act, 560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         btnClose.post(btnClose::requestFocus);
     }
@@ -290,6 +292,7 @@ public class ProCinemaDialog {
         dlg.setOnCancelListener(d -> { if (onDismiss != null) onDismiss.run(); });
         root.addView(card, new FrameLayout.LayoutParams(dp(act, 560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         btnOk.post(btnOk::requestFocus);
     }
@@ -329,6 +332,7 @@ public class ProCinemaDialog {
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
+            v.animate().cancel();
             v.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
                     .setDuration(180L).setInterpolator(interp).start();
         });

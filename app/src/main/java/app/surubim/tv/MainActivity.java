@@ -123,6 +123,14 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         searchHandler.removeCallbacksAndMessages(null);
+        dbExec.shutdownNow();
+    }
+
+    private void runDb(Runnable r) {
+        if (dbExec.isShutdown()) return;
+        try {
+            dbExec.execute(r);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
 
     private String categoryLabel() {
@@ -209,7 +217,8 @@ public class MainActivity extends AppCompatActivity {
         btnBack.setOnFocusChangeListener((v, has) -> {
             btnBack.setBackground(has ? backFoc : backIdle);
             btnBack.setColorFilter(Color.parseColor(has ? "#05070C" : "#F1F5F9"), PorterDuff.Mode.SRC_IN);
-            v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setDuration(140L).setInterpolator(cinemaInterp).start();
+            v.animate().cancel();
+        v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setDuration(140L).setInterpolator(cinemaInterp).start();
         });
         btnBack.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(42));
@@ -279,7 +288,8 @@ public class MainActivity extends AppCompatActivity {
         btnGoSearch.setOnFocusChangeListener((v, has) -> {
             btnGoSearch.setColorFilter(Color.parseColor(has ? "#E8BC66" : "#9AA6BC"), PorterDuff.Mode.SRC_IN);
             searchPillBg.setStroke(dp(has ? 2 : 1), Color.parseColor(has ? "#D9A441" : "#24FFFFFF"));
-            v.animate().scaleX(has ? 1.15f : 1f).scaleY(has ? 1.15f : 1f).setDuration(100).start();
+            v.animate().cancel();
+        v.animate().scaleX(has ? 1.15f : 1f).scaleY(has ? 1.15f : 1f).setDuration(100).start();
         });
         btnGoSearch.setOnClickListener(v -> runSearchImmediate(true));
         searchControlsBox.addView(btnGoSearch, new LinearLayout.LayoutParams(dp(36), dp(36)));
@@ -299,7 +309,8 @@ public class MainActivity extends AppCompatActivity {
         btnClrSearch.setOnFocusChangeListener((v, has) -> {
             btnClrSearch.setTextColor(Color.parseColor(has ? "#E8BC66" : "#8A96AB"));
             searchPillBg.setStroke(dp(has ? 2 : 1), Color.parseColor(has ? "#D9A441" : "#24FFFFFF"));
-            v.animate().scaleX(has ? 1.18f : 1f).scaleY(has ? 1.18f : 1f).setDuration(100).start();
+            v.animate().cancel();
+        v.animate().scaleX(has ? 1.18f : 1f).scaleY(has ? 1.18f : 1f).setDuration(100).start();
         });
         btnClrSearch.setOnClickListener(v -> clearSearch());
         searchControlsBox.addView(btnClrSearch, new LinearLayout.LayoutParams(dp(32), dp(36)));
@@ -813,7 +824,7 @@ public class MainActivity extends AppCompatActivity {
 
         if (SPECIAL_FAV.equals(currentGroup)) {
             hasMore = false;
-            dbExec.execute(() -> {
+            runDb(() -> {
                 if (gen != loadGen.get()) return;
                 List<CatalogDb.Item> favs = filterAdultItems(CatalogDb.get(this).getFavoritesByType(categoryType));
                 runOnUiThread(() -> {
@@ -827,7 +838,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (SPECIAL_RECENT.equals(currentGroup)) {
             hasMore = false;
-            dbExec.execute(() -> {
+            runDb(() -> {
                 if (gen != loadGen.get()) return;
                 List<CatalogDb.Item> rec = filterAdultItems(CatalogDb.get(this).getLiveRecent(20));
                 runOnUiThread(() -> {
@@ -841,7 +852,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (SPECIAL_CONT.equals(currentGroup)) {
             hasMore = false;
-            dbExec.execute(() -> {
+            runDb(() -> {
                 if (gen != loadGen.get()) return;
                 List<CatalogDb.Item> cont = CatalogDb.get(this).getContinueByType(categoryType, 40);
                 runOnUiThread(() -> {
@@ -880,7 +891,7 @@ public class MainActivity extends AppCompatActivity {
         final boolean capAll = (categoryType != 0);
         final int fetchLimit = capAll ? Math.min(PAGE_SIZE, Math.max(0, CATEGORY_TAB_CAP - off)) : PAGE_SIZE;
         if (fetchLimit <= 0) { loadingPage = false; hasMore = false; return; }
-        dbExec.execute(() -> {
+        runDb(() -> {
             if (gen != loadGen.get()) return;
             List<CatalogDb.Item> rawPage = filterAdultItems(CatalogDb.get(this).queryPage(categoryType, grp, fetchLimit, off));
             final int rawCount = rawPage.size();

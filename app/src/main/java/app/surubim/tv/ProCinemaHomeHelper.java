@@ -791,6 +791,7 @@ public class ProCinemaHomeHelper {
             tv.setBackground(focused ? heroBtnSecFoc : heroBtnSecIdle);
             tv.setTextColor(Color.parseColor(focused ? "#FFFFFF" : "#E2E8F0"));
         }
+        tv.animate().cancel();
         tv.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
                 .setDuration(180L).setInterpolator(smoothInterp).start();
     }
@@ -3829,6 +3830,7 @@ public class ProCinemaHomeHelper {
         paint.run();
         btn.setOnFocusChangeListener((v, has) -> {
             paint.run();
+            btn.animate().cancel();
             btn.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
                     .setDuration(200L).setInterpolator(smoothInterp).start();
             if (has && rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
@@ -3886,6 +3888,7 @@ public class ProCinemaHomeHelper {
 
     private void applyCardFocus(FrameLayout card, boolean focused, int radius) {
         styleCleanBorder(card, focused, radius);
+        card.animate().cancel();
         card.animate().scaleX(focused ? 1.045f : 1f).scaleY(focused ? 1.045f : 1f)
                 .setDuration(240L).setInterpolator(smoothInterp).start();
         if (Build.VERSION.SDK_INT >= 21) {

@@ -96,6 +96,7 @@ public class AppUpdater {
         tv.setOnFocusChangeListener((v, has) -> {
             tv.setBackground(has ? focusedBg : idleBg);
             tv.setTextColor(Color.parseColor(has ? "#05070C" : (primary ? "#05070C" : "#E2E8F0")));
+            tv.animate().cancel();
             tv.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f)
                     .setDuration(140L).setInterpolator(interp).start();
         });
@@ -149,8 +150,14 @@ public class AppUpdater {
         }).start();
     }
 
+    private static final AtomicBoolean DOWNLOAD_IN_PROGRESS = new AtomicBoolean(false);
+
     public static void downloadAndInstall(final Activity act, final String apkUrl, final String versionName) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (!DOWNLOAD_IN_PROGRESS.compareAndSet(false, true)) {
+            Toast.makeText(act, "Download da atualização já está em andamento.", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         final AtomicBoolean cancelled = new AtomicBoolean(false);
 
@@ -216,6 +223,10 @@ public class AppUpdater {
 
         root.addView(card, new FrameLayout.LayoutParams(dp(act, 480), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
+        if (act.isFinishing() || act.isDestroyed()) {
+            DOWNLOAD_IN_PROGRESS.set(false);
+            return;
+        }
         dlg.show();
         btnCancel.post(btnCancel::requestFocus);
 
@@ -311,6 +322,7 @@ public class AppUpdater {
                 });
             } finally {
                 if (conn != null) conn.disconnect();
+                DOWNLOAD_IN_PROGRESS.set(false);
             }
         }).start();
     }

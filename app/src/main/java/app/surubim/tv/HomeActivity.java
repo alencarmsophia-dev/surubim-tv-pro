@@ -766,6 +766,7 @@ public class HomeActivity extends AppCompatActivity {
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
+            tv.animate().cancel();
             tv.animate().scaleX(has ? 1.03f : 1f).scaleY(has ? 1.03f : 1f)
                     .setDuration(160L).setInterpolator(interp).start();
         });
@@ -886,6 +887,7 @@ public class HomeActivity extends AppCompatActivity {
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
+        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         btnResume.requestFocus();
     }
@@ -1037,6 +1039,7 @@ public class HomeActivity extends AppCompatActivity {
             dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
             dlg.getWindow().setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT);
         }
+        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         btnClose.requestFocus();
 

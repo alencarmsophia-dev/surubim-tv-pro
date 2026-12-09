@@ -882,6 +882,7 @@ public class PlayerActivity extends AppCompatActivity {
             int baseColor = (b == btnSleep && sleepMode > 0) ? Color.parseColor("#D9A441") : idleColor;
             b.setColorFilter(has ? focusColor : baseColor, PorterDuff.Mode.SRC_IN);
             b.setBackground(null);
+            v.animate().cancel();
             v.animate().scaleX(has ? 1.16f : 1f).scaleY(has ? 1.16f : 1f).setDuration(110).start();
             if (has) {
                 showActionLabelFor(b);
@@ -944,6 +945,7 @@ public class PlayerActivity extends AppCompatActivity {
                 bg.setStroke(dp(has ? 2 : 1), Color.parseColor(has ? "#D9A441" : "#22FFFFFF"));
                 b.setTextColor(Color.parseColor(has ? "#F8FAFC" : "#B8C4D8"));
             }
+            v.animate().cancel();
             v.animate().scaleX(has ? 1.045f : 1f).scaleY(has ? 1.045f : 1f).setDuration(120).start();
         });
         return b;
@@ -1080,6 +1082,7 @@ public class PlayerActivity extends AppCompatActivity {
             bannerArea.animate().cancel();
             bannerArea.setPivotX(0f);
             bannerArea.setPivotY(0f);
+            bannerArea.animate().cancel();
             bannerArea.animate().translationY(-dp(36)).scaleX(1.04f).scaleY(1.04f).setDuration(420).start();
         }
     }

@@ -279,6 +279,7 @@ public class TvSportsHubHelper {
         if (dlg.getWindow() != null) {
             dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         }
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
 
         final boolean[] revealed = {false};

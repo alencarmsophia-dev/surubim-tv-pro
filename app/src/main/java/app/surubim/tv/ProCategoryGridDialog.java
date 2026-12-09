@@ -159,6 +159,7 @@ public class ProCategoryGridDialog {
         btnMore.setOnClickListener(v -> loadPage[0].run());
         dlg.setOnDismissListener(d -> h.removeCallbacksAndMessages(null));
         dlg.setContentView(root);
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         loadPage[0].run();
     }
@@ -226,6 +227,7 @@ public class ProCategoryGridDialog {
 
             card.setOnFocusChangeListener((v, has) -> {
                 styleCard(act, card, has);
+                v.animate().cancel();
                 v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(130).start();
                 if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 12f : 0f);
             });
@@ -250,6 +252,7 @@ public class ProCategoryGridDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         dlg.setContentView(root);
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         if (firstFocus != null) {
             final View ff = firstFocus;
@@ -280,6 +283,7 @@ public class ProCategoryGridDialog {
                 card.setForeground(idle);
             }
         }
+        card.animate().cancel();
         card.animate().scaleX(focused ? 1.05f : 1f).scaleY(focused ? 1.05f : 1f).setDuration(160L).start();
         if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 14f : 1f);
     }

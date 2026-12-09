@@ -440,6 +440,7 @@ public class SeriesActivity extends AppCompatActivity {
                     paint.run();
                     card.setOnFocusChangeListener((v, has) -> {
                         paint.run();
+                        v.animate().cancel();
                         v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
                     });
                     if (isLast) {
@@ -731,6 +732,7 @@ public class SeriesActivity extends AppCompatActivity {
                 paintEp.run();
                 epCard.setOnFocusChangeListener((v, has) -> {
                     paintEp.run();
+                    v.animate().cancel();
                     v.animate().scaleX(has ? 1.015f : 1f).scaleY(has ? 1.015f : 1f)
                             .setDuration(160L).setInterpolator(smoothInterp).start();
                 });
@@ -813,6 +815,7 @@ public class SeriesActivity extends AppCompatActivity {
 
         renderEps[0].run();
         dlg.setContentView(root);
+        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         if (firstEpRef[0] != null) {
             final View ff = firstEpRef[0];
@@ -943,6 +946,7 @@ public class SeriesActivity extends AppCompatActivity {
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
+            tv.animate().cancel();
             tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
                     .setDuration(190L).setInterpolator(interp).start();
             if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 10f : 1f);

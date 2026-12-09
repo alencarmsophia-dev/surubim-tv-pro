@@ -512,6 +512,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
+            tv.animate().cancel();
             tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
                     .setDuration(190L).setInterpolator(smoothInterp).start();
             if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 10f : 1f);
@@ -674,7 +675,8 @@ public class MovieDetailActivity extends AppCompatActivity {
                         paint.run();
                         card.setOnFocusChangeListener((v, has) -> {
                             paint.run();
-                            v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f)
+                            v.animate().cancel();
+            v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f)
                                     .setDuration(200L).setInterpolator(smoothInterp).start();
                         });
                         if (isLast) {
@@ -754,7 +756,8 @@ public class MovieDetailActivity extends AppCompatActivity {
                     paint.run();
                     card.setOnFocusChangeListener((v, has) -> {
                         paint.run();
-                        v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
+                        v.animate().cancel();
+            v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
                     });
                     if (isLast) {
                         card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);

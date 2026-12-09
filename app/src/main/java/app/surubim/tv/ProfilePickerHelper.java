@@ -926,7 +926,9 @@ public class ProfilePickerHelper {
                     boolean active = avatarFocusBox.hasFocus() || pencilBtn.hasFocus();
                     if (active) {
                         if (Build.VERSION.SDK_INT >= 21) row.setZ(12f);
+                        avatarFocusBox.animate().cancel();
                         avatarFocusBox.animate().scaleX(1.24f).scaleY(1.24f).alpha(1.0f).setDuration(220L).start();
+                        auraView.animate().cancel();
                         auraView.animate().alpha(1.0f).scaleX(1.0f).scaleY(1.0f).setDuration(260L).start();
                         if (auraPulse[0] == null) {
                             android.animation.ValueAnimator p = android.animation.ValueAnimator.ofFloat(0.95f, 1.07f);
@@ -956,9 +958,12 @@ public class ProfilePickerHelper {
                             auraPulse[0].cancel();
                             auraPulse[0] = null;
                         }
+                        auraView.animate().cancel();
                         auraView.animate().alpha(0f).scaleX(0.76f).scaleY(0.76f).setDuration(200L).start();
+                        avatarFocusBox.animate().cancel();
                         avatarFocusBox.animate().scaleX(1.0f).scaleY(1.0f).alpha(0.58f).setDuration(200L).start();
                         tvName.animate().alpha(0f).translationX(0f).setDuration(150L).start();
+                        pencilBtn.animate().cancel();
                         pencilBtn.animate().alpha(0f).scaleX(1.0f).scaleY(1.0f).setDuration(150L).start();
                     }
                 };
@@ -1054,6 +1059,7 @@ public class ProfilePickerHelper {
         }
 
         dlg.setContentView(root);
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         renderRef[0].run();
 
