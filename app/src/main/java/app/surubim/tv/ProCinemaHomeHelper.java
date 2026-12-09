@@ -108,6 +108,7 @@ public class ProCinemaHomeHelper {
     // Hero dentro do ScrollView (rola junto e sai de cena ao descer)
     private FrameLayout heroStage;
     private FrameLayout heroImgClip;
+    private View spotlightLeftFeather;
     private LinearLayout heroInfoBox;
     private int screenWidthPx;
     private ImageView ivHeroBg;
@@ -260,7 +261,7 @@ public class ProCinemaHomeHelper {
 
         // ==================== PALCO FIXO NO TOPO ESTILO MAX (78% HERO <-> 44% DINÂMICO) ====================
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
-        heroExpandedH = Math.max(dp(360), Math.round(screenH * 0.70f));
+        heroExpandedH = Math.max(dp(420), Math.round(screenH * 0.84f));
         screenWidthPx = act.getResources().getDisplayMetrics().widthPixels;
         heroCompactH = Math.max(dp(220), Math.round(screenH * 0.44f));
 
@@ -312,9 +313,9 @@ public class ProCinemaHomeHelper {
         heroImgClip.addView(imgTopFeather, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(36), Gravity.TOP));
 
-        // Fusão suave na borda esquerda da imagem (evita corte seco no modo Spotlight 16:9)
-        View imgLeftFeather = new View(act);
-        imgLeftFeather.setBackground(new GradientDrawable(
+        // Fusão suave na borda esquerda (ativa APENAS no modo Spotlight 16:9 compacto; oculta na Hero full-bleed!)
+        spotlightLeftFeather = new View(act);
+        spotlightLeftFeather.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
                         Color.parseColor("#FF05070C"),
@@ -324,23 +325,24 @@ public class ProCinemaHomeHelper {
                         Color.parseColor("#0005070C")
                 }
         ));
-        heroImgClip.addView(imgLeftFeather, new FrameLayout.LayoutParams(
+        spotlightLeftFeather.setVisibility(View.GONE);
+        heroImgClip.addView(spotlightLeftFeather, new FrameLayout.LayoutParams(
                 dp(190), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
-        // Fusão suave na base da imagem (dissolve direto em #05070C sem linha preta!)
+        // Fusão suave ampla na base da imagem (dissolve invisivelmente em #05070C, zero corte reto!)
         View imgBotFeather = new View(act);
         imgBotFeather.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
                         Color.parseColor("#FF05070C"),
-                        Color.parseColor("#D805070C"),
-                        Color.parseColor("#7005070C"),
-                        Color.parseColor("#1A05070C"),
+                        Color.parseColor("#E005070C"),
+                        Color.parseColor("#8805070C"),
+                        Color.parseColor("#2E05070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroImgClip.addView(imgBotFeather, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(96), Gravity.BOTTOM));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(148), Gravity.BOTTOM));
 
         heroStage.addView(heroImgClip, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.END));
@@ -825,10 +827,12 @@ public class ProCinemaHomeHelper {
                 clp.width = spotW;
                 clp.height = heroCompactH;
                 clp.gravity = Gravity.TOP | Gravity.END;
+                if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.VISIBLE);
             } else {
                 clp.width = ViewGroup.LayoutParams.MATCH_PARENT;
                 clp.height = ViewGroup.LayoutParams.MATCH_PARENT;
                 clp.gravity = Gravity.TOP | Gravity.END;
+                if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.GONE);
             }
             heroImgClip.setLayoutParams(clp);
         }
@@ -1094,26 +1098,32 @@ public class ProCinemaHomeHelper {
             updateAmbientGlowFromBitmap(hdUrl, bmp);
             incoming.animate().cancel();
             incoming.setImageBitmap(bmp);
-            incoming.setScaleX(1.0f);
-            incoming.setScaleY(1.0f);
-            incoming.setAlpha(animate ? 0f : 0.94f);
+            incoming.setScaleX(!stageCompact && animate ? 1.045f : 1.0f);
+            incoming.setScaleY(!stageCompact && animate ? 1.045f : 1.0f);
+            incoming.setAlpha(animate ? 0f : 0.96f);
             incoming.bringToFront();
 
             if (animate) {
-                // Crossfade simultâneo e orgânico (sem salto nem efeito brusco depois que carrega!)
-                ObjectAnimator hFade = ObjectAnimator.ofFloat(incoming, "alpha", 0f, 0.92f);
-                hFade.setDuration(520L);
+                // Efeito Cinema 100% GPU: crossfade sedoso + acomodação sutil de lente (1.045 -> 1.00) sem pesar na RAM
+                ObjectAnimator hFade = ObjectAnimator.ofFloat(incoming, "alpha", 0f, 0.96f);
+                hFade.setDuration(540L);
                 hFade.setInterpolator(smoothInterp);
                 hFade.start();
                 if (outgoing != null && outgoing != incoming) {
                     outgoing.animate().cancel();
                     ObjectAnimator oFade = ObjectAnimator.ofFloat(outgoing, "alpha", outgoing.getAlpha(), 0f);
-                    oFade.setDuration(520L);
+                    oFade.setDuration(500L);
                     oFade.setInterpolator(smoothInterp);
                     oFade.start();
                 }
                 if (!stageCompact) {
-                    incoming.animate().scaleX(1.035f).scaleY(1.035f).setDuration(14000L).start();
+                    incoming.animate().scaleX(1.0f).scaleY(1.0f)
+                            .setDuration(900L).setInterpolator(smoothInterp)
+                            .withEndAction(() -> {
+                                if (!stageCompact && !act.isFinishing() && !act.isDestroyed()) {
+                                    incoming.animate().scaleX(1.028f).scaleY(1.028f).setDuration(11000L).start();
+                                }
+                            }).start();
                 }
             } else {
                 if (outgoing != null && outgoing != incoming) {
@@ -1121,7 +1131,7 @@ public class ProCinemaHomeHelper {
                     outgoing.setAlpha(0f);
                 }
                 if (!stageCompact) {
-                    incoming.animate().scaleX(1.035f).scaleY(1.035f).setDuration(14000L).start();
+                    incoming.animate().scaleX(1.028f).scaleY(1.028f).setDuration(11000L).start();
                 }
             }
             if (onReady != null) onReady.run();
