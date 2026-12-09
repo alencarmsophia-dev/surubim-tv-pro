@@ -108,7 +108,7 @@ public class ProCinemaHomeHelper {
     // Hero dentro do ScrollView (rola junto e sai de cena ao descer)
     private FrameLayout heroStage;
     private FrameLayout heroImgClip;
-    private View spotlightLeftFeather;
+    private View spotlightLeftFeather, heroBotFeather;
     private LinearLayout heroInfoBox;
     private int screenWidthPx;
     private ImageView ivHeroBg;
@@ -263,7 +263,7 @@ public class ProCinemaHomeHelper {
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
         heroExpandedH = Math.max(dp(420), Math.round(screenH * 0.84f));
         screenWidthPx = act.getResources().getDisplayMetrics().widthPixels;
-        heroCompactH = Math.max(dp(220), Math.round(screenH * 0.44f));
+        heroCompactH = Math.max(dp(248), Math.round(screenH * 0.50f));
 
         heroStage = new FrameLayout(act);
         // Fundo sólido idêntico ao das fileiras (#05070C) para fusão 100% invisível sem retângulo visível
@@ -327,11 +327,11 @@ public class ProCinemaHomeHelper {
         ));
         spotlightLeftFeather.setVisibility(View.GONE);
         heroImgClip.addView(spotlightLeftFeather, new FrameLayout.LayoutParams(
-                dp(190), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+                dp(118), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
-        // Fusão suave ampla na base da imagem (dissolve invisivelmente em #05070C, zero corte reto!)
-        View imgBotFeather = new View(act);
-        imgBotFeather.setBackground(new GradientDrawable(
+        // Fusão suave ampla na base da imagem (148dp na Hero, 76dp no Spotlight compacto para não comer a arte!)
+        heroBotFeather = new View(act);
+        heroBotFeather.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
                         Color.parseColor("#FF05070C"),
@@ -341,7 +341,7 @@ public class ProCinemaHomeHelper {
                         Color.parseColor("#0005070C")
                 }
         ));
-        heroImgClip.addView(imgBotFeather, new FrameLayout.LayoutParams(
+        heroImgClip.addView(heroBotFeather, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(148), Gravity.BOTTOM));
 
         heroStage.addView(heroImgClip, new FrameLayout.LayoutParams(
@@ -530,7 +530,7 @@ public class ProCinemaHomeHelper {
         FrameLayout.LayoutParams dotsLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        dotsLp.bottomMargin = dp(12);
+        dotsLp.bottomMargin = dp(28);
         heroStage.addView(dotsRow, dotsLp);
 
         // ==================== FILEIRAS COM CAIXAS MAIORES E ZERO POLUIÇÃO ====================
@@ -823,16 +823,24 @@ public class ProCinemaHomeHelper {
         if (heroImgClip != null && heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
             FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) heroImgClip.getLayoutParams();
             if (compact) {
-                int spotW = Math.min(Math.round(screenWidthPx * 0.62f), Math.round(heroCompactH * 16f / 9f));
+                int spotW = Math.min(Math.round(screenWidthPx * 0.72f), Math.round(heroCompactH * 16f / 9f));
                 clp.width = spotW;
                 clp.height = heroCompactH;
                 clp.gravity = Gravity.TOP | Gravity.END;
                 if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.VISIBLE);
+                if (heroBotFeather != null && heroBotFeather.getLayoutParams() != null) {
+                    heroBotFeather.getLayoutParams().height = dp(76);
+                    heroBotFeather.requestLayout();
+                }
             } else {
                 clp.width = ViewGroup.LayoutParams.MATCH_PARENT;
                 clp.height = ViewGroup.LayoutParams.MATCH_PARENT;
                 clp.gravity = Gravity.TOP | Gravity.END;
                 if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.GONE);
+                if (heroBotFeather != null && heroBotFeather.getLayoutParams() != null) {
+                    heroBotFeather.getLayoutParams().height = dp(148);
+                    heroBotFeather.requestLayout();
+                }
             }
             heroImgClip.setLayoutParams(clp);
         }
