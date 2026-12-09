@@ -241,6 +241,9 @@ public class ProCinemaHomeHelper {
         rowsScroll.setBackgroundColor(Color.TRANSPARENT);
         rowsScroll.setClipChildren(true);
         rowsScroll.setClipToPadding(true);
+        rowsScroll.setFocusable(false);
+        rowsScroll.setFocusableInTouchMode(false);
+        rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         rowsScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
             if (!pendingLazyRows.isEmpty()) {
                 handler.removeCallbacks(lazyScrollFlush);
@@ -690,7 +693,11 @@ public class ProCinemaHomeHelper {
             if (act.isFinishing() || act.isDestroyed()) return;
             if (syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE) {
                 if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-                if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                if (rowsScroll != null) {
+                    rowsScroll.setDescendantFocusability(stageCompact
+                            ? ViewGroup.FOCUS_AFTER_DESCENDANTS
+                            : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                }
             }
             ensureHeroFocusIfAtTop();
         };
@@ -814,8 +821,11 @@ public class ProCinemaHomeHelper {
         if (shelves.isEmpty()) return;
         final View firstShelf = shelves.get(0);
         userNavigatedRows = true;
+        if (rowsScroll != null) {
+            rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            rowsScroll.scrollTo(0, 0);
+        }
         setStageCompact(true);
-        if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
         focusFirstCardOfShelf(firstShelf);
         if (rowsScroll != null) {
             rowsScroll.post(() -> {
@@ -846,7 +856,7 @@ public class ProCinemaHomeHelper {
         if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) return;
         if (isRowsFocused() || isHeroFocused()) return;
         if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-        if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         if (btnHeroPlay != null && btnHeroPlay.getVisibility() == View.VISIBLE) {
             btnHeroPlay.post(() -> {
                 if (!act.isFinishing() && !act.isDestroyed() && !stageCompact && !userNavigatedRows
@@ -889,6 +899,9 @@ public class ProCinemaHomeHelper {
 
     public void expandHeroAndFocusPlay() {
         userNavigatedRows = false;
+        if (rowsScroll != null) {
+            rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
         setStageCompact(false);
         velvetScrollV(0);
         if (btnHeroPlay != null) {
@@ -3166,6 +3179,8 @@ public class ProCinemaHomeHelper {
         HorizontalScrollView hsv = new CinemaHorizontalScrollView(act);
         hsv.setHorizontalScrollBarEnabled(false);
         hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hsv.setFocusable(false);
+        hsv.setFocusableInTouchMode(false);
         hsv.setSmoothScrollingEnabled(true);
         hsv.setClipChildren(true);
         hsv.setClipToPadding(true);
