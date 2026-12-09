@@ -17,6 +17,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -80,8 +81,13 @@ public class MainActivity extends AppCompatActivity {
 
     private RecyclerView rvGroups, rvGrid;
     private LinearLayout liveContextBar;
+    private View liveAuraView;
+    private GradientDrawable liveAuraDrawable;
+    private int currentAuraColor = 0xFF1E3A5F;
     private ImageView ivCtxLogo;
     private TextView tvCtxMono, tvCtxGroup, tvCtxTitle, tvCtxQual, tvCtxEpg;
+    private GradientDrawable grpFocBg, grpSelBg, grpIdleBg;
+    private final DecelerateInterpolator cinemaInterp = new DecelerateInterpolator(2.1f);
     private GroupAdapter groupAdapter;
     private GridAdapter gridAdapter;
     private TextView tvHeader, tvCount, tvSyncStage;
@@ -123,11 +129,73 @@ public class MainActivity extends AppCompatActivity {
         return cleaned.isEmpty() ? raw.trim() : cleaned;
     }
 
+    private void applyLiveAura(int rgbColor) {
+        if (liveAuraDrawable == null) return;
+        currentAuraColor = rgbColor;
+        int c0 = Color.argb(64, Color.red(rgbColor), Color.green(rgbColor), Color.blue(rgbColor));
+        int c1 = Color.argb(24, Color.red(rgbColor), Color.green(rgbColor), Color.blue(rgbColor));
+        liveAuraDrawable.setColors(new int[]{ c0, c1, Color.TRANSPARENT });
+        if (liveAuraView != null) liveAuraView.invalidate();
+    }
+
+    private static int categoryAuraColor(String grp) {
+        if (grp == null) return 0xFFD9A441;
+        String g = grp.toLowerCase(Locale.ROOT);
+        if (g.contains("esport") || g.contains("sport") || g.contains("futebol") || g.contains("premiere") || g.contains("combate") || g.contains("ufc")) return 0xFF10B981;
+        if (g.contains("notic") || g.contains("news") || g.contains("jornal")) return 0xFF3B82F6;
+        if (g.contains("infantil") || g.contains("kids") || g.contains("desenh")) return 0xFF38BDF8;
+        if (g.contains("film") || g.contains("telecine") || g.contains("hbo") || g.contains("cine")) return 0xFFE5B85C;
+        if (g.contains("serie") || g.contains("série")) return 0xFFA78BFA;
+        if (g.contains("doc") || g.contains("discovery") || g.contains("natgeo")) return 0xFF14B8A6;
+        return 0xFFD9A441;
+    }
+
+    private void ensureGroupDrawables() {
+        if (grpFocBg != null) return;
+        int rad = dp(categoryType == 0 ? 99 : 10);
+        grpFocBg = new GradientDrawable();
+        grpFocBg.setCornerRadius(rad);
+        grpFocBg.setColor(Color.parseColor("#FFFFFF"));
+
+        grpSelBg = new GradientDrawable();
+        grpSelBg.setCornerRadius(rad);
+        grpSelBg.setColor(Color.parseColor(categoryType == 0 ? "#24E8BC66" : "#24FFFFFF"));
+        grpSelBg.setStroke(dp(1), Color.parseColor(categoryType == 0 ? "#99E8BC66" : "#66FFFFFF"));
+
+        grpIdleBg = new GradientDrawable();
+        grpIdleBg.setCornerRadius(rad);
+        grpIdleBg.setColor(Color.parseColor(categoryType == 0 ? "#12FFFFFF" : "#0F1522"));
+    }
+
     private void buildUi() {
+        ensureGroupDrawables();
+        FrameLayout outerWrap = new FrameLayout(this);
+        outerWrap.setBackgroundColor(Color.parseColor("#05070C"));
+        outerWrap.setClipChildren(false);
+        outerWrap.setClipToPadding(false);
+
+        if (categoryType == 0) {
+            liveAuraDrawable = new GradientDrawable();
+            liveAuraDrawable.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            liveAuraDrawable.setGradientCenter(0.82f, 0.14f);
+            liveAuraDrawable.setGradientRadius(Math.max(dp(360), Math.round(getResources().getDisplayMetrics().widthPixels * 0.55f)));
+            liveAuraView = new View(this);
+            liveAuraView.setBackground(liveAuraDrawable);
+            liveAuraView.setFocusable(false);
+            liveAuraView.setClickable(false);
+            applyLiveAura(0xFFD9A441);
+            outerWrap.addView(liveAuraView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#05070C"));
-        root.setPadding(dp(24), dp(18), dp(24), dp(16));
+        root.setBackgroundColor(Color.TRANSPARENT);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        root.setPadding(dp(categoryType == 0 ? 34 : 24), dp(16), dp(categoryType == 0 ? 34 : 24), dp(14));
+        outerWrap.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Cabeçalho compacto com busca instantânea
         LinearLayout topRow = new LinearLayout(this);
@@ -140,16 +208,19 @@ public class MainActivity extends AppCompatActivity {
         btnBack.setScaleType(ImageView.ScaleType.CENTER);
         btnBack.setFocusable(true);
         if (Build.VERSION.SDK_INT >= 26) btnBack.setDefaultFocusHighlightEnabled(false);
-        final Runnable paintBack = () -> {
-            boolean f = btnBack.hasFocus();
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(99));
-            g.setColor(Color.parseColor(f ? "#38FFFFFF" : "#16FFFFFF"));
-            g.setStroke(dp(1), Color.parseColor(f ? "#F1F5F9" : "#26FFFFFF"));
-            btnBack.setBackground(g);
-        };
-        paintBack.run();
-        btnBack.setOnFocusChangeListener((v, has) -> paintBack.run());
+        final GradientDrawable backFoc = new GradientDrawable();
+        backFoc.setCornerRadius(dp(99));
+        backFoc.setColor(Color.parseColor("#FFFFFF"));
+        final GradientDrawable backIdle = new GradientDrawable();
+        backIdle.setCornerRadius(dp(99));
+        backIdle.setColor(Color.parseColor("#16FFFFFF"));
+        backIdle.setStroke(dp(1), Color.parseColor("#26FFFFFF"));
+        btnBack.setBackground(backIdle);
+        btnBack.setOnFocusChangeListener((v, has) -> {
+            btnBack.setBackground(has ? backFoc : backIdle);
+            btnBack.setColorFilter(Color.parseColor(has ? "#05070C" : "#F1F5F9"), PorterDuff.Mode.SRC_IN);
+            v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setDuration(140L).setInterpolator(cinemaInterp).start();
+        });
         btnBack.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(42));
         blp.rightMargin = dp(14);
@@ -331,48 +402,79 @@ public class MainActivity extends AppCompatActivity {
 
         root.addView(syncBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Split: Grupos à esquerda + Grade à direita
+        // Layout Cinema Ao Vivo (categoryType == 0): Palco Hero Topo -> Fita Horizontal de Categorias -> Grade 4 Colunas 16:9
+        // Layout Clássico (Filmes/Séries): Grupos à esquerda + Grade 5 colunas
         bodySplit = new LinearLayout(this);
-        bodySplit.setOrientation(LinearLayout.HORIZONTAL);
+        bodySplit.setOrientation(categoryType == 0 ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        bodySplit.setClipChildren(false);
+        bodySplit.setClipToPadding(false);
         root.addView(bodySplit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         rvGroups = new RecyclerView(this);
         rvGroups.setItemAnimator(null);
-        rvGroups.setItemViewCacheSize(16);
-        rvGroups.setLayoutManager(new LinearLayoutManager(this) {
-            @Override
-            public View onInterceptFocusSearch(@NonNull View focused, int direction) {
-                int pos = getPosition(focused);
-                int cnt = getItemCount();
-                if (pos == RecyclerView.NO_POSITION || cnt <= 0) return super.onInterceptFocusSearch(focused, direction);
-                if (direction == View.FOCUS_DOWN) {
-                    if (pos >= cnt - 1) return focused;
-                    View next = findViewByPosition(pos + 1);
-                    if (next != null) return next;
-                    scrollToPosition(pos + 1);
-                    return focused;
+        rvGroups.setItemViewCacheSize(20);
+        rvGroups.setClipChildren(false);
+        rvGroups.setClipToPadding(false);
+        if (categoryType == 0) {
+            rvGroups.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false) {
+                @Override
+                public View onInterceptFocusSearch(@NonNull View focused, int direction) {
+                    int pos = getPosition(focused);
+                    int cnt = getItemCount();
+                    if (pos == RecyclerView.NO_POSITION || cnt <= 0) return super.onInterceptFocusSearch(focused, direction);
+                    if (direction == View.FOCUS_RIGHT) {
+                        if (pos >= cnt - 1) return focused;
+                        View next = findViewByPosition(pos + 1);
+                        if (next != null) return next;
+                        scrollToPosition(pos + 1);
+                        return focused;
+                    }
+                    if (direction == View.FOCUS_LEFT) {
+                        if (pos <= 0) return focused;
+                        View prev = findViewByPosition(pos - 1);
+                        if (prev != null) return prev;
+                        scrollToPosition(pos - 1);
+                        return focused;
+                    }
+                    if (direction == View.FOCUS_DOWN && rvGrid != null && rvGrid.getChildCount() > 0) {
+                        View firstCh = rvGrid.getChildAt(0);
+                        if (firstCh != null) return firstCh;
+                    }
+                    return super.onInterceptFocusSearch(focused, direction);
                 }
-                if (direction == View.FOCUS_UP && pos > 0) {
-                    View prev = findViewByPosition(pos - 1);
-                    if (prev != null) return prev;
-                    scrollToPosition(pos - 1);
-                    return focused;
+            });
+        } else {
+            rvGroups.setLayoutManager(new LinearLayoutManager(this) {
+                @Override
+                public View onInterceptFocusSearch(@NonNull View focused, int direction) {
+                    int pos = getPosition(focused);
+                    int cnt = getItemCount();
+                    if (pos == RecyclerView.NO_POSITION || cnt <= 0) return super.onInterceptFocusSearch(focused, direction);
+                    if (direction == View.FOCUS_DOWN) {
+                        if (pos >= cnt - 1) return focused;
+                        View next = findViewByPosition(pos + 1);
+                        if (next != null) return next;
+                        scrollToPosition(pos + 1);
+                        return focused;
+                    }
+                    if (direction == View.FOCUS_UP && pos > 0) {
+                        View prev = findViewByPosition(pos - 1);
+                        if (prev != null) return prev;
+                        scrollToPosition(pos - 1);
+                        return focused;
+                    }
+                    if (direction == View.FOCUS_LEFT) return focused;
+                    return super.onInterceptFocusSearch(focused, direction);
                 }
-                if (direction == View.FOCUS_LEFT) return focused;
-                return super.onInterceptFocusSearch(focused, direction);
-            }
-        });
+            });
+        }
         groupAdapter = new GroupAdapter();
-        rvGroups.setItemAnimator(null);
         rvGroups.setAdapter(groupAdapter);
-        LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(dp(215), ViewGroup.LayoutParams.MATCH_PARENT);
-        gLp.rightMargin = dp(16);
-        bodySplit.addView(rvGroups, gLp);
 
         rvGrid = new RecyclerView(this);
         rvGrid.setItemAnimator(null);
         rvGrid.setItemViewCacheSize(24);
-        int cols = (categoryType == 0) ? 2 : 5;
+        int cols = (categoryType == 0) ? 4 : 5;
         GridLayoutManager glm = new GridLayoutManager(this, cols) {
             @Override
             public View onInterceptFocusSearch(@NonNull View focused, int direction) {
@@ -383,7 +485,6 @@ public class MainActivity extends AppCompatActivity {
                 if (direction == View.FOCUS_DOWN) {
                     int nextPos = pos + span;
                     if (nextPos >= cnt) {
-                        // Na última linha (ou linha parcial), nunca deixar o foco escapar para o topo!
                         int curRow = pos / span;
                         int lastRow = (cnt - 1) / span;
                         if (curRow < lastRow) {
@@ -406,6 +507,12 @@ public class MainActivity extends AppCompatActivity {
                         scrollToPosition(prevPos);
                         return focused;
                     }
+                    if (categoryType == 0 && rvGroups != null && rvGroups.getChildCount() > 0) {
+                        int selIdx = Math.max(0, groups.indexOf(currentGroup));
+                        View targetGrp = rvGroups.getLayoutManager() != null ? rvGroups.getLayoutManager().findViewByPosition(selIdx) : null;
+                        if (targetGrp != null) return targetGrp;
+                        return rvGroups.getChildAt(0);
+                    }
                     return super.onInterceptFocusSearch(focused, direction);
                 }
                 if (direction == View.FOCUS_RIGHT) {
@@ -418,6 +525,7 @@ public class MainActivity extends AppCompatActivity {
                         View l = findViewByPosition(pos - 1);
                         return l != null ? l : focused;
                     }
+                    if (categoryType == 0) return focused;
                     return super.onInterceptFocusSearch(focused, direction);
                 }
                 return super.onInterceptFocusSearch(focused, direction);
@@ -427,7 +535,7 @@ public class MainActivity extends AppCompatActivity {
         gridAdapter = new GridAdapter();
         rvGrid.setClipToPadding(false);
         rvGrid.setClipChildren(false);
-        rvGrid.setPadding(dp(4), dp(8), dp(8), dp(12));
+        rvGrid.setPadding(dp(2), dp(8), dp(2), dp(18));
         rvGrid.setAdapter(gridAdapter);
         rvGrid.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -439,118 +547,127 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
-        if (categoryType == 0) {
-            LinearLayout rightCol = new LinearLayout(this);
-            rightCol.setOrientation(LinearLayout.VERTICAL);
-            rightCol.setClipChildren(false);
-            rightCol.setClipToPadding(false);
 
+        if (categoryType == 0) {
+            // Palco Cinema Ao Vivo (sem caixa genérica, com vitrine de logo à direita e destaque editorial à esquerda)
             liveContextBar = new LinearLayout(this);
             liveContextBar.setOrientation(LinearLayout.HORIZONTAL);
             liveContextBar.setGravity(Gravity.CENTER_VERTICAL);
-            liveContextBar.setPadding(dp(14), dp(10), dp(16), dp(10));
+            liveContextBar.setPadding(dp(4), dp(4), dp(4), dp(14));
             liveContextBar.setFocusable(false);
-            GradientDrawable ctxBg = new GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{0xFF0E1627, 0xFF0A0F1B});
-            ctxBg.setCornerRadius(dp(14));
-            ctxBg.setStroke(dp(1), 0x3AD9A441);
-            liveContextBar.setBackground(ctxBg);
 
+            LinearLayout ctxLeft = new LinearLayout(this);
+            ctxLeft.setOrientation(LinearLayout.VERTICAL);
+
+            LinearLayout ctxEyebrowRow = new LinearLayout(this);
+            ctxEyebrowRow.setOrientation(LinearLayout.HORIZONTAL);
+            ctxEyebrowRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView tvLiveDot = new TextView(this);
+            tvLiveDot.setText("● AO VIVO");
+            tvLiveDot.setTextColor(0xFFEF4444);
+            tvLiveDot.setTextSize(11f);
+            tvLiveDot.setLetterSpacing(0.14f);
+            tvLiveDot.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            ctxEyebrowRow.addView(tvLiveDot);
+
+            tvCtxGroup = new TextView(this);
+            tvCtxGroup.setText("");
+            tvCtxGroup.setTextColor(0xFFE8BC66);
+            tvCtxGroup.setTextSize(11f);
+            tvCtxGroup.setLetterSpacing(0.14f);
+            tvCtxGroup.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            tvCtxGroup.setSingleLine(true);
+            tvCtxGroup.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams cglp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cglp.leftMargin = dp(10);
+            ctxEyebrowRow.addView(tvCtxGroup, cglp);
+
+            tvCtxQual = new TextView(this);
+            tvCtxQual.setTextSize(11f);
+            tvCtxQual.setTypeface(Typeface.DEFAULT_BOLD);
+            tvCtxQual.setPadding(dp(8), dp(2), dp(8), dp(2));
+            GradientDrawable cqBg = new GradientDrawable();
+            cqBg.setColor(0x22FFFFFF);
+            cqBg.setCornerRadius(dp(99));
+            cqBg.setStroke(dp(1), 0x33FFFFFF);
+            tvCtxQual.setBackground(cqBg);
+            tvCtxQual.setVisibility(View.GONE);
+            LinearLayout.LayoutParams cqlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cqlp.leftMargin = dp(10);
+            ctxEyebrowRow.addView(tvCtxQual, cqlp);
+            ctxLeft.addView(ctxEyebrowRow);
+
+            tvCtxTitle = new TextView(this);
+            tvCtxTitle.setText("Selecione um canal");
+            tvCtxTitle.setTextColor(0xFFF8FAFC);
+            tvCtxTitle.setTextSize(28f);
+            tvCtxTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            tvCtxTitle.setSingleLine(true);
+            tvCtxTitle.setEllipsize(TextUtils.TruncateAt.END);
+            tvCtxTitle.setPadding(0, dp(4), 0, dp(4));
+            ctxLeft.addView(tvCtxTitle);
+
+            tvCtxEpg = new TextView(this);
+            tvCtxEpg.setText("Navegue pelos canais abaixo · OK para assistir em tela cheia");
+            tvCtxEpg.setTextColor(0xFFCBD5E1);
+            tvCtxEpg.setTextSize(13.5f);
+            tvCtxEpg.setSingleLine(true);
+            tvCtxEpg.setEllipsize(TextUtils.TruncateAt.END);
+            ctxLeft.addView(tvCtxEpg);
+
+            TextView tvCtxHint = new TextView(this);
+            tvCtxHint.setText("OK Assistir em tela cheia   ·   Segurar OK ★ Favoritar");
+            tvCtxHint.setTextColor(0xFF7D899E);
+            tvCtxHint.setTextSize(11f);
+            tvCtxHint.setPadding(0, dp(6), 0, 0);
+            ctxLeft.addView(tvCtxHint);
+
+            LinearLayout.LayoutParams lColLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lColLp.rightMargin = dp(24);
+            liveContextBar.addView(ctxLeft, lColLp);
+
+            // Vitrine translúcida do logo do canal focado à direita (estilo estúdio Apple TV / Max)
             FrameLayout ctxLogoWrap = new FrameLayout(this);
-            GradientDrawable clBg = new GradientDrawable();
-            clBg.setColor(0xFF080D18);
-            clBg.setCornerRadius(dp(9));
-            clBg.setStroke(dp(1), 0x24FFFFFF);
+            GradientDrawable clBg = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{ 0x22FFFFFF, 0x0AFFFFFF });
+            clBg.setCornerRadius(dp(18));
+            clBg.setStroke(dp(1), 0x28FFFFFF);
             ctxLogoWrap.setBackground(clBg);
 
             tvCtxMono = new TextView(this);
             tvCtxMono.setText("TV");
             tvCtxMono.setTextColor(0xFFF6D98E);
-            tvCtxMono.setTextSize(12f);
+            tvCtxMono.setTextSize(22f);
             tvCtxMono.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             tvCtxMono.setGravity(Gravity.CENTER);
             ctxLogoWrap.addView(tvCtxMono, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             ivCtxLogo = new ImageView(this);
             ivCtxLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            ivCtxLogo.setPadding(dp(5), dp(4), dp(5), dp(4));
+            ivCtxLogo.setPadding(dp(18), dp(14), dp(18), dp(14));
             ctxLogoWrap.addView(ivCtxLogo, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            LinearLayout.LayoutParams cllp = new LinearLayout.LayoutParams(dp(58), dp(42));
-            cllp.rightMargin = dp(14);
-            liveContextBar.addView(ctxLogoWrap, cllp);
+            liveContextBar.addView(ctxLogoWrap, new LinearLayout.LayoutParams(dp(176), dp(96)));
 
-            LinearLayout ctxMid = new LinearLayout(this);
-            ctxMid.setOrientation(LinearLayout.VERTICAL);
+            bodySplit.addView(liveContextBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            LinearLayout ctxTop = new LinearLayout(this);
-            ctxTop.setOrientation(LinearLayout.HORIZONTAL);
-            ctxTop.setGravity(Gravity.CENTER_VERTICAL);
+            // Fita horizontal de categorias flutuantes (estilo Max/Apple TV)
+            LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+            gLp.bottomMargin = dp(8);
+            bodySplit.addView(rvGroups, gLp);
 
-            tvCtxTitle = new TextView(this);
-            tvCtxTitle.setText("Selecione um canal");
-            tvCtxTitle.setTextColor(Color.WHITE);
-            tvCtxTitle.setTextSize(15.5f);
-            tvCtxTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            tvCtxTitle.setSingleLine(true);
-            tvCtxTitle.setEllipsize(TextUtils.TruncateAt.END);
-            ctxTop.addView(tvCtxTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            tvCtxQual = new TextView(this);
-            tvCtxQual.setTextSize(11f);
-            tvCtxQual.setTypeface(Typeface.DEFAULT_BOLD);
-            tvCtxQual.setPadding(dp(7), dp(2), dp(7), dp(2));
-            GradientDrawable cqBg = new GradientDrawable();
-            cqBg.setColor(0xFF162036);
-            cqBg.setCornerRadius(dp(6));
-            cqBg.setStroke(dp(1), 0x26FFFFFF);
-            tvCtxQual.setBackground(cqBg);
-            tvCtxQual.setVisibility(View.GONE);
-            LinearLayout.LayoutParams cqlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cqlp.leftMargin = dp(8);
-            ctxTop.addView(tvCtxQual, cqlp);
-
-            tvCtxGroup = new TextView(this);
-            tvCtxGroup.setText("");
-            tvCtxGroup.setTextColor(0xFFD9A441);
-            tvCtxGroup.setTextSize(11f);
-            tvCtxGroup.setLetterSpacing(0.10f);
-            tvCtxGroup.setTypeface(Typeface.DEFAULT_BOLD);
-            tvCtxGroup.setSingleLine(true);
-            tvCtxGroup.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams cglp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            cglp.leftMargin = dp(10);
-            ctxTop.addView(tvCtxGroup, cglp);
-
-            TextView tvCtxHint = new TextView(this);
-            tvCtxHint.setText("OK Assistir  ·  Segurar OK ★");
-            tvCtxHint.setTextColor(0xFF7D879C);
-            tvCtxHint.setTextSize(11f);
-            ctxTop.addView(tvCtxHint);
-            ctxMid.addView(ctxTop);
-
-            tvCtxEpg = new TextView(this);
-            tvCtxEpg.setText("Navegue nos canais abaixo para ver a programação em destaque");
-            tvCtxEpg.setTextColor(0xFFB8C4D8);
-            tvCtxEpg.setTextSize(12f);
-            tvCtxEpg.setSingleLine(true);
-            tvCtxEpg.setEllipsize(TextUtils.TruncateAt.END);
-            tvCtxEpg.setPadding(0, dp(3), 0, 0);
-            ctxMid.addView(tvCtxEpg);
-
-            liveContextBar.addView(ctxMid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cblp.setMargins(dp(7), 0, dp(7), dp(8));
-            rightCol.addView(liveContextBar, cblp);
-            rightCol.addView(rvGrid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-            bodySplit.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            // Grade 4 colunas 16:9 ocupando 100% da largura
+            bodySplit.addView(rvGrid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         } else {
+            LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(dp(215), ViewGroup.LayoutParams.MATCH_PARENT);
+            gLp.rightMargin = dp(16);
+            bodySplit.addView(rvGroups, gLp);
             bodySplit.addView(rvGrid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
 
-        setContentView(root);
+        setContentView(outerWrap);
     }
 
     private void hideKeyboard(View v) {
@@ -974,15 +1091,24 @@ public class MainActivity extends AppCompatActivity {
         public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
             TextView tv = new TextView(p.getContext());
             tv.setTextColor(Color.parseColor("#DCE2EE"));
-            tv.setTextSize(13);
+            tv.setTextSize(categoryType == 0 ? 12.5f : 13f);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
-            tv.setPadding(dp(14), dp(10), dp(12), dp(10));
-            tv.setBackgroundResource(R.drawable.bg_nav);
+            tv.setGravity(categoryType == 0 ? Gravity.CENTER : (Gravity.START | Gravity.CENTER_VERTICAL));
+            tv.setPadding(dp(categoryType == 0 ? 18 : 14), dp(categoryType == 0 ? 7 : 10),
+                    dp(categoryType == 0 ? 18 : 12), dp(categoryType == 0 ? 7 : 10));
             tv.setFocusable(true);
+            tv.setClickable(true);
             if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(4);
+            RecyclerView.LayoutParams lp = categoryType == 0
+                    ? new RecyclerView.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36))
+                    : new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (categoryType == 0) {
+                lp.rightMargin = dp(8);
+                lp.topMargin = dp(4);
+            } else {
+                lp.bottomMargin = dp(4);
+            }
             tv.setLayoutParams(lp);
             return new VH(tv);
         }
@@ -999,23 +1125,24 @@ public class MainActivity extends AppCompatActivity {
             h.tv.setTypeface(Typeface.create("sans-serif-medium", (SPECIAL_FAV.equals(g) || SPECIAL_RECENT.equals(g) || SPECIAL_CONT.equals(g) || sel) ? Typeface.BOLD : Typeface.NORMAL));
             final Runnable paintGrp = () -> {
                 boolean f = h.tv.hasFocus();
-                GradientDrawable gd = new GradientDrawable();
-                gd.setCornerRadius(dp(10));
                 if (f) {
-                    gd.setColor(Color.parseColor("#FFFFFF"));
+                    h.tv.setBackground(grpFocBg);
                     h.tv.setTextColor(Color.parseColor("#05070C"));
                 } else if (sel) {
-                    gd.setColor(Color.parseColor("#24FFFFFF"));
-                    gd.setStroke(dp(1), Color.parseColor("#66FFFFFF"));
+                    h.tv.setBackground(grpSelBg);
                     h.tv.setTextColor(Color.parseColor("#FFFFFF"));
                 } else {
-                    gd.setColor(Color.parseColor("#0F1522"));
+                    h.tv.setBackground(grpIdleBg);
                     h.tv.setTextColor(Color.parseColor("#B8C4D4"));
                 }
-                h.tv.setBackground(gd);
             };
             paintGrp.run();
-            h.tv.setOnFocusChangeListener((v, has) -> paintGrp.run());
+            h.tv.setOnFocusChangeListener((v, has) -> {
+                paintGrp.run();
+                if (categoryType == 0) {
+                    v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(130L).setInterpolator(cinemaInterp).start();
+                }
+            });
             h.tv.setOnClickListener(v -> {
                 int oldIdx = groups.indexOf(currentGroup);
                 int newIdx = h.getBindingAdapterPosition();
@@ -1072,9 +1199,10 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         if (tvCtxGroup != null) {
-            String gLbl = (it.grp != null && !it.grp.isEmpty()) ? cleanGroupLabel(it.grp).toUpperCase(Locale.ROOT) : "AO VIVO";
-            tvCtxGroup.setText("●  " + gLbl);
+            String gLbl = (it.grp != null && !it.grp.isEmpty()) ? cleanGroupLabel(it.grp).toUpperCase(Locale.ROOT) : "TRANSMISSÃO";
+            tvCtxGroup.setText("·  " + gLbl);
         }
+        applyLiveAura(categoryAuraColor(it.grp));
         if (ivCtxLogo != null && tvCtxMono != null) {
             if (it.logo != null && it.logo.startsWith("http")) {
                 tvCtxMono.setVisibility(View.GONE);
@@ -1116,100 +1244,98 @@ public class MainActivity extends AppCompatActivity {
         public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
             if (categoryType == 0) {
                 final int dp1 = dp(1);
-                final int dp2 = dp(2);
                 final FrameLayout box = new FrameLayout(p.getContext());
                 box.setFocusable(true);
                 box.setClickable(true);
+                box.setClipChildren(true);
+                if (Build.VERSION.SDK_INT >= 21) {
+                    box.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+                    box.setClipToOutline(true);
+                }
                 if (Build.VERSION.SDK_INT >= 26) box.setDefaultFocusHighlightEnabled(false);
 
-                final GradientDrawable cardBg = new GradientDrawable();
-                cardBg.setCornerRadius(dp(13));
-                cardBg.setColor(0xFF0D1322);
-                cardBg.setStroke(dp1, 0x1CFFFFFF);
+                final GradientDrawable cardBg = new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{ 0xFF131C2E, 0xFF0A0F1A });
+                cardBg.setCornerRadius(dp(14));
+                cardBg.setStroke(dp1, 0x1EFFFFFF);
                 box.setBackground(cardBg);
 
-                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(82));
-                lp.setMargins(dp(7), dp(5), dp(7), dp(5));
+                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(136));
+                lp.setMargins(dp(7), dp(7), dp(7), dp(7));
                 box.setLayoutParams(lp);
 
-                LinearLayout row = new LinearLayout(p.getContext());
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(12), dp(10), dp(14), dp(10));
-
-                FrameLayout logoWrap = new FrameLayout(p.getContext());
-                GradientDrawable lwBg = new GradientDrawable();
-                lwBg.setCornerRadius(dp(10));
-                lwBg.setColor(0xFF080D18);
-                lwBg.setStroke(dp1, 0x20FFFFFF);
-                logoWrap.setBackground(lwBg);
-
+                // Palco superior do logo (centralizado, estilo Apple TV / Max Live)
                 TextView tvMono = new TextView(p.getContext());
                 tvMono.setText("TV");
                 tvMono.setTextColor(0xFFF6D98E);
-                tvMono.setTextSize(12f);
+                tvMono.setTextSize(20f);
                 tvMono.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 tvMono.setGravity(Gravity.CENTER);
-                logoWrap.addView(tvMono, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(76), Gravity.TOP);
+                mlp.topMargin = dp(8);
+                box.addView(tvMono, mlp);
 
                 ImageView iv = new ImageView(p.getContext());
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                iv.setPadding(dp(7), dp(5), dp(7), dp(5));
-                logoWrap.addView(iv, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                LinearLayout.LayoutParams lwp = new LinearLayout.LayoutParams(dp(76), dp(54));
-                lwp.rightMargin = dp(13);
-                row.addView(logoWrap, lwp);
+                iv.setPadding(dp(24), dp(14), dp(24), dp(8));
+                box.addView(iv, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(84), Gravity.TOP));
 
-                LinearLayout txtCol = new LinearLayout(p.getContext());
-                txtCol.setOrientation(LinearLayout.VERTICAL);
+                // Indicador discreto AO VIVO no canto superior esquerdo
+                TextView tvPlay = new TextView(p.getContext());
+                tvPlay.setText("●");
+                tvPlay.setTextColor(0xFFEF4444);
+                tvPlay.setTextSize(11f);
+                FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+                dotLp.leftMargin = dp(11);
+                dotLp.topMargin = dp(8);
+                box.addView(tvPlay, dotLp);
 
-                LinearLayout titleLine = new LinearLayout(p.getContext());
-                titleLine.setOrientation(LinearLayout.HORIZONTAL);
-                titleLine.setGravity(Gravity.CENTER_VERTICAL);
-
-                TextView tv = new TextView(p.getContext());
-                tv.setTextColor(0xFFF8FAFC);
-                tv.setTextSize(14.5f);
-                tv.setMaxLines(1);
-                tv.setEllipsize(TextUtils.TruncateAt.END);
-                tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                titleLine.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
+                // Selo de qualidade no canto superior direito
                 TextView tvQual = new TextView(p.getContext());
                 tvQual.setTextSize(11f);
                 tvQual.setTypeface(Typeface.DEFAULT_BOLD);
-                tvQual.setPadding(dp(6), dp(2), dp(6), dp(2));
+                tvQual.setPadding(dp(7), dp(2), dp(7), dp(2));
                 GradientDrawable qb = new GradientDrawable();
-                qb.setColor(0xFF151E32);
-                qb.setCornerRadius(dp(6));
-                qb.setStroke(dp1, 0x24FFFFFF);
+                qb.setColor(0xA605070C);
+                qb.setCornerRadius(dp(99));
+                qb.setStroke(dp1, 0x26FFFFFF);
                 tvQual.setBackground(qb);
-                LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                qlp.leftMargin = dp(6);
-                titleLine.addView(tvQual, qlp);
-                txtCol.addView(titleLine);
+                FrameLayout.LayoutParams qlp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+                qlp.rightMargin = dp(10);
+                qlp.topMargin = dp(8);
+                box.addView(tvQual, qlp);
+
+                // Faixa inferior limpa com nome do canal + programação EPG
+                LinearLayout txtCol = new LinearLayout(p.getContext());
+                txtCol.setOrientation(LinearLayout.VERTICAL);
+                txtCol.setPadding(dp(12), dp(8), dp(12), dp(10));
+                txtCol.setBackground(new GradientDrawable(
+                        GradientDrawable.Orientation.BOTTOM_TOP,
+                        new int[]{ 0xF005070C, 0x9905070C, 0x0005070C }));
+
+                TextView tv = new TextView(p.getContext());
+                tv.setTextColor(0xFFF8FAFC);
+                tv.setTextSize(13.5f);
+                tv.setMaxLines(1);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                txtCol.addView(tv);
 
                 TextView tvEpg = new TextView(p.getContext());
                 tvEpg.setTextColor(0xFF94A3B8);
-                tvEpg.setTextSize(11.5f);
+                tvEpg.setTextSize(11f);
                 tvEpg.setMaxLines(1);
                 tvEpg.setEllipsize(TextUtils.TruncateAt.END);
-                tvEpg.setPadding(0, dp(4), 0, 0);
+                tvEpg.setPadding(0, dp(2), 0, 0);
                 txtCol.addView(tvEpg);
 
-                row.addView(txtCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                TextView tvPlay = new TextView(p.getContext());
-                tvPlay.setText("▶");
-                tvPlay.setTextColor(0xFF475569);
-                tvPlay.setTextSize(11f);
-                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                plp.leftMargin = dp(10);
-                row.addView(tvPlay, plp);
-
-                box.addView(row, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                box.addView(txtCol, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
                 ProgressBar pb = new ProgressBar(p.getContext(), null, android.R.attr.progressBarStyleSmall);
                 pb.setVisibility(View.GONE);
@@ -1305,13 +1431,15 @@ public class MainActivity extends AppCompatActivity {
                 final int dp2 = dp(2);
                 h.box.setOnFocusChangeListener((v, has) -> {
                     if (h.liveBg != null) {
-                        h.liveBg.setColor(has ? 0xFF17233B : 0xFF0D1322);
-                        h.liveBg.setStroke(has ? dp2 : dp1, has ? 0xFFF6D98E : 0x1CFFFFFF);
+                        h.liveBg.setColors(has
+                                ? new int[]{ 0xFF1D2B46, 0xFF10182B }
+                                : new int[]{ 0xFF131C2E, 0xFF0A0F1A });
+                        h.liveBg.setStroke(has ? dp2 : dp1, has ? 0xFFFFFFFF : 0x1EFFFFFF);
                     }
-                    if (h.playArrow != null) h.playArrow.setTextColor(has ? 0xFFF6D98E : 0xFF475569);
                     v.animate().cancel();
-                    v.animate().scaleX(has ? 1.02f : 1f).scaleY(has ? 1.02f : 1f).setDuration(110L).start();
-                    if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 6f : 1f);
+                    v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f)
+                            .setDuration(170L).setInterpolator(cinemaInterp).start();
+                    if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 12f : 1f);
                     if (has) updateLiveContextBar(it);
                 });
             } else {
