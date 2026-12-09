@@ -215,7 +215,7 @@ public class ProUpdaterHelper {
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) return false;
+        if (!SurubimTvApp.isActivityInForeground(act)) return false;
         SharedPreferences sp = ApiClient.prefs(act);
         String curVer = AppUpdater.installedVersionName(act);
         if (curVer == null || curVer.trim().isEmpty()) return false;
@@ -253,7 +253,7 @@ public class ProUpdaterHelper {
     }
 
     private static void showUpdateDialog(final Activity act, final long code, final String name, final String url, final String notes) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (!SurubimTvApp.isActivityInForeground(act)) return;
         Runnable snooze = () -> ApiClient.prefs(act).edit()
                 .putLong("pro_upd_skip", code)
                 .putLong("pro_upd_until", System.currentTimeMillis() + 12L * 3600L * 1000L)

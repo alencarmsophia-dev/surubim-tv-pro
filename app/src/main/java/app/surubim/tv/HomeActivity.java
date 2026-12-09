@@ -69,6 +69,7 @@ public class HomeActivity extends AppCompatActivity {
     private View firstTile;
     private LinearLayout continueSection, continueRow;
     private long lastBackMs = 0;
+    private volatile boolean isResumedForeground = false;
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
         @Override
@@ -94,6 +95,7 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        isResumedForeground = true;
         if (ApiClient.prefs(this).getString("token", "").isEmpty()) {
             Intent i = new Intent(this, LoginActivity.class);
             i.putExtra("force_login", true);
@@ -129,9 +131,10 @@ public class HomeActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        isResumedForeground = false;
         super.onPause();
         if (proHome != null) proHome.pauseBackgroundWork();
-        clockHandler.removeCallbacks(clockTick);
+        clockHandler.removeCallbacksAndMessages(null);
     }
 
     @Override
@@ -188,8 +191,12 @@ public class HomeActivity extends AppCompatActivity {
                 null,
                 updating ? "Sair mesmo assim" : "Sair",
                 () -> {
+                    isResumedForeground = false;
                     resetSessionFlags();
-                    finishAffinity();
+                    clockHandler.removeCallbacksAndMessages(null);
+                    try { LocalRemoteServer.get(HomeActivity.this).stop(); } catch (Exception ignored) {}
+                    if (Build.VERSION.SDK_INT >= 21) finishAndRemoveTask();
+                    else finishAffinity();
                 }
         );
     }
@@ -568,7 +575,7 @@ public class HomeActivity extends AppCompatActivity {
                             .apply();
                     resetSessionFlags();
                     CatalogDb.get(this).clearAllAsync(() -> {
-                        if (isFinishing() || isDestroyed()) return;
+                        if (!isResumedForeground || isFinishing() || isDestroyed()) return;
                         Intent i = new Intent(this, LoginActivity.class);
                         i.putExtra("force_login", true);
                         startActivity(i);
@@ -599,7 +606,10 @@ public class HomeActivity extends AppCompatActivity {
                 ed.apply();
 
                 if (listTransferred) {
-                    runOnUiThread(() -> ProCinemaHomeHelper.forceFullCatalogReload(this, "Nova lista detectada — atualizando catálogo completo…"));
+                    runOnUiThread(() -> {
+                        if (!isResumedForeground || isFinishing() || isDestroyed()) return;
+                        ProCinemaHomeHelper.forceFullCatalogReload(this, "Nova lista detectada — atualizando catálogo completo…");
+                    });
                     return;
                 }
 
@@ -625,10 +635,10 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void scheduleTvAppUpdateCheck() {
-        if (updateCheckScheduled || syncLocked || isFinishing() || isDestroyed()) return;
+        if (updateCheckScheduled || syncLocked || !isResumedForeground || isFinishing() || isDestroyed()) return;
         updateCheckScheduled = true;
         clockHandler.postDelayed(() -> {
-            if (isFinishing() || isDestroyed() || syncLocked) return;
+            if (!isResumedForeground || isFinishing() || isDestroyed() || syncLocked) return;
             if (homeRootView != null && homeRootView.getVisibility() != View.VISIBLE) return;
             if (introOverlayView != null && introOverlayView.getVisibility() == View.VISIBLE) return;
             checkTvAppUpdateAsync();
@@ -642,7 +652,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void showTvUpdateDialog(final long code, String name, final String url) {
-        if (isFinishing() || isDestroyed()) return;
+        if (!isResumedForeground || isFinishing() || isDestroyed()) return;
         Runnable snooze = () -> ApiClient.prefs(this).edit()
                 .putLong("tv_upd_skip", code)
                 .putLong("tv_upd_until", System.currentTimeMillis() + 24L * 3600L * 1000L).apply();

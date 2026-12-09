@@ -36,6 +36,12 @@ public class SurubimTvApp extends Application implements Application.ActivityLif
         registerActivityLifecycleCallbacks(this);
     }
 
+    public static boolean isActivityInForeground(Activity act) {
+        final SurubimTvApp app = instance;
+        return app != null && act != null && app.currentActivity == act
+                && !act.isFinishing() && !act.isDestroyed();
+    }
+
     public static boolean openFromLocalRemote(final JSONObject cmd) {
         final SurubimTvApp app = instance;
         if (app == null || cmd == null) return false;
