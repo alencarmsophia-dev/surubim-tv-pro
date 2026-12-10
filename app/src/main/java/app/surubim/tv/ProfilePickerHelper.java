@@ -444,7 +444,7 @@ public class ProfilePickerHelper {
         try {
             String path = "tv".equals(mediaType) ? "tv" : "movie";
             URL u = new URL("https://api.themoviedb.org/3/" + path + "/" + tmdbId
-                    + "/images?include_image_language=pt,en,null&api_key=" + key);
+                    + "/images?include_image_language=pt-BR,en,null&api_key=" + key);
             c = (HttpURLConnection) u.openConnection();
             c.setConnectTimeout(8000);
             c.setReadTimeout(9000);
@@ -465,6 +465,8 @@ public class ProfilePickerHelper {
                 String fp = lo.optString("file_path", "");
                 if (fp == null || fp.isEmpty() || fp.endsWith(".svg")) continue;
                 String lang = lo.optString("iso_639_1", "");
+                String country = lo.isNull("iso_3166_1") ? "" : lo.optString("iso_3166_1", "");
+                if ("pt".equals(lang) && "PT".equalsIgnoreCase(country)) continue;
                 if ("pt".equals(lang) && bestPt.isEmpty()) bestPt = fp;
                 else if ("en".equals(lang) && bestEn.isEmpty()) bestEn = fp;
                 else if (bestAny.isEmpty()) bestAny = fp;

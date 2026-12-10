@@ -567,7 +567,7 @@ public class TmdbClient {
         boolean isSeries = (type == 2);
         if (clean.length() < 2) return null;
         String kind = isSeries ? "tv" : "movie";
-        String key = "logo2:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        String key = "logo3_br:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
         android.graphics.Bitmap bmp = LOGO_BMP_CACHE.get(key);
         return (bmp != null && !bmp.isRecycled()) ? bmp : null;
     }
@@ -597,7 +597,7 @@ public class TmdbClient {
         }
         final String kind = isSeries ? "tv" : "movie";
         final String finalYear = year;
-        final String key = "logo2:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (finalYear.isEmpty() ? "" : (":" + finalYear));
+        final String key = "logo3_br:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (finalYear.isEmpty() ? "" : (":" + finalYear));
 
         android.graphics.Bitmap memBmp = LOGO_BMP_CACHE.get(key);
         if (memBmp != null && !memBmp.isRecycled()) {
@@ -683,7 +683,7 @@ public class TmdbClient {
         HttpURLConnection c2 = null;
         try {
             String imgUrl = "https://api.themoviedb.org/3/" + kind + "/" + tmdbId
-                    + "/images?api_key=" + apiKey + "&include_image_language=pt,en,null";
+                    + "/images?api_key=" + apiKey + "&include_image_language=pt-BR,en,null";
             c2 = (HttpURLConnection) new URL(imgUrl).openConnection();
             c2.setConnectTimeout(9000);
             c2.setReadTimeout(10500);
@@ -702,8 +702,12 @@ public class TmdbClient {
                 String fp = lo.optString("file_path", "");
                 if (fp.isEmpty() || fp.toLowerCase(Locale.ROOT).endsWith(".svg")) continue;
                 String lang = lo.isNull("iso_639_1") ? "" : lo.optString("iso_639_1", "");
+                String country = lo.isNull("iso_3166_1") ? "" : lo.optString("iso_3166_1", "");
+                // Nunca usa logo de Portugal (pt-PT, ex: Vaiana, O Panda do Kung Fu)
+                if ("pt".equalsIgnoreCase(lang) && "PT".equalsIgnoreCase(country)) continue;
                 double sc = lo.optDouble("vote_average", 0.0) * 10.0 + Math.min(10.0, lo.optInt("vote_count", 0))
-                        + (lo.optDouble("aspect_ratio", 1.0) >= 1.4 ? 5.0 : 0.0);
+                        + (lo.optDouble("aspect_ratio", 1.0) >= 1.4 ? 5.0 : 0.0)
+                        + ("BR".equalsIgnoreCase(country) ? 50.0 : 0.0);
                 if ("pt".equalsIgnoreCase(lang) && sc > bestPtScore) { bestPtScore = sc; bestPt = fp; }
                 else if ("en".equalsIgnoreCase(lang) && sc > bestEnScore) { bestEnScore = sc; bestEn = fp; }
                 else if (lang.isEmpty() && sc > bestNullScore) { bestNullScore = sc; bestNull = fp; }

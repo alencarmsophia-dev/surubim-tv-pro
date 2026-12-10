@@ -208,9 +208,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][]{
-            {"Novo visual nos Canais ao Vivo", "Palco em destaque, categorias organizadas e navegação sem travamentos."},
-            {"Troca mais rápida entre Filmes e Séries", "Transição leve entre abas e pré-carregamento otimizado."},
+            {"Títulos e logos em Português do Brasil", "Corrigida a exibição de logos em português de Portugal (como Vaiana e O Panda do Kung Fu)."},
             {"Perfil Kids até 10 anos", "Catálogo e Top 10 exclusivos de desenhos infantis com filtro reforçado."},
+            {"Troca mais rápida entre Filmes e Séries", "Transição leve entre abas e pré-carregamento otimizado."},
             {"Mais estabilidade no Player e 1º acesso", "Correção no carregamento do player e controle destravado logo na primeira entrada."}
     };
 
