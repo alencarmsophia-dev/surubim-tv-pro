@@ -208,10 +208,10 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][]{
-            {"Perfis e Modo Kids blindados", "Editar nome ou cor do perfil agora mantém o bloqueio Kids e atualiza a tela inicial na hora."},
-            {"Central de Esportes aprimorada", "Agenda de 7 dias, jogos encerrados bem sinalizados e busca direta pelos canais corretos."},
-            {"Controle pelo celular via Wi-Fi", "Acesso direto ao QR Code nas Configurações para parear na mesma rede."},
-            {"Mais estabilidade na troca de perfil", "Canais recentes preservados e filtros de busca atualizados automaticamente."}
+            {"Novo visual nos Canais ao Vivo", "Palco em destaque, categorias organizadas e navegação sem travamentos."},
+            {"Troca mais rápida entre Filmes e Séries", "Transição leve entre abas e pré-carregamento otimizado."},
+            {"Perfil Kids até 10 anos", "Catálogo e Top 10 exclusivos de desenhos infantis com filtro reforçado."},
+            {"Mais estabilidade no Player e 1º acesso", "Correção no carregamento do player e controle destravado logo na primeira entrada."}
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
