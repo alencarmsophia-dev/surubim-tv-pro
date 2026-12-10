@@ -1338,12 +1338,41 @@ public class ProCinemaHomeHelper {
     private void finishOnboardingToHome() {
         handler.removeCallbacks(syncTipTick);
         if (cb != null) cb.onSyncLockChanged(false);
+        final Runnable unlockContentAndFocus = () -> {
+            if (act.isFinishing() || act.isDestroyed()) return;
+            if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) {
+                initialLoaderOverlay.animate().cancel();
+                initialLoaderOverlay.setVisibility(View.GONE);
+                initialLoaderOverlay.setAlpha(1f);
+            }
+            initialRevealDone = true;
+            minLoaderUntilMs = 0L;
+            if (rootStage != null) rootStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            if (rowsScroll != null) {
+                rowsScroll.setDescendantFocusability(stageCompact
+                        ? ViewGroup.FOCUS_AFTER_DESCENDANTS
+                        : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            }
+            if (btnHeroPlay != null && btnHeroPlay.getVisibility() == View.VISIBLE) {
+                btnHeroPlay.post(() -> {
+                    if (!act.isFinishing() && !act.isDestroyed()) {
+                        btnHeroPlay.requestFocus();
+                    }
+                });
+            } else {
+                ensureHeroFocusIfAtTop();
+            }
+        };
         if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
+            syncOverlay.animate().cancel();
             syncOverlay.animate().alpha(0f).setDuration(420L).setInterpolator(smoothInterp).withEndAction(() -> {
                 syncOverlay.setVisibility(View.GONE);
                 syncOverlay.setAlpha(1f);
-                if (btnHeroPlay != null) btnHeroPlay.requestFocus();
+                unlockContentAndFocus.run();
             }).start();
+        } else {
+            unlockContentAndFocus.run();
         }
     }
 
