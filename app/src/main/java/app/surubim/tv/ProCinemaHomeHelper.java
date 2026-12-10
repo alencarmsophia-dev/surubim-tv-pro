@@ -401,7 +401,7 @@ public class ProCinemaHomeHelper {
         ivHeroLogo.setScaleType(ImageView.ScaleType.FIT_START);
         // Selo vibrante SURUBIM KIDS (visível apenas no Perfil Kids)
         tvKidsBadge = new TextView(act);
-        tvKidsBadge.setText("SURUBIM KIDS  ·  ATÉ 12 ANOS");
+        tvKidsBadge.setText("SURUBIM KIDS  ·  ATÉ 10 ANOS");
         tvKidsBadge.setTextColor(Color.parseColor("#E0F2FE"));
         tvKidsBadge.setTextSize(11f);
         tvKidsBadge.setLetterSpacing(0.14f);
@@ -2172,19 +2172,40 @@ public class ProCinemaHomeHelper {
 
     private static final String[][] HERO_KIDS_BLOCKBUSTERS = {
             {"Divertida Mente 2", "Inside Out 2"},
-            {"Moana 2"},
+            {"Moana 2", "Moana"},
             {"Super Mario Bros"},
-            {"Sonic 3"},
             {"Robô Selvagem", "Robo Selvagem", "The Wild Robot"},
-            {"Kung Fu Panda 4"},
-            {"Meu Malvado Favorito 4"},
-            {"Homem-Aranha: Através do Aranhaverso", "Aranhaverso"},
+            {"Kung Fu Panda 4", "Kung Fu Panda"},
+            {"Meu Malvado Favorito 4", "Minions"},
+            {"Zootopia"},
             {"Encanto"},
-            {"Frozen 2"},
-            {"Toy Story 4"},
+            {"Frozen 2", "Frozen"},
+            {"Toy Story 4", "Toy Story"},
             {"Elementos", "Elemental"},
+            {"Carros", "Procurando Nemo"},
+            {"Os Incríveis", "Os Incriveis"},
+            {"Shrek", "Madagascar"},
             {"Garfield"},
             {"Patrulha Canina"}
+    };
+
+    private static final String[][] HERO_KIDS_SERIES_BLOCKBUSTERS = {
+            {"Bluey"},
+            {"Patrulha Canina", "Paw Patrol"},
+            {"Peppa Pig"},
+            {"Bob Esponja", "SpongeBob"},
+            {"Turma da Mônica", "Turma da Monica"},
+            {"Masha e o Urso"},
+            {"Galinha Pintadinha"},
+            {"Mundo Bita"},
+            {"Pica-Pau", "Pica Pau"},
+            {"Tom e Jerry"},
+            {"Scooby-Doo", "Scooby Doo"},
+            {"Miraculous", "Ladybug"},
+            {"PJ Masks"},
+            {"Pocoyo"},
+            {"O Incrível Mundo de Gumball", "Gumball"},
+            {"Phineas e Ferb"}
     };
 
     private static boolean isLowQualityHeroCandidate(CatalogDb.Item it) {
@@ -2315,7 +2336,7 @@ public class ProCinemaHomeHelper {
 
         // 2) Séries famosas de prestígio (ou animações Kids)
         if (seriesQuota > 0) {
-            String[][] pool = kidsMode ? HERO_KIDS_BLOCKBUSTERS : HERO_SERIES_BLOCKBUSTERS;
+            String[][] pool = kidsMode ? HERO_KIDS_SERIES_BLOCKBUSTERS : HERO_SERIES_BLOCKBUSTERS;
             int addedS = 0;
             for (String[] aliases : pool) {
                 if (addedS >= seriesQuota || picked.size() >= totalQuota) break;
@@ -2435,8 +2456,8 @@ public class ProCinemaHomeHelper {
                 if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
                 lastLoadedKidsMode = kidsMode;
                 if (tvKidsBadge != null) tvKidsBadge.setVisibility(kidsMode ? View.VISIBLE : View.GONE);
-                setSectionHeaderTitle(top10Section, kidsMode ? "Top 10 Kids" : "Top 10 em Alta");
-                setSectionHeaderTitle(moviesSection, kidsMode ? "Animações e Filmes Kids" : "Filmes em Destaque");
+                setSectionHeaderTitle(top10Section, kidsMode ? "Top 10 Desenhos Kids" : "Top 10 em Alta");
+                setSectionHeaderTitle(moviesSection, kidsMode ? "Filmes de Desenho Kids" : "Filmes em Destaque");
                 setSectionHeaderTitle(seriesSection, kidsMode ? "Desenhos e Séries Kids" : "Séries em Destaque");
                 renderContinueRow(cw, db);
                 if (streamingSection != null) {
@@ -2630,6 +2651,72 @@ public class ProCinemaHomeHelper {
 
     // ==================== TOP 10 ESTILO NETFLIX (EXPANSÃO RETANGULAR SUAVE) ====================
     private void loadTop10TmdbAsync(final int modeSnap, final int myEpoch, final List<CatalogDb.Item> fallbackMovies, final List<CatalogDb.Item> fallbackSeries) {
+        if (ProfileManager.isKidsMode(act)) {
+            // Perfil Kids (ate 10 anos): Top 10 100% DESENHOS (filmes e series), sem consultar trending adulto!
+            AppExecutors.io(() -> {
+                CatalogDb db = CatalogDb.get(act);
+                List<CatalogDb.Item> top10 = new ArrayList<>();
+                LinkedHashSet<String> seen = new LinkedHashSet<>();
+                if (modeSnap != MODE_SERIES) {
+                    for (String[] aliases : HERO_KIDS_BLOCKBUSTERS) {
+                        if (top10.size() >= (modeSnap == MODE_HOME ? 5 : 10)) break;
+                        for (String a : aliases) {
+                            List<CatalogDb.Item> hits = db.searchByType(1, a, 4);
+                            if (hits != null) {
+                                boolean matched = false;
+                                for (CatalogDb.Item cand : hits) {
+                                    if (KidsContentFilter.isAllowed(cand) && seen.add(itemUid(cand))) {
+                                        top10.add(cand);
+                                        matched = true;
+                                        break;
+                                    }
+                                }
+                                if (matched) break;
+                            }
+                        }
+                    }
+                }
+                if (modeSnap != MODE_MOVIES) {
+                    for (String[] aliases : HERO_KIDS_SERIES_BLOCKBUSTERS) {
+                        if (top10.size() >= 10) break;
+                        for (String a : aliases) {
+                            List<CatalogDb.Item> hits = db.searchByType(2, a, 4);
+                            if (hits != null) {
+                                boolean matched = false;
+                                for (CatalogDb.Item cand : hits) {
+                                    if (KidsContentFilter.isAllowed(cand) && seen.add(itemUid(cand))) {
+                                        top10.add(cand);
+                                        matched = true;
+                                        break;
+                                    }
+                                }
+                                if (matched) break;
+                            }
+                        }
+                    }
+                }
+                if (top10.size() < 10 && fallbackMovies != null && modeSnap != MODE_SERIES) {
+                    for (CatalogDb.Item it : fallbackMovies) {
+                        if (KidsContentFilter.isAllowed(it) && seen.add(itemUid(it))) top10.add(it);
+                        if (top10.size() >= 10) break;
+                    }
+                }
+                if (top10.size() < 10 && fallbackSeries != null && modeSnap != MODE_MOVIES) {
+                    for (CatalogDb.Item it : fallbackSeries) {
+                        if (KidsContentFilter.isAllowed(it) && seen.add(itemUid(it))) top10.add(it);
+                        if (top10.size() >= 10) break;
+                    }
+                }
+                final List<CatalogDb.Item> finalKidsTop10 = top10;
+                handler.post(() -> {
+                    if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
+                    renderTop10Row(finalKidsTop10);
+                    long t10Wait = modeWarmLoaded[modeSnap] ? 320L : 1800L;
+                    handler.postDelayed(() -> { if (loadEpoch == myEpoch) { modeWarmLoaded[modeSnap] = true; revealInitialStageSmooth(); } }, t10Wait);
+                });
+            });
+            return;
+        }
         TmdbClient.fetchTrendingTitles(act, modeSnap, titles -> {
             if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
             AppExecutors.io(() -> {
