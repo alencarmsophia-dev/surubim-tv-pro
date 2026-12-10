@@ -685,8 +685,14 @@ public class ProCinemaHomeHelper {
             }
             return;
         }
-        modeWarmLoaded[currentMode] = false;
-        showPatientLoader("Preparando seu cinema...", Math.max(1200L, minWarmMs));
+        if (lastLoadedKidsMode == null || lastLoadedKidsMode.booleanValue() != nowKids) {
+            modeWarmLoaded[0] = false;
+            modeWarmLoaded[1] = false;
+            modeWarmLoaded[2] = false;
+        } else {
+            modeWarmLoaded[currentMode] = false;
+        }
+        showPatientLoader(nowKids ? "Preparando o Perfil Kids..." : "Preparando seu perfil...", Math.max(1100L, minWarmMs));
         loadRowsAsync();
     }
 
@@ -731,7 +737,8 @@ public class ProCinemaHomeHelper {
             ensureHeroFocusIfAtTop();
         };
         if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) {
-            initialLoaderOverlay.animate().alpha(0f).setDuration(380L).setInterpolator(smoothInterp).withEndAction(() -> {
+            initialLoaderOverlay.animate().cancel();
+            initialLoaderOverlay.animate().alpha(0f).setDuration(260L).setInterpolator(smoothInterp).withEndAction(() -> {
                 initialLoaderOverlay.setVisibility(View.GONE);
                 unlockAndFocusHero.run();
             }).start();
@@ -1232,7 +1239,7 @@ public class ProCinemaHomeHelper {
         center.addView(brand);
 
         tvSyncTitle = new TextView(act);
-        tvSyncTitle.setText("Baixando seu catálogo");
+        tvSyncTitle.setText("Preparando sua conta");
         tvSyncTitle.setTextColor(Color.parseColor("#F8FAFC"));
         tvSyncTitle.setTextSize(26f);
         tvSyncTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -1240,7 +1247,7 @@ public class ProCinemaHomeHelper {
         center.addView(tvSyncTitle);
 
         tvSyncSub = new TextView(act);
-        tvSyncSub.setText("Preparo único do primeiro acesso. Aguarde enquanto organizamos tudo para você.");
+        tvSyncSub.setText("Configurando seu perfil pela primeira vez. Aguarde enquanto organizamos tudo para você.");
         tvSyncSub.setTextColor(Color.parseColor("#94A3B8"));
         tvSyncSub.setTextSize(13.5f);
         tvSyncSub.setGravity(Gravity.CENTER);
@@ -1275,7 +1282,7 @@ public class ProCinemaHomeHelper {
         metaRow.setGravity(Gravity.CENTER_VERTICAL);
 
         tvSyncCountsLine = new TextView(act);
-        tvSyncCountsLine.setText("Conectando ao catálogo...");
+        tvSyncCountsLine.setText("Organizando seu perfil...");
         tvSyncCountsLine.setTextColor(Color.parseColor("#64748B"));
         tvSyncCountsLine.setTextSize(12f);
         metaRow.addView(tvSyncCountsLine, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1358,14 +1365,20 @@ public class ProCinemaHomeHelper {
             handler.removeCallbacks(pendingStagePreview);
             pendingStagePreview = null;
         }
+        handler.removeCallbacks(autoCarouselTick);
+        handler.removeCallbacks(lazyScrollFlush);
+        handler.removeCallbacks(delayedRevealTick);
         pendingLazyRows.clear();
         lastFocusedContentView = null;
+        activeHeroItem = null;
         currentMode = mode;
         userNavigatedRows = false;
         if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
-        if (!modeWarmLoaded[mode]) {
-            showPatientLoader("Carregando catálogo...");
-        }
+        String tabMsg = (mode == MODE_MOVIES) ? "Abrindo Filmes..."
+                : (mode == MODE_SERIES) ? "Abrindo Séries..."
+                : "Abrindo Início...";
+        long minTabMs = modeWarmLoaded[mode] ? 240L : 700L;
+        showPatientLoader(tabMsg, minTabMs);
         loadRowsAsync();
     }
 
@@ -1829,10 +1842,12 @@ public class ProCinemaHomeHelper {
         final LinkedHashSet<String> seen = new LinkedHashSet<>();
         addPreloadSlice(queue, seen, featured, 4);
         addPreloadSlice(queue, seen, cw, 2);
+        addPreloadSlice(queue, seen, movies, 4);
+        addPreloadSlice(queue, seen, series, 4);
         if (queue.isEmpty()) return;
         for (int i = 0; i < queue.size(); i++) {
             final CatalogDb.Item it = queue.get(i);
-            final long delayMs = 350L * i;
+            final long delayMs = 280L * i;
             handler.postDelayed(() -> {
                 if (loadEpoch != myEpoch || act.isFinishing() || act.isDestroyed()) return;
                 prefetchStageForItem(it);
@@ -2346,7 +2361,7 @@ public class ProCinemaHomeHelper {
         final int modeSnap = currentMode;
         // Timeout de segurança para o loader paciente nunca ficar preso
         final int myEpoch = ++loadEpoch;
-        long maxWait = modeWarmLoaded[modeSnap] ? 3800L : 10500L;
+        long maxWait = modeWarmLoaded[modeSnap] ? 2000L : 8000L;
         handler.postDelayed(() -> { if (loadEpoch == myEpoch) { modeWarmLoaded[modeSnap] = true; revealInitialStageSmooth(); } }, maxWait);
 
         AppExecutors.io(() -> {
@@ -2417,7 +2432,7 @@ public class ProCinemaHomeHelper {
             final List<CatalogDb.Item> featured = pickBlockbusterHeroItems(db, modeSnap, kidsMode, movies, series);
 
             handler.post(() -> {
-                if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
+                if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
                 lastLoadedKidsMode = kidsMode;
                 if (tvKidsBadge != null) tvKidsBadge.setVisibility(kidsMode ? View.VISIBLE : View.GONE);
                 setSectionHeaderTitle(top10Section, kidsMode ? "Top 10 Kids" : "Top 10 em Alta");
@@ -2616,7 +2631,7 @@ public class ProCinemaHomeHelper {
     // ==================== TOP 10 ESTILO NETFLIX (EXPANSÃO RETANGULAR SUAVE) ====================
     private void loadTop10TmdbAsync(final int modeSnap, final int myEpoch, final List<CatalogDb.Item> fallbackMovies, final List<CatalogDb.Item> fallbackSeries) {
         TmdbClient.fetchTrendingTitles(act, modeSnap, titles -> {
-            if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
+            if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
             AppExecutors.io(() -> {
                 CatalogDb db = CatalogDb.get(act);
                 List<CatalogDb.Item> top10 = new ArrayList<>();
@@ -2654,7 +2669,7 @@ public class ProCinemaHomeHelper {
 
                 final List<CatalogDb.Item> finalTop10 = top10;
                 handler.post(() -> {
-                    if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
+                    if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
                     renderTop10Row(finalTop10);
                     long t10Wait = modeWarmLoaded[modeSnap] ? 350L : 3200L;
                     handler.postDelayed(() -> { if (loadEpoch == myEpoch) { modeWarmLoaded[modeSnap] = true; revealInitialStageSmooth(); } }, t10Wait);
@@ -2882,11 +2897,11 @@ public class ProCinemaHomeHelper {
                 ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(act);
                 String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "";
                 if (tvSyncProfileBadge != null) tvSyncProfileBadge.setText("Perfil: " + pName);
-                tvSyncTitle.setText("Baixando seu catálogo");
+                tvSyncTitle.setText("Preparando sua conta");
                 tvSyncSub.setText(pName.isEmpty()
-                        ? "Preparo único do primeiro acesso. Nas próximas entradas, tudo abre na hora."
-                        : ("Olá, " + pName + ". Preparo único do primeiro acesso — nas próximas entradas, tudo abre na hora."));
-                if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Conectando ao catálogo...");
+                        ? "Configurando seu perfil pela primeira vez. Nas próximas entradas, tudo abre na hora."
+                        : ("Olá, " + pName + ". Configurando seu perfil pela primeira vez — nas próximas entradas, tudo abre na hora."));
+                if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Organizando seu perfil...");
                 updateSyncBar(5);
                 pulseSyncLogoSmooth();
                 if (ivSyncBackdrop != null) ivSyncBackdrop.setVisibility(View.GONE);
@@ -2909,7 +2924,7 @@ public class ProCinemaHomeHelper {
                     try {
                         if (attempt > 1 && fullLock) {
                             handler.post(() -> {
-                                if (!act.isFinishing()) tvSyncTitle.setText("Reconectando download (tentativa 2)...");
+                                if (!act.isFinishing()) tvSyncTitle.setText("Reconectando sua conta...");
                             });
                         }
                         ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
@@ -2925,14 +2940,11 @@ public class ProCinemaHomeHelper {
                         if (fullLock) {
                             db.importAllInSinglePass(url, sz, (mCnt, sCnt, lCnt, pct, stage) -> handler.post(() -> {
                                 if (act.isFinishing() || act.isDestroyed()) return;
-                                tvSyncTitle.setText("Baixando seu catálogo");
+                                tvSyncTitle.setText("Preparando sua conta");
                                 int scaled = 5 + Math.round((Math.max(0, Math.min(100, pct)) / 100f) * 53f);
                                 updateSyncBar(scaled);
                                 if (tvSyncCountsLine != null) {
-                                    String fm = String.format(Locale.getDefault(), "%,d", mCnt).replace(',', '.');
-                                    String fs = String.format(Locale.getDefault(), "%,d", sCnt).replace(',', '.');
-                                    String fl = String.format(Locale.getDefault(), "%,d", lCnt).replace(',', '.');
-                                    tvSyncCountsLine.setText(fm + " filmes  ·  " + fs + " séries  ·  " + fl + " canais");
+                                    tvSyncCountsLine.setText(scaled < 30 ? "Organizando seu perfil..." : "Otimizando sua conta...");
                                 }
                             }));
                             sp.edit()
@@ -2980,7 +2992,7 @@ public class ProCinemaHomeHelper {
                             pulseSyncLogoSmooth();
                             tvSyncTitle.setText("Tudo pronto");
                             tvSyncSub.setText("Abrindo seu cinema em alta definição...");
-                            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Catálogo e banners prontos");
+                            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Tudo pronto!");
                             updateSyncBar(100);
                         }
                         loadRowsAsync();
@@ -3012,9 +3024,9 @@ public class ProCinemaHomeHelper {
             if (act.isFinishing() || act.isDestroyed()) return;
             handler.removeCallbacks(syncTipTick);
             pulseSyncLogoSmooth();
-            tvSyncTitle.setText("Organizando seu cinema");
-            tvSyncSub.setText("Pré-carregando banners em alta definição, logomarcas e capas da TMDb...");
-            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Preparando destaques em HD...");
+            tvSyncTitle.setText("Organizando seu perfil");
+            tvSyncSub.setText("Otimizando sua experiência para abrir tudo mais rápido...");
+            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Otimizando sua conta...");
             updateSyncBar(60);
         });
         try {
@@ -3062,8 +3074,8 @@ public class ProCinemaHomeHelper {
                 final int doneNow = end;
                 final int pctNow = 60 + Math.round((doneNow / (float) Math.max(1, total)) * 38f);
                 final String stepMeta = (doneNow <= 6)
-                        ? ("Banners principais e logos em HD (" + doneNow + "/" + total + ")")
-                        : ("Capas de filmes e séries prontas (" + doneNow + "/" + total + ")");
+                        ? "Otimizando sua conta..."
+                        : "Quase tudo pronto...";
                 handler.post(() -> {
                     if (act.isFinishing() || act.isDestroyed()) return;
                     if (tvSyncCountsLine != null) tvSyncCountsLine.setText(stepMeta);
