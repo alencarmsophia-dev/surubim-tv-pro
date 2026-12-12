@@ -8,7 +8,9 @@ import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -44,6 +46,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -116,6 +119,8 @@ public class ProCinemaHomeHelper {
     private boolean heroBgUseB = false;
     private ImageView ivHeroLogo;
     private TextView tvKidsBadge;
+    private TextView tvChristmasBadge;
+    private ChristmasSnowView christmasSnowView;
     private TextView tvHeroTitle;
     private TextView tvHeroMeta;
     private TextView tvHeroOverview;
@@ -147,6 +152,8 @@ public class ProCinemaHomeHelper {
     private LinearLayout cwRow;
     private LinearLayout top10Section;
     private LinearLayout top10Row;
+    private LinearLayout christmasSection;
+    private LinearLayout christmasRow;
     private LinearLayout streamingSection;
     private LinearLayout streamingRow;
     private LinearLayout moviesSection;
@@ -423,6 +430,25 @@ public class ProCinemaHomeHelper {
         kbLp.bottomMargin = dp(8);
         heroInfo.addView(tvKidsBadge, kbLp);
 
+        // Selo elegante Especial de Natal (controlado por updateChristmasHeroUi: zero sobreposição no Kids ou modo compacto)
+        tvChristmasBadge = new TextView(act);
+        tvChristmasBadge.setText("✦ ESPECIAL DE NATAL");
+        tvChristmasBadge.setTextColor(Color.parseColor("#FEF3C7"));
+        tvChristmasBadge.setTextSize(10.5f);
+        tvChristmasBadge.setLetterSpacing(0.16f);
+        tvChristmasBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvChristmasBadge.setPadding(dp(12), dp(4), dp(12), dp(4));
+        GradientDrawable cbBg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{ Color.parseColor("#CC881337"), Color.parseColor("#CCB45309") });
+        cbBg.setCornerRadius(dp(99));
+        cbBg.setStroke(dp(1), Color.parseColor("#AAF6D98E"));
+        tvChristmasBadge.setBackground(cbBg);
+        tvChristmasBadge.setVisibility(View.GONE);
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbLp.bottomMargin = dp(8);
+        heroInfo.addView(tvChristmasBadge, cbLp);
+
         ivHeroLogo.setAdjustViewBounds(true);
         ivHeroLogo.setVisibility(View.GONE);
         LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(316), dp(78));
@@ -541,6 +567,14 @@ public class ProCinemaHomeHelper {
         dotsLp.bottomMargin = dp(28);
         heroStage.addView(dotsRow, dotsLp);
 
+        // Neve cinematográfica 60 fps (zero alocação em onDraw; pausa no modo compacto e fora de tela)
+        christmasSnowView = new ChristmasSnowView(act);
+        christmasSnowView.setFocusable(false);
+        christmasSnowView.setClickable(false);
+        christmasSnowView.setVisibility(isChristmasSeason() ? View.VISIBLE : View.GONE);
+        heroStage.addView(christmasSnowView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         // ==================== FILEIRAS COM CAIXAS MAIORES E ZERO POLUIÇÃO ====================
         LinearLayout shelvesWrap = new LinearLayout(act);
         shelvesWrap.setOrientation(LinearLayout.VERTICAL);
@@ -560,6 +594,12 @@ public class ProCinemaHomeHelper {
         top10Section = buildRowSection("Top 10 em Alta", top10Row);
         top10Section.setVisibility(View.GONE);
         shelvesWrap.addView(top10Section);
+
+        // 2b. Especial de Natal (Home, Filmes, Séries e Perfil Kids na temporada natalina)
+        christmasRow = new LinearLayout(act);
+        christmasSection = buildRowSection("✦ Especial de Natal", christmasRow);
+        christmasSection.setVisibility(View.GONE);
+        shelvesWrap.addView(christmasSection);
 
         // 3. Serviços de Streaming
         streamingRow = new LinearLayout(act);
@@ -868,6 +908,7 @@ public class ProCinemaHomeHelper {
             if (ivHeroBgB != null) { ivHeroBgB.animate().cancel(); ivHeroBgB.setScaleX(1.0f); ivHeroBgB.setScaleY(1.0f); }
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.GONE);
             if (dotsRow != null) dotsRow.setVisibility(View.GONE);
+            updateChristmasHeroUi();
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
             if (heroInfoBox != null && heroInfoBox.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams ilp = (FrameLayout.LayoutParams) heroInfoBox.getLayoutParams();
@@ -908,6 +949,7 @@ public class ProCinemaHomeHelper {
             }
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.VISIBLE);
             if (dotsRow != null) dotsRow.setVisibility(View.VISIBLE);
+            updateChristmasHeroUi();
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
             if (heroInfoBox != null && heroInfoBox.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams ilp = (FrameLayout.LayoutParams) heroInfoBox.getLayoutParams();
@@ -2411,138 +2453,245 @@ public class ProCinemaHomeHelper {
         });
     }
 
-    // ==================== CURADORIA CINEMA HERO (ROTAÇÃO AUTOMÁTICA A CADA 3 DIAS) ====================
+    // ==================== TEMPORADA DE NATAL + CURADORIA CINEMA HERO (CICLO 3 DIAS) ====================
     private static final long HERO_ROTATION_MS = 3L * 24L * 3600L * 1000L; // 3 dias
-    private static final String PREF_HERO_FIRST_CYCLE = "hero_first_cycle_v1";
+    private static final String PREF_HERO_FIRST_CYCLE = "hero_first_cycle_v2";
+
+    /**
+     * Ativa automaticamente o Especial de Natal de 12/12 a 28/12 (visível agora no beta,
+     * brilha na semana de Natal e volta sozinho ao tema padrão em 29/12 sem precisar de update).
+     */
+    private static boolean isChristmasSeason() {
+        try {
+            Calendar cal = Calendar.getInstance();
+            int month = cal.get(Calendar.MONTH); // Calendar.DECEMBER == 11
+            int day = cal.get(Calendar.DAY_OF_MONTH);
+            return (month == Calendar.DECEMBER && day >= 12 && day <= 28);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isChristmasGroup(String grp) {
+        if (grp == null) return false;
+        String g = grp.toLowerCase(Locale.ROOT);
+        return g.contains("natal") || g.contains("christmas") || g.contains("noel");
+    }
+
+    private static boolean isChristmasItem(CatalogDb.Item it) {
+        if (it == null) return false;
+        if (isChristmasGroup(it.grp)) return true;
+        String n = it.name != null ? it.name.toLowerCase(Locale.ROOT).trim() : "";
+        if (n.isEmpty()) return false;
+        if (n.equals("klaus") || n.startsWith("klaus ") || n.startsWith("klaus(") || n.startsWith("klaus:") || n.contains(" klaus ")) {
+            return true;
+        }
+        return n.contains("natal") || n.contains("christmas") || n.contains("papai noel")
+                || n.contains("santa claus") || n.contains("grinch")
+                || n.contains("expresso polar") || n.contains("polar express")
+                || n.contains("red one") || n.contains("operação natal") || n.contains("operacao natal")
+                || n.contains("spirited") || n.contains("bagagem de risco") || n.contains("carry-on")
+                || n.contains("nosso segredinho") || n.contains("that christmas") || n.contains("aquele natal")
+                || n.contains("dash & lily") || n.contains("dash e lily")
+                || n.contains("gavião arqueiro") || n.contains("gaviao arqueiro") || n.contains("hawkeye")
+                || n.contains("esqueceram de mim") || n.contains("home alone")
+                || n.contains("duende em nova york") || n.contains("origem dos guardiões")
+                || n.contains("origem dos guardioes") || n.contains("operação presente")
+                || n.contains("operacao presente") || n.contains("noelle")
+                || n.contains("estranho mundo de jack") || n.contains("crônicas de natal")
+                || n.contains("cronicas de natal");
+    }
+
+    /**
+     * Sincroniza selo natalino e neve da Hero sem colisão:
+     * - Em modo compacto (usuário nas fileiras): pausa neve (100% GPU pro Spotlight) e oculta selo.
+     * - No Perfil Kids: funde o texto no próprio tvKidsBadge (zero empilhamento vertical).
+     * - Na Hero normal: mostra selo somente quando o slide atual é natalino; neve suave ativa na Hero.
+     */
+    private void updateChristmasHeroUi() {
+        final boolean xmas = isChristmasSeason();
+        final boolean kids = ProfileManager.isKidsMode(act);
+        if (christmasSnowView != null) {
+            christmasSnowView.setVisibility((xmas && !stageCompact) ? View.VISIBLE : View.GONE);
+        }
+        if (tvKidsBadge != null) {
+            tvKidsBadge.setText(xmas ? "SURUBIM KIDS  ·  ESPECIAL DE NATAL" : "SURUBIM KIDS  ·  ATÉ 10 ANOS");
+            tvKidsBadge.setVisibility((kids && !stageCompact) ? View.VISIBLE : View.GONE);
+        }
+        if (tvChristmasBadge != null) {
+            boolean showXmasBadge = xmas && !kids && !stageCompact && isChristmasItem(activeHeroItem);
+            tvChristmasBadge.setVisibility(showXmasBadge ? View.VISIBLE : View.GONE);
+        }
+    }
 
     private static final String[] HERO_INITIAL_FEATURE = {
             "Homem-Aranha: Um Novo Dia", "Homem Aranha: Um Novo Dia", "Spider-Man: Brand New Day"
     };
 
-    private static final String[][] HERO_MOVIE_BLOCKBUSTERS = {
-            {"Homem-Aranha: Um Novo Dia", "Homem Aranha: Um Novo Dia", "Spider-Man: Brand New Day"},
-            {"Avatar: O Caminho da Água", "Avatar: O Caminho da Agua", "Avatar 2", "Avatar: The Way of Water"},
-            {"Duna: Parte Dois", "Dune: Part Two", "Duna 2"},
-            {"Divertida Mente 2", "Inside Out 2"},
-            {"Vingadores: Ultimato", "Vingadores: Guerra Infinita", "Avengers: Endgame"},
-            {"Gladiador II", "Gladiador 2", "Gladiator II"},
-            {"Top Gun: Maverick"},
-            {"John Wick 4", "John Wick: Baba Yaga"},
-            {"Oppenheimer"},
-            {"Sonic 3"},
-            {"Moana 2"},
-            {"Mufasa"},
-            {"Wicked"},
-            {"Batman", "The Batman"},
-            {"Godzilla e Kong", "Godzilla x Kong"},
-            {"Planeta dos Macacos: O Reinado", "Kingdom of the Planet of the Apes"},
-            {"Guardiões da Galáxia Vol. 3", "Guardioes da Galaxia 3"},
-            {"Super Mario Bros"},
-            {"Velozes e Furiosos 10", "Velozes & Furiosos 10", "Fast X"},
-            {"Missão: Impossível", "Missao Impossivel"},
-            {"Capitão América: Admirável Mundo Novo", "Capitao America: Admiravel Mundo Novo"},
-            {"Quarteto Fantástico", "Quarteto Fantastico"},
-            {"Superman"},
-            {"Thunderbolts"},
-            {"Interestelar", "Interstellar"},
-            {"Pantera Negra: Wakanda", "Black Panther: Wakanda"},
-            {"Homem-Aranha: Através do Aranhaverso", "Homem Aranha: Atraves do Aranhaverso", "Spider-Man: Across the Spider-Verse"},
-            {"Homem-Aranha: Sem Volta Para Casa", "Spider-Man: No Way Home"},
-            {"Blade Runner 2049"},
-            {"Furiosa", "Mad Max: Furiosa"},
-            {"Robô Selvagem", "Robo Selvagem", "The Wild Robot"},
-            {"Como Treinar o Seu Dragão", "Como Treinar o Seu Dragao"},
-            {"Lilo & Stitch", "Lilo e Stitch"},
-            {"F1", "F1: O Filme"},
-            {"Jurassic World"},
-            {"Doutor Estranho no Multiverso", "Doutor Estranho"},
-            {"Thor: Ragnarok"},
-            {"A Origem", "Inception"},
-            {"Matrix", "The Matrix"},
-            {"O Senhor dos Anéis", "O Senhor dos Aneis", "Lord of the Rings"},
-            {"Piratas do Caribe"},
-            {"007: Sem Tempo Para Morrer", "No Time to Die"},
-            {"Os Incríveis 2", "Os Incriveis 2"},
-            {"Tron: Ares", "Tron: O Legado"},
-            {"Zootopia 2", "Zootopia"}
+    private static final String[][] HERO_CHRISTMAS_MOVIES = {
+            {"Operação Natal", "Operacao Natal", "Red One"},
+            {"Klaus"},
+            {"O Grinch", "The Grinch"},
+            {"Crônicas de Natal", "Cronicas de Natal", "The Christmas Chronicles"},
+            {"Crônicas de Natal: Parte Dois", "Cronicas de Natal 2", "The Christmas Chronicles 2"},
+            {"Aquele Natal", "That Christmas"},
+            {"Bagagem de Risco", "Carry-On"},
+            {"Nosso Segredinho", "Our Little Secret"},
+            {"Spirited: Um Conto Natalino", "Spirited"},
+            {"Um Menino Chamado Natal", "A Boy Called Christmas"},
+            {"O Expresso Polar", "The Polar Express"},
+            {"A Origem dos Guardiões", "A Origem dos Guardioes", "Rise of the Guardians"},
+            {"Operação Presente", "Operacao Presente", "Arthur Christmas"},
+            {"O Melhor Natal de Todos", "Best. Christmas. Ever"},
+            {"Trocados", "Family Switch"},
+            {"Uma Quedinha de Natal", "Falling for Christmas"},
+            {"Noelle"},
+            {"O Estranho Mundo de Jack", "The Nightmare Before Christmas"},
+            {"Esqueceram de Mim", "Home Alone"},
+            {"Um Duende em Nova York", "Elf"}
     };
 
+    private static final String[][] HERO_CHRISTMAS_SERIES = {
+            {"Meu Papai (Ainda) é Noel", "Meu Papai Ainda e Noel", "The Santa Clauses"},
+            {"Gavião Arqueiro", "Gaviao Arqueiro", "Hawkeye"},
+            {"Dash & Lily", "Dash e Lily"},
+            {"Namorado de Natal", "Home for Christmas"},
+            {"Tempestade de Natal", "A Storm for Christmas"},
+            {"Odeio Natal", "I Hate Christmas"},
+            {"Natal em Casa", "Christmas Flow"},
+            {"Os Três Dias de Natal", "Os Tres Dias de Natal", "Three Days of Christmas"},
+            {"A Família Noel", "A Familia Noel"},
+            {"Merry Happy Whatever"},
+            {"Sugar Rush: Natal", "Sugar Rush Christmas"},
+            {"Mandou Bem: Natal", "Nailed It! Holiday"}
+    };
+
+    private static final String[][] HERO_CHRISTMAS_KIDS = {
+            {"Klaus"},
+            {"O Grinch", "The Grinch"},
+            {"Aquele Natal", "That Christmas"},
+            {"O Expresso Polar", "The Polar Express"},
+            {"Operação Presente", "Operacao Presente", "Arthur Christmas"},
+            {"A Origem dos Guardiões", "A Origem dos Guardioes", "Rise of the Guardians"},
+            {"Crônicas de Natal", "Cronicas de Natal", "The Christmas Chronicles"},
+            {"Frozen: Uma Aventura Congelante", "Frozen 2", "Frozen"},
+            {"Um Menino Chamado Natal", "A Boy Called Christmas"},
+            {"A Era do Gelo: Especial de Natal", "A Era do Gelo"}
+    };
+
+    // Filmes atuais e de altíssimo sucesso (2022–2026) — ZERO filmes antigos de qualidade inferior
+    private static final String[][] HERO_MOVIE_BLOCKBUSTERS = {
+            {"Homem-Aranha: Um Novo Dia", "Homem Aranha: Um Novo Dia", "Spider-Man: Brand New Day"},
+            {"Avatar: Fogo e Cinzas", "Avatar: Fire and Ash", "Avatar 3"},
+            {"Avatar: O Caminho da Água", "Avatar: O Caminho da Agua", "Avatar: The Way of Water"},
+            {"Deadpool & Wolverine", "Deadpool e Wolverine"},
+            {"Duna: Parte Dois", "Dune: Part Two", "Duna 2"},
+            {"Quarteto Fantástico: Primeiros Passos", "Quarteto Fantastico: Primeiros Passos", "Quarteto Fantástico", "Fantastic Four: First Steps"},
+            {"Superman (2025)", "Superman 2025", "Superman"},
+            {"F1: O Filme", "F1 (2025)", "F1"},
+            {"Jurassic World: Recomeço", "Jurassic World: Recomeco", "Jurassic World Rebirth"},
+            {"Missão: Impossível - O Acerto Final", "Missao Impossivel: O Acerto Final", "Mission: Impossible - The Final Reckoning"},
+            {"Wicked: Parte Dois", "Wicked: For Good", "Wicked"},
+            {"Gladiador II", "Gladiador 2", "Gladiator II"},
+            {"Capitão América: Admirável Mundo Novo", "Capitao America: Admiravel Mundo Novo"},
+            {"Thunderbolts"},
+            {"Um Filme Minecraft", "A Minecraft Movie", "Minecraft"},
+            {"Divertida Mente 2", "Inside Out 2"},
+            {"Moana 2"},
+            {"Zootopia 2"},
+            {"Sonic 3: O Filme", "Sonic 3"},
+            {"Mufasa: O Rei Leão", "Mufasa: O Rei Leao", "Mufasa"},
+            {"Robô Selvagem", "Robo Selvagem", "The Wild Robot"},
+            {"Lilo & Stitch (2025)", "Lilo & Stitch", "Lilo e Stitch"},
+            {"Como Treinar o Seu Dragão (2025)", "Como Treinar o Seu Dragao"},
+            {"Pecadores", "Sinners"},
+            {"Planeta dos Macacos: O Reinado", "Kingdom of the Planet of the Apes"},
+            {"Godzilla e Kong: O Novo Império", "Godzilla x Kong"},
+            {"John Wick 4", "John Wick: Baba Yaga"},
+            {"Guardiões da Galáxia Vol. 3", "Guardioes da Galaxia 3"},
+            {"Homem-Aranha: Através do Aranhaverso", "Homem Aranha: Atraves do Aranhaverso", "Spider-Man: Across the Spider-Verse"},
+            {"Tron: Ares"},
+            {"Bailarina", "Ballerina"},
+            {"Furiosa: Uma Saga Mad Max", "Furiosa"},
+            {"Oppenheimer"},
+            {"Top Gun: Maverick"},
+            {"Super Mario Bros. O Filme", "Super Mario Bros"},
+            {"Velozes e Furiosos 10", "Fast X"},
+            {"The Batman", "Batman (2022)"}
+    };
+
+    // Séries atuais de prestígio e grande sucesso (2022–2026) — backdrops HD modernos
     private static final String[][] HERO_SERIES_BLOCKBUSTERS = {
             {"The Last of Us"},
             {"A Casa do Dragão", "A Casa do Dragao", "House of the Dragon"},
             {"Stranger Things"},
             {"Round 6", "Squid Game"},
             {"Wandinha", "Wednesday"},
-            {"The Boys"},
+            {"Demolidor: Renascido", "Daredevil: Born Again"},
             {"Fallout"},
+            {"The Boys"},
             {"Pinguim", "The Penguin"},
             {"Ruptura", "Severance"},
+            {"Xógum", "Xogum", "Shogun"},
+            {"Andor"},
+            {"Silo"},
             {"Reacher"},
             {"Arcane"},
-            {"Game of Thrones"},
-            {"Breaking Bad"},
-            {"O Mandaloriano", "The Mandalorian"},
-            {"Loki"},
-            {"One Piece"},
-            {"Xógum", "Xogum", "Shogun"},
-            {"Silo"},
-            {"Andor"},
+            {"One Piece: A Série", "One Piece"},
             {"O Problema dos 3 Corpos", "3 Body Problem"},
-            {"Vikings"},
-            {"Peaky Blinders"},
-            {"La Casa de Papel"},
-            {"The Witcher"},
             {"Duna: A Profecia", "Dune: Prophecy"},
             {"Os Anéis de Poder", "Os Aneis de Poder", "Rings of Power"},
+            {"Invencível", "Invencivel", "Invincible"},
+            {"Solo Leveling"},
+            {"Senna"},
+            {"O Agente Noturno", "The Night Agent"},
+            {"The White Lotus"},
+            {"O Urso", "The Bear"},
+            {"Alien: Earth"},
+            {"It: Bem-Vindos a Derry", "Welcome to Derry"},
+            {"Percy Jackson"},
+            {"Loki"},
+            {"O Mandaloriano", "The Mandalorian"},
             {"Cobra Kai"}
     };
 
     private static final String[][] HERO_KIDS_BLOCKBUSTERS = {
             {"Divertida Mente 2", "Inside Out 2"},
-            {"Moana 2", "Moana"},
-            {"Super Mario Bros"},
+            {"Moana 2"},
+            {"Zootopia 2", "Zootopia"},
             {"Robô Selvagem", "Robo Selvagem", "The Wild Robot"},
-            {"Kung Fu Panda 4", "Kung Fu Panda"},
-            {"Meu Malvado Favorito 4", "Minions"},
-            {"Zootopia"},
-            {"Encanto"},
-            {"Frozen 2", "Frozen"},
-            {"Toy Story 4", "Toy Story"},
+            {"Super Mario Bros"},
+            {"Sonic 3"},
+            {"Kung Fu Panda 4"},
+            {"Meu Malvado Favorito 4", "Minions 2"},
+            {"Mufasa: O Rei Leão", "Mufasa"},
+            {"Um Filme Minecraft", "Minecraft"},
+            {"Lilo & Stitch", "Lilo e Stitch"},
             {"Elementos", "Elemental"},
-            {"Carros", "Procurando Nemo"},
-            {"Os Incríveis", "Os Incriveis"},
-            {"Shrek", "Madagascar"},
-            {"Garfield"},
-            {"Patrulha Canina"},
-            {"Viva: A Vida é uma Festa", "Viva a Vida e uma Festa"},
-            {"Enrolados", "Tangled"},
-            {"Ratatouille"},
-            {"Up: Altas Aventuras", "Up Altas Aventuras"},
-            {"O Rei Leão", "O Rei Leao"},
-            {"Como Treinar o Seu Dragão", "Como Treinar o Seu Dragao"},
-            {"Detona Ralph", "WiFi Ralph"},
-            {"Luca"}
+            {"Encanto"},
+            {"Frozen 2"},
+            {"Garfield: Fora de Casa", "Garfield"},
+            {"Patrulha Canina: Um Filme Superpoderoso", "Patrulha Canina"},
+            {"Luca"},
+            {"Homem-Aranha: Através do Aranhaverso", "Aranhaverso"}
     };
 
     private static final String[][] HERO_KIDS_SERIES_BLOCKBUSTERS = {
             {"Bluey"},
             {"Patrulha Canina", "Paw Patrol"},
             {"Peppa Pig"},
+            {"A Casa Mágica da Gabby", "Gabby"},
+            {"Miraculous", "Ladybug"},
+            {"Masha e o Urso"},
             {"Bob Esponja", "SpongeBob"},
             {"Turma da Mônica", "Turma da Monica"},
-            {"Masha e o Urso"},
-            {"Galinha Pintadinha"},
-            {"Mundo Bita"},
-            {"Pica-Pau", "Pica Pau"},
-            {"Tom e Jerry"},
-            {"Scooby-Doo", "Scooby Doo"},
-            {"Miraculous", "Ladybug"},
+            {"O Incrível Mundo de Gumball", "Gumball"},
             {"PJ Masks"},
             {"Pocoyo"},
-            {"O Incrível Mundo de Gumball", "Gumball"},
-            {"Phineas e Ferb"},
+            {"Mundo Bita"},
             {"O Show da Luna", "Show da Luna"},
-            {"A Casa Mágica da Gabby", "Gabby"}
+            {"Phineas e Ferb"},
+            {"Galinha Pintadinha"}
     };
 
     private static List<String[]> shuffledHeroPool(String[][] src, long seed) {
@@ -2586,13 +2735,19 @@ public class ProCinemaHomeHelper {
         if (low.contains("fhd") || low.contains("1080") || grp.contains("fhd")) score += 10;
         if (low.contains("dub") || grp.contains("dub")) score += 8;
         if (low.contains("leg") && !low.contains("dub")) score -= 6;
-        if (grp.contains("lança") || grp.contains("lanca") || grp.contains("2026") || grp.contains("2025") || grp.contains("2024")) score += 12;
-        if (isOldTitleYear(it.name)) score -= 25;
+        if (grp.contains("lança") || grp.contains("lanca") || grp.contains("2026") || grp.contains("2025") || grp.contains("2024")) score += 14;
+        if (low.contains("2026") || low.contains("2025") || low.contains("2024")) score += 12;
+        if (isOldTitleYear(it.name)) score -= 35;
         return score;
     }
 
     private CatalogDb.Item findBestCatalogMatch(CatalogDb db, int type, String[] aliases, boolean kidsMode,
                                                 boolean hideAdult, LinkedHashSet<String> usedHero) {
+        return findBestCatalogMatch(db, type, aliases, kidsMode, hideAdult, usedHero, false);
+    }
+
+    private CatalogDb.Item findBestCatalogMatch(CatalogDb db, int type, String[] aliases, boolean kidsMode,
+                                                boolean hideAdult, LinkedHashSet<String> usedHero, boolean rejectOld) {
         CatalogDb.Item best = null;
         int bestScore = Integer.MIN_VALUE;
         for (String q : aliases) {
@@ -2600,6 +2755,7 @@ public class ProCinemaHomeHelper {
             if (found == null || found.isEmpty()) continue;
             for (CatalogDb.Item cand : found) {
                 if (cand == null || isLowQualityHeroCandidate(cand)) continue;
+                if (rejectOld && isOldTitleYear(cand.name)) continue;
                 if (kidsMode && !KidsContentFilter.isAllowed(cand)) continue;
                 if (hideAdult && AdultContentFilter.isAdultItem(cand)) continue;
                 String uid = itemUid(cand);
@@ -2649,18 +2805,99 @@ public class ProCinemaHomeHelper {
         }
     }
 
+    private void addChristmasCategoryCandidates(CatalogDb db, int type, int targetCount, boolean kidsMode,
+                                                boolean hideAdult, LinkedHashSet<String> usedSet,
+                                                List<CatalogDb.Item> out) {
+        if (out.size() >= targetCount) return;
+        List<String> groups = db.getGroups(type);
+        if (groups != null) {
+            for (String g : groups) {
+                if (g == null || !isChristmasGroup(g)) continue;
+                if (kidsMode && !KidsContentFilter.isKidsGroupAllowed(g)) continue;
+                if (hideAdult && AdultContentFilter.isAdultGroup(g)) continue;
+                List<CatalogDb.Item> page = db.queryPage(type, g, 24, 0);
+                if (page != null) {
+                    for (CatalogDb.Item it : page) {
+                        if (it == null || isLowQualityHeroCandidate(it)) continue;
+                        if (kidsMode && !KidsContentFilter.isAllowed(it)) continue;
+                        if (hideAdult && AdultContentFilter.isAdultItem(it)) continue;
+                        String uid = itemUid(it);
+                        if (usedSet.add(uid)) {
+                            out.add(it);
+                            if (out.size() >= targetCount) return;
+                        }
+                    }
+                }
+            }
+        }
+        List<CatalogDb.Item> byKw = db.searchByType(type, "Natal", 24);
+        if (byKw != null) {
+            for (CatalogDb.Item it : byKw) {
+                if (it == null || isLowQualityHeroCandidate(it)) continue;
+                if (kidsMode && !KidsContentFilter.isAllowed(it)) continue;
+                if (hideAdult && AdultContentFilter.isAdultItem(it)) continue;
+                String uid = itemUid(it);
+                if (usedSet.add(uid)) {
+                    out.add(it);
+                    if (out.size() >= targetCount) return;
+                }
+            }
+        }
+    }
+
+    private List<CatalogDb.Item> pickChristmasRowItems(CatalogDb db, int modeSnap, boolean kidsMode,
+                                                       LinkedHashSet<String> globalUsed) {
+        final List<CatalogDb.Item> out = new ArrayList<>();
+        if (!isChristmasSeason()) return out;
+        final boolean hideAdult = !kidsMode && AdultContentFilter.isEnabled(act);
+        final int target = 14;
+        final long seed = (System.currentTimeMillis() / HERO_ROTATION_MS) * 9973L + modeSnap * 53L + (kidsMode ? 313L : 11L);
+
+        if (modeSnap == MODE_SERIES) {
+            for (String[] aliases : shuffledHeroPool(HERO_CHRISTMAS_SERIES, seed)) {
+                if (out.size() >= target) break;
+                CatalogDb.Item match = findBestCatalogMatch(db, 2, aliases, kidsMode, hideAdult, globalUsed, false);
+                if (match != null && globalUsed.add(itemUid(match))) out.add(match);
+            }
+            addChristmasCategoryCandidates(db, 2, target, kidsMode, hideAdult, globalUsed, out);
+        } else if (modeSnap == MODE_MOVIES) {
+            String[][] poolSrc = kidsMode ? HERO_CHRISTMAS_KIDS : HERO_CHRISTMAS_MOVIES;
+            for (String[] aliases : shuffledHeroPool(poolSrc, seed)) {
+                if (out.size() >= target) break;
+                CatalogDb.Item match = findBestCatalogMatch(db, 1, aliases, kidsMode, hideAdult, globalUsed, false);
+                if (match != null && globalUsed.add(itemUid(match))) out.add(match);
+            }
+            addChristmasCategoryCandidates(db, 1, target, kidsMode, hideAdult, globalUsed, out);
+        } else {
+            String[][] moviePool = kidsMode ? HERO_CHRISTMAS_KIDS : HERO_CHRISTMAS_MOVIES;
+            int movieLimit = kidsMode ? 12 : 9;
+            for (String[] aliases : shuffledHeroPool(moviePool, seed)) {
+                if (out.size() >= movieLimit) break;
+                CatalogDb.Item match = findBestCatalogMatch(db, 1, aliases, kidsMode, hideAdult, globalUsed, false);
+                if (match != null && globalUsed.add(itemUid(match))) out.add(match);
+            }
+            if (!kidsMode) {
+                for (String[] aliases : shuffledHeroPool(HERO_CHRISTMAS_SERIES, seed ^ 0x331L)) {
+                    if (out.size() >= target) break;
+                    CatalogDb.Item match = findBestCatalogMatch(db, 2, aliases, false, hideAdult, globalUsed, false);
+                    if (match != null && globalUsed.add(itemUid(match))) out.add(match);
+                }
+                addChristmasCategoryCandidates(db, 2, Math.min(target, out.size() + 4), false, hideAdult, globalUsed, out);
+            }
+            addChristmasCategoryCandidates(db, 1, target, kidsMode, hideAdult, globalUsed, out);
+        }
+        return out;
+    }
+
     private List<CatalogDb.Item> pickBlockbusterHeroItems(CatalogDb db, int modeSnap, boolean kidsMode,
                                                           List<CatalogDb.Item> fallbackMovies,
                                                           List<CatalogDb.Item> fallbackSeries) {
         final List<CatalogDb.Item> picked = new ArrayList<>();
         final LinkedHashSet<String> usedHero = new LinkedHashSet<>();
         final boolean hideAdult = !kidsMode && AdultContentFilter.isEnabled(act);
+        final boolean xmas = isChristmasSeason();
 
-        final int movieQuota = (modeSnap == MODE_SERIES) ? 0 : (modeSnap == MODE_MOVIES ? 6 : 4);
-        final int seriesQuota = (modeSnap == MODE_MOVIES) ? 0 : (modeSnap == MODE_SERIES ? 6 : 2);
         final int totalQuota = 6;
-
-        // Ciclo automático de 3 dias: mantém os banners estáveis por 72h (cache quente) e renova sozinho na virada!
         final long cycle = System.currentTimeMillis() / HERO_ROTATION_MS;
         SharedPreferences sp = ApiClient.prefs(act);
         long firstCycle = sp.getLong(PREF_HERO_FIRST_CYCLE, -1L);
@@ -2672,12 +2909,60 @@ public class ProCinemaHomeHelper {
         final long movieSeed = cycle * 1000003L + modeSnap * 97L + (kidsMode ? 7919L : 17L);
         final long seriesSeed = cycle * 1000033L + modeSnap * 131L + (kidsMode ? 8831L : 37L);
 
-        // 1) Blockbusters famosos no catálogo real (Filmes) — embaralhados a cada 3 dias
-        if (movieQuota > 0) {
+        // 0) SEMANA DE NATAL: recheia a Hero com sucessos de Natal (Filmes, Séries e Kids) mantendo 2 vagas para lançamentos atuais
+        if (xmas) {
+            if (modeSnap == MODE_SERIES) {
+                int xSeriesQuota = 4;
+                int addedXS = 0;
+                for (String[] aliases : shuffledHeroPool(HERO_CHRISTMAS_SERIES, seriesSeed ^ 0xC125L)) {
+                    if (addedXS >= xSeriesQuota || picked.size() >= totalQuota) break;
+                    CatalogDb.Item match = findBestCatalogMatch(db, 2, aliases, kidsMode, hideAdult, usedHero, false);
+                    if (match != null && usedHero.add(itemUid(match))) {
+                        picked.add(match);
+                        addedXS++;
+                    }
+                }
+                if (addedXS < xSeriesQuota) {
+                    addChristmasCategoryCandidates(db, 2, Math.min(xSeriesQuota, totalQuota), kidsMode, hideAdult, usedHero, picked);
+                }
+            } else {
+                int xMovieQuota = (modeSnap == MODE_MOVIES) ? 4 : 3;
+                int addedXM = 0;
+                String[][] xPool = kidsMode ? HERO_CHRISTMAS_KIDS : HERO_CHRISTMAS_MOVIES;
+                for (String[] aliases : shuffledHeroPool(xPool, movieSeed ^ 0xC125L)) {
+                    if (addedXM >= xMovieQuota || picked.size() >= totalQuota) break;
+                    CatalogDb.Item match = findBestCatalogMatch(db, 1, aliases, kidsMode, hideAdult, usedHero, false);
+                    if (match != null && usedHero.add(itemUid(match))) {
+                        picked.add(match);
+                        addedXM++;
+                    }
+                }
+                if (addedXM < xMovieQuota) {
+                    addChristmasCategoryCandidates(db, 1, Math.min(picked.size() + (xMovieQuota - addedXM), totalQuota), kidsMode, hideAdult, usedHero, picked);
+                }
+                if (modeSnap == MODE_HOME && !kidsMode && picked.size() < 4) {
+                    for (String[] aliases : shuffledHeroPool(HERO_CHRISTMAS_SERIES, seriesSeed ^ 0xC125L)) {
+                        if (picked.size() >= 4) break;
+                        CatalogDb.Item match = findBestCatalogMatch(db, 2, aliases, false, hideAdult, usedHero, false);
+                        if (match != null && usedHero.add(itemUid(match))) {
+                            picked.add(match);
+                        }
+                    }
+                }
+            }
+        }
+
+        final int remaining = Math.max(0, totalQuota - picked.size());
+        final int movieQuota = (modeSnap == MODE_SERIES) ? 0
+                : (modeSnap == MODE_MOVIES ? remaining : (xmas ? Math.min(1, remaining) : Math.min(4, remaining)));
+        final int seriesQuota = (modeSnap == MODE_MOVIES) ? 0
+                : (modeSnap == MODE_SERIES ? remaining : Math.max(0, remaining - movieQuota));
+
+        // 1) Blockbusters atuais (2022–2026) no catálogo real (Filmes) — rejeita filmes antigos
+        if (movieQuota > 0 && picked.size() < totalQuota) {
             int addedM = 0;
-            // Somente no 1º ciclo (primeiros 3 dias), abre com Homem-Aranha: Um Novo Dia se existir no catálogo
-            if (!kidsMode && isInitialCycle) {
-                CatalogDb.Item lead = findBestCatalogMatch(db, 1, HERO_INITIAL_FEATURE, false, hideAdult, usedHero);
+            if (!xmas && !kidsMode && isInitialCycle) {
+                CatalogDb.Item lead = findBestCatalogMatch(db, 1, HERO_INITIAL_FEATURE, false, hideAdult, usedHero, true);
                 if (lead != null && usedHero.add(itemUid(lead))) {
                     picked.add(lead);
                     addedM++;
@@ -2685,26 +2970,26 @@ public class ProCinemaHomeHelper {
             }
             List<String[]> pool = shuffledHeroPool(kidsMode ? HERO_KIDS_BLOCKBUSTERS : HERO_MOVIE_BLOCKBUSTERS, movieSeed);
             for (String[] aliases : pool) {
-                if (addedM >= movieQuota) break;
-                CatalogDb.Item match = findBestCatalogMatch(db, 1, aliases, kidsMode, hideAdult, usedHero);
+                if (addedM >= movieQuota || picked.size() >= totalQuota) break;
+                CatalogDb.Item match = findBestCatalogMatch(db, 1, aliases, kidsMode, hideAdult, usedHero, true);
                 if (match != null && usedHero.add(itemUid(match))) {
                     picked.add(match);
                     addedM++;
                 }
             }
-            if (addedM < movieQuota) {
+            if (addedM < movieQuota && picked.size() < totalQuota) {
                 addRecentReleaseHeroCandidates(db, 1, Math.min(totalQuota, picked.size() + (movieQuota - addedM)),
                         kidsMode, hideAdult, usedHero, picked);
             }
         }
 
-        // 2) Séries famosas de prestígio (ou animações Kids) — embaralhadas a cada 3 dias
-        if (seriesQuota > 0) {
+        // 2) Séries atuais de sucesso (2022–2026)
+        if (seriesQuota > 0 && picked.size() < totalQuota) {
             List<String[]> pool = shuffledHeroPool(kidsMode ? HERO_KIDS_SERIES_BLOCKBUSTERS : HERO_SERIES_BLOCKBUSTERS, seriesSeed);
             int addedS = 0;
             for (String[] aliases : pool) {
                 if (addedS >= seriesQuota || picked.size() >= totalQuota) break;
-                CatalogDb.Item match = findBestCatalogMatch(db, 2, aliases, kidsMode, hideAdult, usedHero);
+                CatalogDb.Item match = findBestCatalogMatch(db, 2, aliases, kidsMode, hideAdult, usedHero, true);
                 if (match != null && usedHero.add(itemUid(match))) {
                     picked.add(match);
                     addedS++;
@@ -2716,7 +3001,7 @@ public class ProCinemaHomeHelper {
             }
         }
 
-        // 3) Se ainda faltarem slots, completa com lançamentos recentes modernos (sem filmes antigos)
+        // 3) Se ainda faltarem slots, completa com lançamentos recentes modernos
         if (picked.size() < totalQuota && modeSnap != MODE_SERIES) {
             addRecentReleaseHeroCandidates(db, 1, totalQuota, kidsMode, hideAdult, usedHero, picked);
         }
@@ -2724,7 +3009,7 @@ public class ProCinemaHomeHelper {
             addRecentReleaseHeroCandidates(db, 2, totalQuota, kidsMode, hideAdult, usedHero, picked);
         }
 
-        // 4) Fallback final seguro (prefere títulos modernos antes de qualquer outro)
+        // 4) Fallback final seguro (prefere títulos modernos)
         List<CatalogDb.Item> fbAll = new ArrayList<>();
         if (modeSnap != MODE_SERIES && fallbackMovies != null) fbAll.addAll(fallbackMovies);
         if (modeSnap != MODE_MOVIES && fallbackSeries != null) fbAll.addAll(fallbackSeries);
@@ -2779,6 +3064,8 @@ public class ProCinemaHomeHelper {
                     : db.getContinueWatching(10);
             final List<CatalogDb.Item> cw = kidsMode ? KidsContentFilter.filterList(act, cwRaw) : AdultContentFilter.filterList(act, cwRaw);
 
+            final boolean xmasNow = isChristmasSeason();
+            final List<CatalogDb.Item> christmasItems = xmasNow ? pickChristmasRowItems(db, modeSnap, kidsMode, globalUsed) : new ArrayList<>();
             final List<CatalogDb.Item> movies = (modeSnap == MODE_SERIES) ? new ArrayList<>() : pickCuratedItems(db, 1, 14, globalUsed);
             final List<CatalogDb.Item> series = (modeSnap == MODE_MOVIES) ? new ArrayList<>() : pickCuratedItems(db, 2, 14, globalUsed);
 
@@ -2822,10 +3109,25 @@ public class ProCinemaHomeHelper {
             handler.post(() -> {
                 if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
                 lastLoadedKidsMode = kidsMode;
-                if (tvKidsBadge != null) tvKidsBadge.setVisibility(kidsMode ? View.VISIBLE : View.GONE);
-                setSectionHeaderTitle(top10Section, kidsMode ? "Top 10 Desenhos Kids" : "Top 10 em Alta");
-                setSectionHeaderTitle(moviesSection, kidsMode ? "Filmes de Desenho Kids" : "Filmes em Destaque");
-                setSectionHeaderTitle(seriesSection, kidsMode ? "Desenhos e Séries Kids" : "Séries em Destaque");
+                updateChristmasHeroUi();
+                setSectionHeaderTitle(top10Section, kidsMode ? "Top 10 Desenhos Kids" : (xmasNow ? "❄ Top 10 em Alta" : "Top 10 em Alta"));
+                setSectionHeaderTitle(moviesSection, kidsMode ? "Filmes de Desenho Kids" : (xmasNow ? "❄ Filmes em Destaque" : "Filmes em Destaque"));
+                setSectionHeaderTitle(seriesSection, kidsMode ? "Desenhos e Séries Kids" : (xmasNow ? "❄ Séries em Destaque" : "Séries em Destaque"));
+                if (christmasSection != null) {
+                    String xTitle = kidsMode ? "✦ Natal Mágico Kids"
+                            : (modeSnap == MODE_MOVIES ? "✦ Filmes de Natal"
+                            : (modeSnap == MODE_SERIES ? "✦ Séries e Especiais de Natal" : "✦ Especial de Natal"));
+                    setSectionHeaderTitle(christmasSection, xTitle);
+                    if (christmasSection.getChildCount() > 0 && christmasSection.getChildAt(0) instanceof TextView) {
+                        ((TextView) christmasSection.getChildAt(0)).setTextColor(Color.parseColor("#F6D98E"));
+                    }
+                    if (xmasNow && !christmasItems.isEmpty()) {
+                        int xRowType = (modeSnap == MODE_SERIES) ? 2 : 1;
+                        renderPosterRow(christmasSection, christmasRow, christmasItems, xRowType, true);
+                    } else {
+                        christmasSection.setVisibility(View.GONE);
+                    }
+                }
                 renderContinueRow(cw, db);
                 if (streamingSection != null) {
                     streamingSection.setVisibility((kidsMode || (movies.isEmpty() && series.isEmpty())) ? View.GONE : View.VISIBLE);
@@ -3191,6 +3493,13 @@ public class ProCinemaHomeHelper {
 
         final int[] slotClosedX = new int[items.size()];
         int accX = 0;
+        String xmasRealGrp = null;
+        if (section == christmasSection) {
+            for (CatalogDb.Item xit : items) {
+                if (xit != null && isChristmasGroup(xit.grp)) { xmasRealGrp = xit.grp; break; }
+            }
+        }
+        final boolean showMoreCard = (section != christmasSection) || (xmasRealGrp != null);
         for (int i = 0; i < items.size(); i++) {
             slotClosedX[i] = accX;
             int numW = (i == 9) ? dp(58) : dp(46);
@@ -3265,6 +3574,28 @@ public class ProCinemaHomeHelper {
             allFallbacks[i] = tvFallback;
 
             setSpotlightLogoState(ivLogo, tvFallback, isFirst);
+
+            // Ornamento natalino compacto (encaixa limpo em 146dp fechado e 378dp aberto — Filmes e Séries igualmente)
+            if (isChristmasSeason() && (section == christmasSection || isChristmasItem(it))) {
+                TextView tvXmasTag = new TextView(act);
+                tvXmasTag.setText("❄ NATAL");
+                tvXmasTag.setTextColor(Color.parseColor("#FEF3C7"));
+                tvXmasTag.setTextSize(7.5f);
+                tvXmasTag.setLetterSpacing(0.10f);
+                tvXmasTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                tvXmasTag.setPadding(dp(6), dp(2), dp(6), dp(2));
+                GradientDrawable xtBg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{ Color.parseColor("#D9881337"), Color.parseColor("#D9B45309") });
+                xtBg.setCornerRadius(dp(99));
+                xtBg.setStroke(dp(1), Color.parseColor("#99F6D98E"));
+                tvXmasTag.setBackground(xtBg);
+                FrameLayout.LayoutParams xtLp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP | Gravity.END);
+                xtLp.topMargin = dp(7);
+                xtLp.rightMargin = dp(7);
+                card.addView(tvXmasTag, xtLp);
+            }
 
             final String uid = itemUid(it);
             final boolean[] mediaLoaded = { false };
@@ -3969,8 +4300,9 @@ public class ProCinemaHomeHelper {
             card.addView(scrim, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(104), Gravity.BOTTOM));
 
+            final int itemType = (it.type == 1 || it.type == 2) ? it.type : type;
             final String cleanTitle = CatalogDb.stripYear2000(
-                    type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
+                    itemType == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
 
             final ImageView ivLogo = new ImageView(act);
             ivLogo.setVisibility(View.GONE);
@@ -3993,15 +4325,15 @@ public class ProCinemaHomeHelper {
             final Runnable loadCardMedia = () -> {
                 if (mediaLoaded[0] || act.isFinishing() || act.isDestroyed() || loadEpoch != rowEpoch) return;
                 mediaLoaded[0] = true;
-                TmdbClient.fetchDetails(act, type, cleanTitle, it.grp, entry -> {
+                TmdbClient.fetchDetails(act, itemType, cleanTitle, it.grp, entry -> {
                     if (act.isFinishing() || act.isDestroyed() || loadEpoch != rowEpoch) return;
                     if (entry != null && entry.backdrop != null && !entry.backdrop.isEmpty()) {
                         loadCardBackdropStatic(act, entry.backdrop, img);
                     } else {
-                        TmdbClient.loadProPoster(act, type, cleanTitle, it.grp, it.logo, img);
+                        TmdbClient.loadProPoster(act, itemType, cleanTitle, it.grp, it.logo, img);
                     }
                 });
-                TmdbClient.fetchTitleLogoAsync(act, type, cleanTitle, it.grp, bmp -> {
+                TmdbClient.fetchTitleLogoAsync(act, itemType, cleanTitle, it.grp, bmp -> {
                     if (act.isFinishing() || act.isDestroyed() || loadEpoch != rowEpoch) return;
                     if (bmp != null && !bmp.isRecycled()) {
                         ivLogo.setImageBitmap(bmp);
@@ -4045,7 +4377,7 @@ public class ProCinemaHomeHelper {
                 if (!pendingLazyRows.isEmpty()) flushVisibleLazyRows();
             });
 
-            card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, false));
+            card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, !showMoreCard && i == items.size() - 1));
             card.setOnClickListener(v -> cb.onOpenDetails(it));
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(isFirst ? openW : closedW, cardH);
@@ -4070,7 +4402,10 @@ public class ProCinemaHomeHelper {
         final String secTitle = (section.getChildCount() > 0 && section.getChildAt(0) instanceof TextView)
                 ? ((TextView) section.getChildAt(0)).getText().toString()
                 : (type == 2 ? "Séries" : "Filmes");
-        final String grpFilter = (!items.isEmpty() && !secTitle.contains("Destaque")) ? items.get(0).grp : null;
+        if (!showMoreCard) return;
+        final String grpFilter = (section == christmasSection)
+                ? xmasRealGrp
+                : ((!items.isEmpty() && !secTitle.contains("Destaque")) ? items.get(0).grp : null);
 
         final int moreIdx = items.size();
         final FrameLayout moreCard = makeCleanCard(closedW, cardH, radius);
@@ -4176,6 +4511,7 @@ public class ProCinemaHomeHelper {
 
     private void bindHeroItem(final CatalogDb.Item it, boolean animate, final Runnable onReady) {
         activeHeroItem = it;
+        updateChristmasHeroUi();
         if (btnHeroDetails != null && it != null) {
             btnHeroDetails.setText(it.type == 2 ? "ⓘ  Ir para a série" : "ⓘ  Ir para o filme");
         }
@@ -4399,7 +4735,7 @@ public class ProCinemaHomeHelper {
 
     private List<View> getOrderedVisibleShelves() {
         List<View> list = new ArrayList<>();
-        LinearLayout[] fixed = { cwSection, top10Section, streamingSection, moviesSection, seriesSection };
+        LinearLayout[] fixed = { cwSection, top10Section, christmasSection, streamingSection, moviesSection, seriesSection };
         for (LinearLayout s : fixed) {
             if (s != null && s.getVisibility() == View.VISIBLE && findFirstCardInShelf(s) != null) {
                 list.add(s);
@@ -4682,6 +5018,111 @@ public class ProCinemaHomeHelper {
             m.setScale(scale, scale);
             m.postTranslate(dx, dy);
             setImageMatrix(m);
+        }
+    }
+
+    /**
+     * Neve cinematográfica 60 fps para o Especial de Natal:
+     * - ZERO alocações em onDraw() (Paint e arrays pré-alocados)
+     * - Adaptativo para TVs de 1 GB de RAM (14 flocos ultra-leves vs 26 em TVs padrão)
+     * - Pausa automaticamente quando em modo compacto, invisível ou com Activity em segundo plano
+     */
+    private static final class ChristmasSnowView extends View {
+        private final int count;
+        private final float[] fx, fy, fr, fvy, fvx;
+        private final int[] falpha;
+        private final boolean[] fgold;
+        private final Paint paintWhite = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint paintGold = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean initialized = false;
+        private boolean windowVisible = true;
+        private long lastFrameMs = 0L;
+
+        ChristmasSnowView(android.content.Context ctx) {
+            super(ctx);
+            this.count = AppExecutors.isLowMemoryDevice() ? 14 : 26;
+            this.fx = new float[count];
+            this.fy = new float[count];
+            this.fr = new float[count];
+            this.fvy = new float[count];
+            this.fvx = new float[count];
+            this.falpha = new int[count];
+            this.fgold = new boolean[count];
+            paintWhite.setStyle(Paint.Style.FILL);
+            paintWhite.setColor(Color.WHITE);
+            paintGold.setStyle(Paint.Style.FILL);
+            paintGold.setColor(Color.parseColor("#F6D98E"));
+        }
+
+        private void initFlakes(int w, int h) {
+            if (w <= 0 || h <= 0) return;
+            java.util.Random rnd = new java.util.Random(20261225L);
+            float dens = getResources().getDisplayMetrics().density;
+            for (int i = 0; i < count; i++) {
+                fx[i] = rnd.nextFloat() * w;
+                fy[i] = rnd.nextFloat() * h;
+                fr[i] = (1.2f + rnd.nextFloat() * 2.1f) * dens;
+                fvy[i] = (14f + rnd.nextFloat() * 22f) * dens;
+                fvx[i] = (-7f + rnd.nextFloat() * 14f) * dens;
+                falpha[i] = 45 + rnd.nextInt(95);
+                fgold[i] = (i % 5 == 0);
+            }
+            initialized = true;
+            lastFrameMs = android.os.SystemClock.uptimeMillis();
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            initFlakes(w, h);
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            windowVisible = (visibility == VISIBLE);
+            if (windowVisible && getVisibility() == VISIBLE) {
+                lastFrameMs = android.os.SystemClock.uptimeMillis();
+                postInvalidateOnAnimation();
+            }
+        }
+
+        @Override
+        protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (visibility == VISIBLE && windowVisible) {
+                lastFrameMs = android.os.SystemClock.uptimeMillis();
+                postInvalidateOnAnimation();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (getVisibility() != VISIBLE || !windowVisible) return;
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            if (!initialized) initFlakes(w, h);
+
+            long now = android.os.SystemClock.uptimeMillis();
+            float dt = Math.min(0.05f, Math.max(0.008f, (now - lastFrameMs) / 1000f));
+            lastFrameMs = now;
+
+            for (int i = 0; i < count; i++) {
+                fy[i] += fvy[i] * dt;
+                fx[i] += fvx[i] * dt;
+                if (fy[i] > h + fr[i]) {
+                    fy[i] = -fr[i];
+                    fx[i] = (fx[i] + w * 0.37f) % w;
+                }
+                if (fx[i] < -fr[i]) fx[i] = w + fr[i];
+                else if (fx[i] > w + fr[i]) fx[i] = -fr[i];
+
+                Paint p = fgold[i] ? paintGold : paintWhite;
+                p.setAlpha(falpha[i]);
+                canvas.drawCircle(fx[i], fy[i], fr[i], p);
+            }
+            postInvalidateOnAnimation();
         }
     }
 
