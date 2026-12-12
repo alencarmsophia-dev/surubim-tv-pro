@@ -108,7 +108,7 @@ public class ProCinemaHomeHelper {
     // Hero dentro do ScrollView (rola junto e sai de cena ao descer)
     private FrameLayout heroStage;
     private FrameLayout heroImgClip;
-    private View spotlightLeftFeather, heroBotFeather;
+    private View spotlightLeftFeather, heroBotFeather, heroLeftGrad, heroBotGrad;
     private LinearLayout heroInfoBox;
     private int screenWidthPx;
     private ImageView ivHeroBg;
@@ -351,6 +351,7 @@ public class ProCinemaHomeHelper {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.END));
 
         View leftGrad = new View(act);
+        heroLeftGrad = leftGrad;
         leftGrad.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
@@ -380,6 +381,7 @@ public class ProCinemaHomeHelper {
 
         // Degradê inferior leve ancorado na base do palco (zero linha preta e baixo overdraw)
         View botGrad = new View(act);
+        heroBotGrad = botGrad;
         botGrad.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
@@ -893,6 +895,12 @@ public class ProCinemaHomeHelper {
             justLeftHero = false;
             stageShowingStreamingBrand = false;
             activeStreamingBrandKey = null;
+            if (heroInfoBox != null) heroInfoBox.setVisibility(View.VISIBLE);
+            if (heroLeftGrad != null) heroLeftGrad.setVisibility(View.VISIBLE);
+            if (heroBotGrad != null && heroBotGrad.getLayoutParams() != null) {
+                heroBotGrad.getLayoutParams().height = Math.round(heroCompactH * 0.48f);
+                heroBotGrad.requestLayout();
+            }
             if (pendingStagePreview != null) {
                 handler.removeCallbacks(pendingStagePreview);
                 pendingStagePreview = null;
@@ -1140,6 +1148,25 @@ public class ProCinemaHomeHelper {
             if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.VISIBLE);
         }
         heroImgClip.setLayoutParams(clp);
+
+        // No modo Streaming Hub (fullBleed em compacto): esconde texto/legenda + sombra esquerda e abaixa a sombra inferior para a arte brilhar completa!
+        final boolean isStreamingShowcase = fullBleed && stageCompact;
+        if (heroInfoBox != null) {
+            heroInfoBox.setVisibility(isStreamingShowcase ? View.GONE : View.VISIBLE);
+        }
+        if (heroLeftGrad != null) {
+            heroLeftGrad.setVisibility(isStreamingShowcase ? View.GONE : View.VISIBLE);
+        }
+        if (heroBotFeather != null && heroBotFeather.getLayoutParams() != null) {
+            heroBotFeather.getLayoutParams().height = isStreamingShowcase ? dp(42) : (stageCompact ? dp(76) : dp(148));
+            heroBotFeather.requestLayout();
+        }
+        if (heroBotGrad != null && heroBotGrad.getLayoutParams() != null) {
+            heroBotGrad.getLayoutParams().height = isStreamingShowcase
+                    ? Math.round(heroCompactH * 0.24f)
+                    : Math.round(heroCompactH * 0.48f);
+            heroBotGrad.requestLayout();
+        }
     }
 
     private void fadeOutStaleStageBackdrop() {
@@ -1167,20 +1194,8 @@ public class ProCinemaHomeHelper {
         if (brandKey.equals(activeStreamingBrandKey)) return;
         activeStreamingBrandKey = brandKey;
 
-        // Preenche 100% da área superior com a arte cinematográfica exclusiva do streaming
+        // Preenche 100% da área superior com a arte limpa do streaming (sem nome/legenda à esquerda e sombra inferior rebaixada)
         setHeroImgClipFullBleed(true);
-
-        if (ivHeroLogo != null) ivHeroLogo.setVisibility(View.GONE);
-        if (tvHeroTitle != null) {
-            tvHeroTitle.setText(label);
-            tvHeroTitle.setVisibility(View.VISIBLE);
-        }
-        if (tvHeroMeta != null) {
-            tvHeroMeta.setText("Streaming Oficial  ·  Catálogo Completo  ·  Clique para explorar");
-        }
-        if (tvHeroOverview != null) {
-            tvHeroOverview.setText("Destaques: " + highlights);
-        }
         animateAmbientGlowTo(brandColor);
 
         final int mySeq = ++stageSwapSeq;
