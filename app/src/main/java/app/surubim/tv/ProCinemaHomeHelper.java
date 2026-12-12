@@ -2148,11 +2148,17 @@ public class ProCinemaHomeHelper {
         });
     }
 
-    // ==================== CURADORIA CINEMA HERO (BLOCKBUSTERS & LANÇAMENTOS HD) ====================
+    // ==================== CURADORIA CINEMA HERO (ROTAÇÃO AUTOMÁTICA A CADA 3 DIAS) ====================
+    private static final long HERO_ROTATION_MS = 3L * 24L * 3600L * 1000L; // 3 dias
+    private static final String PREF_HERO_FIRST_CYCLE = "hero_first_cycle_v1";
+
+    private static final String[] HERO_INITIAL_FEATURE = {
+            "Homem-Aranha: Um Novo Dia", "Homem Aranha: Um Novo Dia", "Spider-Man: Brand New Day"
+    };
+
     private static final String[][] HERO_MOVIE_BLOCKBUSTERS = {
-            {"Deadpool & Wolverine", "Deadpool e Wolverine", "Deadpool"},
-            {"Avatar: O Caminho da Água", "Avatar: O Caminho da Agua", "Avatar 2", "Avatar: The Way of Water"},
             {"Homem-Aranha: Um Novo Dia", "Homem Aranha: Um Novo Dia", "Spider-Man: Brand New Day"},
+            {"Avatar: O Caminho da Água", "Avatar: O Caminho da Agua", "Avatar 2", "Avatar: The Way of Water"},
             {"Duna: Parte Dois", "Dune: Part Two", "Duna 2"},
             {"Divertida Mente 2", "Inside Out 2"},
             {"Vingadores: Ultimato", "Vingadores: Guerra Infinita", "Avengers: Endgame"},
@@ -2165,7 +2171,6 @@ public class ProCinemaHomeHelper {
             {"Mufasa"},
             {"Wicked"},
             {"Batman", "The Batman"},
-            {"Venom: A Última Rodada", "Venom: A Ultima Rodada"},
             {"Godzilla e Kong", "Godzilla x Kong"},
             {"Planeta dos Macacos: O Reinado", "Kingdom of the Planet of the Apes"},
             {"Guardiões da Galáxia Vol. 3", "Guardioes da Galaxia 3"},
@@ -2177,7 +2182,26 @@ public class ProCinemaHomeHelper {
             {"Superman"},
             {"Thunderbolts"},
             {"Interestelar", "Interstellar"},
-            {"Pantera Negra: Wakanda", "Black Panther: Wakanda"}
+            {"Pantera Negra: Wakanda", "Black Panther: Wakanda"},
+            {"Homem-Aranha: Através do Aranhaverso", "Homem Aranha: Atraves do Aranhaverso", "Spider-Man: Across the Spider-Verse"},
+            {"Homem-Aranha: Sem Volta Para Casa", "Spider-Man: No Way Home"},
+            {"Blade Runner 2049"},
+            {"Furiosa", "Mad Max: Furiosa"},
+            {"Robô Selvagem", "Robo Selvagem", "The Wild Robot"},
+            {"Como Treinar o Seu Dragão", "Como Treinar o Seu Dragao"},
+            {"Lilo & Stitch", "Lilo e Stitch"},
+            {"F1", "F1: O Filme"},
+            {"Jurassic World"},
+            {"Doutor Estranho no Multiverso", "Doutor Estranho"},
+            {"Thor: Ragnarok"},
+            {"A Origem", "Inception"},
+            {"Matrix", "The Matrix"},
+            {"O Senhor dos Anéis", "O Senhor dos Aneis", "Lord of the Rings"},
+            {"Piratas do Caribe"},
+            {"007: Sem Tempo Para Morrer", "No Time to Die"},
+            {"Os Incríveis 2", "Os Incriveis 2"},
+            {"Tron: Ares", "Tron: O Legado"},
+            {"Zootopia 2", "Zootopia"}
     };
 
     private static final String[][] HERO_SERIES_BLOCKBUSTERS = {
@@ -2196,7 +2220,18 @@ public class ProCinemaHomeHelper {
             {"Breaking Bad"},
             {"O Mandaloriano", "The Mandalorian"},
             {"Loki"},
-            {"One Piece"}
+            {"One Piece"},
+            {"Xógum", "Xogum", "Shogun"},
+            {"Silo"},
+            {"Andor"},
+            {"O Problema dos 3 Corpos", "3 Body Problem"},
+            {"Vikings"},
+            {"Peaky Blinders"},
+            {"La Casa de Papel"},
+            {"The Witcher"},
+            {"Duna: A Profecia", "Dune: Prophecy"},
+            {"Os Anéis de Poder", "Os Aneis de Poder", "Rings of Power"},
+            {"Cobra Kai"}
     };
 
     private static final String[][] HERO_KIDS_BLOCKBUSTERS = {
@@ -2215,7 +2250,15 @@ public class ProCinemaHomeHelper {
             {"Os Incríveis", "Os Incriveis"},
             {"Shrek", "Madagascar"},
             {"Garfield"},
-            {"Patrulha Canina"}
+            {"Patrulha Canina"},
+            {"Viva: A Vida é uma Festa", "Viva a Vida e uma Festa"},
+            {"Enrolados", "Tangled"},
+            {"Ratatouille"},
+            {"Up: Altas Aventuras", "Up Altas Aventuras"},
+            {"O Rei Leão", "O Rei Leao"},
+            {"Como Treinar o Seu Dragão", "Como Treinar o Seu Dragao"},
+            {"Detona Ralph", "WiFi Ralph"},
+            {"Luca"}
     };
 
     private static final String[][] HERO_KIDS_SERIES_BLOCKBUSTERS = {
@@ -2234,8 +2277,17 @@ public class ProCinemaHomeHelper {
             {"PJ Masks"},
             {"Pocoyo"},
             {"O Incrível Mundo de Gumball", "Gumball"},
-            {"Phineas e Ferb"}
+            {"Phineas e Ferb"},
+            {"O Show da Luna", "Show da Luna"},
+            {"A Casa Mágica da Gabby", "Gabby"}
     };
+
+    private static List<String[]> shuffledHeroPool(String[][] src, long seed) {
+        List<String[]> list = new ArrayList<>(src.length);
+        for (String[] row : src) list.add(row);
+        java.util.Collections.shuffle(list, new java.util.Random(seed));
+        return list;
+    }
 
     private static boolean isLowQualityHeroCandidate(CatalogDb.Item it) {
         if (it == null || it.name == null) return true;
@@ -2345,10 +2397,30 @@ public class ProCinemaHomeHelper {
         final int seriesQuota = (modeSnap == MODE_MOVIES) ? 0 : (modeSnap == MODE_SERIES ? 6 : 2);
         final int totalQuota = 6;
 
-        // 1) Blockbusters famosos no catálogo real (Filmes)
+        // Ciclo automático de 3 dias: mantém os banners estáveis por 72h (cache quente) e renova sozinho na virada!
+        final long cycle = System.currentTimeMillis() / HERO_ROTATION_MS;
+        SharedPreferences sp = ApiClient.prefs(act);
+        long firstCycle = sp.getLong(PREF_HERO_FIRST_CYCLE, -1L);
+        if (firstCycle < 0L) {
+            firstCycle = cycle;
+            sp.edit().putLong(PREF_HERO_FIRST_CYCLE, firstCycle).apply();
+        }
+        final boolean isInitialCycle = (cycle == firstCycle);
+        final long movieSeed = cycle * 1000003L + modeSnap * 97L + (kidsMode ? 7919L : 17L);
+        final long seriesSeed = cycle * 1000033L + modeSnap * 131L + (kidsMode ? 8831L : 37L);
+
+        // 1) Blockbusters famosos no catálogo real (Filmes) — embaralhados a cada 3 dias
         if (movieQuota > 0) {
-            String[][] pool = kidsMode ? HERO_KIDS_BLOCKBUSTERS : HERO_MOVIE_BLOCKBUSTERS;
             int addedM = 0;
+            // Somente no 1º ciclo (primeiros 3 dias), abre com Homem-Aranha: Um Novo Dia se existir no catálogo
+            if (!kidsMode && isInitialCycle) {
+                CatalogDb.Item lead = findBestCatalogMatch(db, 1, HERO_INITIAL_FEATURE, false, hideAdult, usedHero);
+                if (lead != null && usedHero.add(itemUid(lead))) {
+                    picked.add(lead);
+                    addedM++;
+                }
+            }
+            List<String[]> pool = shuffledHeroPool(kidsMode ? HERO_KIDS_BLOCKBUSTERS : HERO_MOVIE_BLOCKBUSTERS, movieSeed);
             for (String[] aliases : pool) {
                 if (addedM >= movieQuota) break;
                 CatalogDb.Item match = findBestCatalogMatch(db, 1, aliases, kidsMode, hideAdult, usedHero);
@@ -2363,9 +2435,9 @@ public class ProCinemaHomeHelper {
             }
         }
 
-        // 2) Séries famosas de prestígio (ou animações Kids)
+        // 2) Séries famosas de prestígio (ou animações Kids) — embaralhadas a cada 3 dias
         if (seriesQuota > 0) {
-            String[][] pool = kidsMode ? HERO_KIDS_SERIES_BLOCKBUSTERS : HERO_SERIES_BLOCKBUSTERS;
+            List<String[]> pool = shuffledHeroPool(kidsMode ? HERO_KIDS_SERIES_BLOCKBUSTERS : HERO_SERIES_BLOCKBUSTERS, seriesSeed);
             int addedS = 0;
             for (String[] aliases : pool) {
                 if (addedS >= seriesQuota || picked.size() >= totalQuota) break;
@@ -2393,6 +2465,9 @@ public class ProCinemaHomeHelper {
         List<CatalogDb.Item> fbAll = new ArrayList<>();
         if (modeSnap != MODE_SERIES && fallbackMovies != null) fbAll.addAll(fallbackMovies);
         if (modeSnap != MODE_MOVIES && fallbackSeries != null) fbAll.addAll(fallbackSeries);
+        if (!fbAll.isEmpty()) {
+            java.util.Collections.shuffle(fbAll, new java.util.Random(movieSeed ^ 0x5A5AL));
+        }
         for (CatalogDb.Item it : fbAll) {
             if (picked.size() >= totalQuota) break;
             if (it == null || isLowQualityHeroCandidate(it) || isOldTitleYear(it.name)) continue;
