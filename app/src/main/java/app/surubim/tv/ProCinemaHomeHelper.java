@@ -895,6 +895,7 @@ public class ProCinemaHomeHelper {
             justLeftHero = false;
             stageShowingStreamingBrand = false;
             activeStreamingBrandKey = null;
+            if (rowsScroll != null) rowsScroll.setBackgroundColor(Color.parseColor("#05070C"));
             if (heroInfoBox != null) heroInfoBox.setVisibility(View.VISIBLE);
             if (heroLeftGrad != null) heroLeftGrad.setVisibility(View.VISIBLE);
             if (heroBotGrad != null && heroBotGrad.getLayoutParams() != null) {
@@ -1134,10 +1135,26 @@ public class ProCinemaHomeHelper {
 
     private void setHeroImgClipFullBleed(boolean fullBleed) {
         if (heroImgClip == null || !(heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+        final boolean isStreamingShowcase = fullBleed && stageCompact;
+        final int streamStageH = Math.round(screenHeightPx * 0.65f);
+
+        if (heroStage != null && heroStage.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) heroStage.getLayoutParams();
+            int wantStageH = isStreamingShowcase ? streamStageH : (stageCompact ? heroCompactH : heroExpandedH);
+            if (slp.height != wantStageH) {
+                slp.height = wantStageH;
+                heroStage.setLayoutParams(slp);
+            }
+        }
+
+        if (rowsScroll != null) {
+            rowsScroll.setBackgroundColor(isStreamingShowcase ? Color.TRANSPARENT : Color.parseColor("#05070C"));
+        }
+
         FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) heroImgClip.getLayoutParams();
         if (fullBleed || !stageCompact) {
             clp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            clp.height = stageCompact ? heroCompactH : ViewGroup.LayoutParams.MATCH_PARENT;
+            clp.height = isStreamingShowcase ? streamStageH : (stageCompact ? heroCompactH : ViewGroup.LayoutParams.MATCH_PARENT);
             clp.gravity = Gravity.TOP | Gravity.END;
             if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.GONE);
         } else {
@@ -1149,8 +1166,7 @@ public class ProCinemaHomeHelper {
         }
         heroImgClip.setLayoutParams(clp);
 
-        // No modo Streaming Hub (fullBleed em compacto): esconde texto/legenda + sombra esquerda e abaixa a sombra inferior para a arte brilhar completa!
-        final boolean isStreamingShowcase = fullBleed && stageCompact;
+        // No modo Streaming Hub: arte Full HD estende suavemente por trás do título "Serviços de Streaming" até o meio dos cards com fusão orgânica!
         if (heroInfoBox != null) {
             heroInfoBox.setVisibility(isStreamingShowcase ? View.GONE : View.VISIBLE);
         }
@@ -1158,12 +1174,12 @@ public class ProCinemaHomeHelper {
             heroLeftGrad.setVisibility(isStreamingShowcase ? View.GONE : View.VISIBLE);
         }
         if (heroBotFeather != null && heroBotFeather.getLayoutParams() != null) {
-            heroBotFeather.getLayoutParams().height = isStreamingShowcase ? dp(42) : (stageCompact ? dp(76) : dp(148));
+            heroBotFeather.getLayoutParams().height = isStreamingShowcase ? dp(115) : (stageCompact ? dp(76) : dp(148));
             heroBotFeather.requestLayout();
         }
         if (heroBotGrad != null && heroBotGrad.getLayoutParams() != null) {
             heroBotGrad.getLayoutParams().height = isStreamingShowcase
-                    ? Math.round(heroCompactH * 0.24f)
+                    ? Math.round(streamStageH * 0.44f)
                     : Math.round(heroCompactH * 0.48f);
             heroBotGrad.requestLayout();
         }
@@ -1235,7 +1251,7 @@ public class ProCinemaHomeHelper {
         AppExecutors.io(() -> {
             try {
                 BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inPreferredConfig = AppExecutors.isLowMemoryDevice() ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+                opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
                 opts.inScaled = false;
                 Bitmap bmp = BitmapFactory.decodeResource(act.getResources(), heroResId, opts);
                 if (bmp != null) {

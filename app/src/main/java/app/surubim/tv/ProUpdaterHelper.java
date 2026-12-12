@@ -210,7 +210,7 @@ public class ProUpdaterHelper {
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
             { "Sinopse, logo e banner instantâneos", "Fila prioritária exclusiva na TMDB para o item selecionado + pré-aquecimento de todas as fileiras abaixo, eliminando atrasos ao navegar." },
             { "Logo mais alto e bem separado da sinopse", "O título transparente dos conteúdos ficou maior, centralizado e com respiro amplo acima da sinopse, que permanece firme na base." },
-            { "Artes limpas em tela cheia para cada Streaming", "Todos os 8 serviços de streaming com artes panorâmicas puras, sem textos sobrepostos e com sombra inferior rebaixada." },
+            { "Artes Full HD 1080p com logos oficiais nos Streamings", "Todos os 8 serviços de streaming refeitos em Full HD com logos oficiais centralizados e fusão suave que desce até a fileira dos cards." },
             { "Catálogo automático em segundo plano", "Sincronização silenciosa sem avisos na tela e pausa imediata ao abrir o player." }
     };
 
@@ -229,7 +229,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.13");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.14");
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no Surubim TV Pro", CURRENT_WHATS_NEW, null);
     }
 
