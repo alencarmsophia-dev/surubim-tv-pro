@@ -191,7 +191,7 @@ public class ProfilePickerHelper {
                     b = BitmapFactory.decodeResource(ctx.getResources(), resId, opts);
                     if (b != null) AVATAR_BMP_CACHE.put(id, b);
                     return b;
-                } catch (Exception ignored) {
+                } catch (Throwable ignored) {
                     return null;
                 }
             }
@@ -201,6 +201,23 @@ public class ProfilePickerHelper {
             if (name == null) return "S";
             String t = name.trim();
             return t.isEmpty() ? "S" : t.substring(0, 1).toUpperCase();
+        }
+
+        private int cachedShaderW = -1, cachedShaderH = -1;
+        private String cachedShaderColor = null;
+        private Shader cachedRingShader = null;
+        private Shader cachedBgShader = null;
+
+        private void ensureShaders(int w, int h, float cx, float cy, float r, int mainC, int lightC, int darkC) {
+            if (cachedShaderW == w && cachedShaderH == h && colorKey != null && colorKey.equals(cachedShaderColor)
+                    && cachedRingShader != null && cachedBgShader != null) return;
+            cachedShaderW = w;
+            cachedShaderH = h;
+            cachedShaderColor = colorKey;
+            cachedRingShader = new LinearGradient(cx - r, cy - r, cx + r, cy + r,
+                    lightC, mainC, Shader.TileMode.CLAMP);
+            cachedBgShader = new LinearGradient(cx - r, cy - r, cx + r, cy + r,
+                    blend(darkC, mainC, 0.24f), darkC, Shader.TileMode.CLAMP);
         }
 
         @Override
@@ -213,6 +230,7 @@ public class ProfilePickerHelper {
             int lightC = ProfileManager.accentLightColor(colorKey);
             int darkC = ProfileManager.darkSurfaceColor(colorKey);
             float stroke = Math.max(2f, r * 0.055f);
+            ensureShaders(w, h, cx, cy, r, mainC, lightC, darkC);
 
             Bitmap avBmp = getAvatarBitmap(getContext(), avatarId);
             if (avBmp != null && !avBmp.isRecycled()) {
@@ -226,19 +244,16 @@ public class ProfilePickerHelper {
                 canvas.restore();
 
                 ringPaint.setStrokeWidth(stroke);
-                ringPaint.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
-                        lightC, mainC, Shader.TileMode.CLAMP));
+                ringPaint.setShader(cachedRingShader);
                 canvas.drawCircle(cx, cy, r - stroke, ringPaint);
                 return;
             }
 
-            bgPaint.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
-                    blend(darkC, mainC, 0.24f), darkC, Shader.TileMode.CLAMP));
+            bgPaint.setShader(cachedBgShader);
             canvas.drawCircle(cx, cy, r, bgPaint);
 
             ringPaint.setStrokeWidth(stroke);
-            ringPaint.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
-                    lightC, mainC, Shader.TileMode.CLAMP));
+            ringPaint.setShader(cachedRingShader);
             canvas.drawCircle(cx, cy, r - stroke, ringPaint);
 
             float innerR = r * 0.74f;
@@ -429,7 +444,7 @@ public class ProfilePickerHelper {
         try {
             String path = "tv".equals(mediaType) ? "tv" : "movie";
             URL u = new URL("https://api.themoviedb.org/3/" + path + "/" + tmdbId
-                    + "/images?include_image_language=pt,en,null&api_key=" + key);
+                    + "/images?include_image_language=pt-BR,en,null&api_key=" + key);
             c = (HttpURLConnection) u.openConnection();
             c.setConnectTimeout(8000);
             c.setReadTimeout(9000);
@@ -450,6 +465,8 @@ public class ProfilePickerHelper {
                 String fp = lo.optString("file_path", "");
                 if (fp == null || fp.isEmpty() || fp.endsWith(".svg")) continue;
                 String lang = lo.optString("iso_639_1", "");
+                String country = lo.isNull("iso_3166_1") ? "" : lo.optString("iso_3166_1", "");
+                if ("pt".equals(lang) && "PT".equalsIgnoreCase(country)) continue;
                 if ("pt".equals(lang) && bestPt.isEmpty()) bestPt = fp;
                 else if ("en".equals(lang) && bestEn.isEmpty()) bestEn = fp;
                 else if (bestAny.isEmpty()) bestAny = fp;
@@ -584,7 +601,7 @@ public class ProfilePickerHelper {
             opts.inSampleSize = sample;
             opts.inPreferredConfig = cfg;
             return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             return null;
         } finally {
             if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
@@ -911,7 +928,9 @@ public class ProfilePickerHelper {
                     boolean active = avatarFocusBox.hasFocus() || pencilBtn.hasFocus();
                     if (active) {
                         if (Build.VERSION.SDK_INT >= 21) row.setZ(12f);
+                        avatarFocusBox.animate().cancel();
                         avatarFocusBox.animate().scaleX(1.24f).scaleY(1.24f).alpha(1.0f).setDuration(220L).start();
+                        auraView.animate().cancel();
                         auraView.animate().alpha(1.0f).scaleX(1.0f).scaleY(1.0f).setDuration(260L).start();
                         if (auraPulse[0] == null) {
                             android.animation.ValueAnimator p = android.animation.ValueAnimator.ofFloat(0.95f, 1.07f);
@@ -941,9 +960,12 @@ public class ProfilePickerHelper {
                             auraPulse[0].cancel();
                             auraPulse[0] = null;
                         }
+                        auraView.animate().cancel();
                         auraView.animate().alpha(0f).scaleX(0.76f).scaleY(0.76f).setDuration(200L).start();
+                        avatarFocusBox.animate().cancel();
                         avatarFocusBox.animate().scaleX(1.0f).scaleY(1.0f).alpha(0.58f).setDuration(200L).start();
                         tvName.animate().alpha(0f).translationX(0f).setDuration(150L).start();
+                        pencilBtn.animate().cancel();
                         pencilBtn.animate().alpha(0f).scaleX(1.0f).scaleY(1.0f).setDuration(150L).start();
                     }
                 };
@@ -1039,6 +1061,7 @@ public class ProfilePickerHelper {
         }
 
         dlg.setContentView(root);
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         renderRef[0].run();
 
@@ -1152,6 +1175,7 @@ public class ProfilePickerHelper {
 
         final String[] pickedAvatar = { (pr.avatar != null && !pr.avatar.isEmpty()) ? pr.avatar : ProfileManager.defaultAvatarFor(pr.id) };
         HorizontalScrollView avScroll = new HorizontalScrollView(act);
+        avScroll.setFocusable(false);
         avScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout avRow = new LinearLayout(act);
         avRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1204,22 +1228,30 @@ public class ProfilePickerHelper {
         LinearLayout.LayoutParams brlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         brlp.topMargin = dp(act, 22);
 
-        Button btnNo = new Button(act);
+        TextView btnNo = new TextView(act);
         btnNo.setText("Cancelar");
-        btnNo.setAllCaps(false);
-        btnNo.setTextColor(Color.parseColor("#9AA5B8"));
+        btnNo.setGravity(Gravity.CENTER);
+        btnNo.setTextSize(13.5f);
+        btnNo.setTextColor(Color.parseColor("#CBD5E1"));
         btnNo.setBackground(makePillBg(act));
-        btnNo.setPadding(dp(act, 18), 0, dp(act, 18), 0);
+        btnNo.setPadding(dp(act, 20), 0, dp(act, 20), 0);
+        btnNo.setFocusable(true);
+        btnNo.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnNo.setDefaultFocusHighlightEnabled(false);
         btnNo.setOnClickListener(v -> ed.dismiss());
         btnRow.addView(btnNo, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(act, 40)));
 
-        Button btnOk = new Button(act);
+        TextView btnOk = new TextView(act);
         btnOk.setText("Salvar");
-        btnOk.setAllCaps(false);
+        btnOk.setGravity(Gravity.CENTER);
+        btnOk.setTextSize(13.5f);
         btnOk.setTextColor(Color.parseColor("#14110A"));
         btnOk.setTypeface(Typeface.DEFAULT_BOLD);
         btnOk.setBackgroundResource(R.drawable.bg_btn);
-        btnOk.setPadding(dp(act, 22), 0, dp(act, 22), 0);
+        btnOk.setPadding(dp(act, 24), 0, dp(act, 24), 0);
+        btnOk.setFocusable(true);
+        btnOk.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnOk.setDefaultFocusHighlightEnabled(false);
         btnOk.setOnClickListener(v -> {
             String nm = etName.getText().toString().trim();
             if (nm.isEmpty()) nm = pr.name;

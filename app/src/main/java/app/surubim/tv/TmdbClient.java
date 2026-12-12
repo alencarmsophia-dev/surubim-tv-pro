@@ -46,7 +46,7 @@ public class TmdbClient {
     private static final Pattern SE_RE = Pattern.compile("(?i)\\b(s\\d{1,2}e\\d{1,3}|t\\d{1,2}e\\d{1,3}|temporada\\s*\\d+)\\b.*$");
     private static final Pattern LEAD_JUNK = Pattern.compile("^[\\s•·∙●○▪▫.\\-|►▸»]+");
 
-    private static final ExecutorService EXEC = Executors.newFixedThreadPool(AppExecutors.isLowMemoryDevice() ? 2 : 4, r -> {
+    private static final ExecutorService EXEC = Executors.newFixedThreadPool(AppExecutors.isLowMemoryDevice() ? 3 : 4, r -> {
         Thread t = new Thread(() -> {
             try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
             r.run();
@@ -54,7 +54,12 @@ public class TmdbClient {
         t.setDaemon(true);
         return t;
     });
-    private static final ExecutorService EXEC_SERIES = Executors.newFixedThreadPool(AppExecutors.isLowMemoryDevice() ? 2 : 4, r -> {
+    private static final ExecutorService EXEC_PRIORITY = Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "TmdbFocusPriority");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final ExecutorService EXEC_SERIES = Executors.newFixedThreadPool(AppExecutors.isLowMemoryDevice() ? 3 : 4, r -> {
         Thread t = new Thread(() -> {
             try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
             r.run();
@@ -536,12 +541,51 @@ public class TmdbClient {
         fetchDetails(ctx, type, title, "", cb);
     }
 
+    public static CatalogDb.TmdbEntry getCachedDetails(int type, String rawTitle, String groupHint) {
+        if ((type != 1 && type != 2) || rawTitle == null || rawTitle.trim().isEmpty()) return null;
+        String[] ty = cleanTitleAndYear(rawTitle);
+        String clean = ty[0];
+        String year = ty[1];
+        if (clean.length() < 2) return null;
+        String kind = (type == 2) ? "tv" : "movie";
+        String cacheKey = "v6:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        CatalogDb.TmdbEntry hit = MEM_CACHE.get(cacheKey);
+        if (hit != null && ((hit.poster != null && !hit.poster.isEmpty()) || (hit.backdrop != null && !hit.backdrop.isEmpty()))) {
+            return hit;
+        }
+        return null;
+    }
+
     public static void fetchDetails(final Context ctx, final int type, final String title, final String groupHint, final DetailsCallback cb) {
         if (cb == null) return;
+        CatalogDb.TmdbEntry fast = getCachedDetails(type, title, groupHint);
+        if (fast != null) {
+            MAIN.post(() -> cb.onResult(fast));
+            return;
+        }
         (type == 2 ? EXEC_SERIES : EXEC).execute(() -> {
             CatalogDb.TmdbEntry entry = queryTmdbSync(ctx, type, title, groupHint);
             if (entry == null) entry = new CatalogDb.TmdbEntry();
             enrichWithOmdbSync(ctx, type, title, groupHint, entry);
+            final CatalogDb.TmdbEntry fin = entry;
+            MAIN.post(() -> cb.onResult(fin));
+        });
+    }
+
+    /**
+     * Via expressa para o item focado no momento: pula a fila de pré-aquecimento em segundo plano
+     * e entrega sinopse/banner imediatamente sem esperar OMDb!
+     */
+    public static void fetchDetailsPriority(final Context ctx, final int type, final String title, final String groupHint, final DetailsCallback cb) {
+        if (cb == null) return;
+        CatalogDb.TmdbEntry fast = getCachedDetails(type, title, groupHint);
+        if (fast != null) {
+            MAIN.post(() -> cb.onResult(fast));
+            return;
+        }
+        EXEC_PRIORITY.execute(() -> {
+            CatalogDb.TmdbEntry entry = queryTmdbSync(ctx, type, title, groupHint);
+            if (entry == null) entry = new CatalogDb.TmdbEntry();
             final CatalogDb.TmdbEntry fin = entry;
             MAIN.post(() -> cb.onResult(fin));
         });
@@ -553,7 +597,7 @@ public class TmdbClient {
     }
 
     private static final LruCache<String, String> LOGO_URL_CACHE = new LruCache<>(200);
-    private static final LruCache<String, android.graphics.Bitmap> LOGO_BMP_CACHE = new LruCache<>(AppExecutors.isLowMemoryDevice() ? 32 : 64);
+    private static final LruCache<String, android.graphics.Bitmap> LOGO_BMP_CACHE = new LruCache<>(AppExecutors.isLowMemoryDevice() ? 48 : 80);
     private static final java.util.Set<String> LOGO_IN_FLIGHT = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
     public static void trimMemoryCaches() {
         try { LOGO_BMP_CACHE.trimToSize(8); } catch (Throwable ignored) {}
@@ -567,7 +611,7 @@ public class TmdbClient {
         boolean isSeries = (type == 2);
         if (clean.length() < 2) return null;
         String kind = isSeries ? "tv" : "movie";
-        String key = "logo2:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        String key = "logo3_br:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
         android.graphics.Bitmap bmp = LOGO_BMP_CACHE.get(key);
         return (bmp != null && !bmp.isRecycled()) ? bmp : null;
     }
@@ -580,8 +624,18 @@ public class TmdbClient {
         fetchTitleLogoAsync(ctx, type, rawTitle, groupHint, bmp -> LOGO_IN_FLIGHT.remove(dedupKey));
     }
 
+    public static void fetchTitleLogoPriority(final Context ctx, final int type, final String rawTitle,
+                                              final String groupHint, final LogoCallback cb) {
+        fetchTitleLogoInternal(ctx, type, rawTitle, groupHint, cb, true);
+    }
+
     public static void fetchTitleLogoAsync(final Context ctx, final int type, final String rawTitle,
                                            final String groupHint, final LogoCallback cb) {
+        fetchTitleLogoInternal(ctx, type, rawTitle, groupHint, cb, false);
+    }
+
+    private static void fetchTitleLogoInternal(final Context ctx, final int type, final String rawTitle,
+                                               final String groupHint, final LogoCallback cb, final boolean priority) {
         if (ctx == null || cb == null || (type != 1 && type != 2) || rawTitle == null || rawTitle.trim().isEmpty()) {
             if (cb != null) MAIN.post(() -> cb.onLogo(null));
             return;
@@ -597,7 +651,7 @@ public class TmdbClient {
         }
         final String kind = isSeries ? "tv" : "movie";
         final String finalYear = year;
-        final String key = "logo2:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (finalYear.isEmpty() ? "" : (":" + finalYear));
+        final String key = "logo3_br:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (finalYear.isEmpty() ? "" : (":" + finalYear));
 
         android.graphics.Bitmap memBmp = LOGO_BMP_CACHE.get(key);
         if (memBmp != null && !memBmp.isRecycled()) {
@@ -605,7 +659,7 @@ public class TmdbClient {
             return;
         }
 
-        (isSeries ? EXEC_SERIES : EXEC).execute(() -> {
+        (priority ? EXEC_PRIORITY : (isSeries ? EXEC_SERIES : EXEC)).execute(() -> {
             try {
                 // 1. Verifica cache persistente em disco primeiro (<10ms, zero chamada na API!)
                 android.graphics.Bitmap diskBmp = readLogoFromDisk(app, key);
@@ -683,7 +737,7 @@ public class TmdbClient {
         HttpURLConnection c2 = null;
         try {
             String imgUrl = "https://api.themoviedb.org/3/" + kind + "/" + tmdbId
-                    + "/images?api_key=" + apiKey + "&include_image_language=pt,en,null";
+                    + "/images?api_key=" + apiKey + "&include_image_language=pt-BR,en,null";
             c2 = (HttpURLConnection) new URL(imgUrl).openConnection();
             c2.setConnectTimeout(9000);
             c2.setReadTimeout(10500);
@@ -702,8 +756,12 @@ public class TmdbClient {
                 String fp = lo.optString("file_path", "");
                 if (fp.isEmpty() || fp.toLowerCase(Locale.ROOT).endsWith(".svg")) continue;
                 String lang = lo.isNull("iso_639_1") ? "" : lo.optString("iso_639_1", "");
+                String country = lo.isNull("iso_3166_1") ? "" : lo.optString("iso_3166_1", "");
+                // Nunca usa logo de Portugal (pt-PT, ex: Vaiana, O Panda do Kung Fu)
+                if ("pt".equalsIgnoreCase(lang) && "PT".equalsIgnoreCase(country)) continue;
                 double sc = lo.optDouble("vote_average", 0.0) * 10.0 + Math.min(10.0, lo.optInt("vote_count", 0))
-                        + (lo.optDouble("aspect_ratio", 1.0) >= 1.4 ? 5.0 : 0.0);
+                        + (lo.optDouble("aspect_ratio", 1.0) >= 1.4 ? 5.0 : 0.0)
+                        + ("BR".equalsIgnoreCase(country) ? 50.0 : 0.0);
                 if ("pt".equalsIgnoreCase(lang) && sc > bestPtScore) { bestPtScore = sc; bestPt = fp; }
                 else if ("en".equalsIgnoreCase(lang) && sc > bestEnScore) { bestEnScore = sc; bestEn = fp; }
                 else if (lang.isEmpty() && sc > bestNullScore) { bestNullScore = sc; bestNull = fp; }

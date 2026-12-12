@@ -64,11 +64,11 @@ public class ProUpdaterHelper {
             c.setInstanceFollowRedirects(true);
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android TV) SurubimTVPro");
             if (c.getResponseCode() != 200) return "";
-            StringBuilder sb = new StringBuilder(8192);
+            StringBuilder sb = new StringBuilder(20480);
             try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                char[] buf = new char[2048];
+                char[] buf = new char[4096];
                 int n;
-                while ((n = br.read(buf)) > 0 && sb.length() < 12288) {
+                while ((n = br.read(buf)) > 0 && sb.length() < 49152) {
                     sb.append(buf, 0, n);
                     if (sb.indexOf("</title>") >= 0 || sb.indexOf("</TITLE>") >= 0) break;
                 }
@@ -207,15 +207,15 @@ public class ProUpdaterHelper {
 
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
-    private static final String[][] CURRENT_WHATS_NEW = new String[][]{
-            {"Perfis e Modo Kids blindados", "Editar nome ou cor do perfil agora mantém o bloqueio Kids e atualiza a tela inicial na hora."},
-            {"Central de Esportes aprimorada", "Agenda de 7 dias, jogos encerrados bem sinalizados e busca direta pelos canais corretos."},
-            {"Controle pelo celular via Wi-Fi", "Acesso direto ao QR Code nas Configurações para parear na mesma rede."},
-            {"Mais estabilidade na troca de perfil", "Canais recentes preservados e filtros de busca atualizados automaticamente."}
+    private static final String[][] CURRENT_WHATS_NEW = new String[][] {
+            { "Metade da RAM nas artes de Streaming em TVs de 1 GB", "Otimização na decodificação dos 8 banners Full HD mantendo nitidez 1080p com navegação ainda mais leve." },
+            { "Transição limpa ao sair dos Serviços de Streaming", "Restauração imediata do palco principal ao trocar de fileira ou voltar para canais ao vivo." },
+            { "Navegação rápida sem trabalho duplicado", "Deduplicação em voo no carregamento dos banners ao deslizar rápido pelo controle remoto." },
+            { "Sinopse, logo e banner instantâneos", "Fila prioritária na TMDB e catálogo automático silencioso em segundo plano." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) return false;
+        if (!SurubimTvApp.isActivityInForeground(act)) return false;
         SharedPreferences sp = ApiClient.prefs(act);
         String curVer = AppUpdater.installedVersionName(act);
         if (curVer == null || curVer.trim().isEmpty()) return false;
@@ -229,7 +229,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.3");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.15");
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no Surubim TV Pro", CURRENT_WHATS_NEW, null);
     }
 
@@ -253,7 +253,7 @@ public class ProUpdaterHelper {
     }
 
     private static void showUpdateDialog(final Activity act, final long code, final String name, final String url, final String notes) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (!SurubimTvApp.isActivityInForeground(act)) return;
         Runnable snooze = () -> ApiClient.prefs(act).edit()
                 .putLong("pro_upd_skip", code)
                 .putLong("pro_upd_until", System.currentTimeMillis() + 12L * 3600L * 1000L)

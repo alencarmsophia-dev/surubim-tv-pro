@@ -200,8 +200,8 @@ public class QrBitmapHelper {
         Canvas cv = new Canvas(bmp);
 
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        float padOuter = sizePx * 0.014f;
-        float radOuter = sizePx * 0.06f;
+        float padOuter = sizePx * 0.008f;
+        float radOuter = sizePx * 0.095f;
 
         // Cartao marfim com borda dourada
         p.setStyle(Paint.Style.FILL);
@@ -214,7 +214,7 @@ public class QrBitmapHelper {
         p.setColor(Color.parseColor("#E8BC66"));
         cv.drawRoundRect(card, radOuter, radOuter, p);
 
-        float quiet = sizePx * 0.085f;
+        float quiet = sizePx * 0.058f;
         float cell = (sizePx - quiet * 2f) / n;
         float mid = (n - 1) / 2f;
         float logoSpan = n * 0.24f;
@@ -225,7 +225,7 @@ public class QrBitmapHelper {
         p.setColor(Color.parseColor("#0A0E18"));
         RectF rf = new RectF();
         float inset = cell * 0.04f;
-        float dotRad = cell * 0.34f;
+        float dotRad = cell * 0.38f;
 
         for (int r = 0; r < n; r++) {
             for (int c = 0; c < n; c++) {
@@ -280,7 +280,7 @@ public class QrBitmapHelper {
         float y0 = quiet + r0 * cell;
         float w = 7f * cell;
         p.setColor(Color.parseColor("#0A0E18"));
-        cv.drawRoundRect(new RectF(x0, y0, x0 + w, y0 + w), cell * 0.9f, cell * 0.9f, p);
+        cv.drawRoundRect(new RectF(x0, y0, x0 + w, y0 + w), cell * 1.15f, cell * 1.15f, p);
         p.setColor(Color.parseColor("#FCF9F2"));
         cv.drawRoundRect(new RectF(x0 + cell, y0 + cell, x0 + w - cell, y0 + w - cell), cell * 0.5f, cell * 0.5f, p);
         p.setColor(Color.parseColor("#845810"));

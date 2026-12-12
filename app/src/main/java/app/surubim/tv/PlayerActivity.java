@@ -42,6 +42,7 @@ import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -56,6 +57,12 @@ public class PlayerActivity extends AppCompatActivity {
         return true;
     }
     private static final Pattern LEAD_DOTS = Pattern.compile("^[\\s•·∙●○▪▫◆◇★☆.\\-|►▸»]+");
+    private static final Pattern RE_LIVE_CLEAN_TAG = Pattern.compile("(?i)(\\[[^\\]]*(4k|uhd|fhd|hd|sd|h265|hevc|1080p|720p)[^\\]]*\\]|\\([^)]*(4k|uhd|fhd|hd|sd|h265|hevc|1080p|720p)[^)]*\\)|\\b(4k|uhd|fhd|full\\s*hd|hd|sd|h265|hevc|1080p|720p)\\b)");
+    private static final Pattern RE_LIVE_SPACES = Pattern.compile("\\s+");
+    private static final Pattern RE_LIVE_HD = Pattern.compile("\\bHD\\b");
+    private static final Pattern RE_LIVE_SD = Pattern.compile("\\bSD\\b");
+    private static final String DRAWER_GRP_FAV = "__SURUBIM_FAV__";
+    private static final String DRAWER_GRP_REC = "__SURUBIM_REC__";
 
     private ExoPlayer player;
     private PlayerView playerView;
@@ -87,9 +94,9 @@ public class PlayerActivity extends AppCompatActivity {
     private int currentThumbAlpha = 255;
     private LinearLayout nextEpCard;
     private TextView tvNextEpCardName;
-    private Button btnNextEpCardGo;
+    private TextView btnNextEpCardGo;
     private ImageButton btnPlayPause, btnRestart, btnNextEp;
-    private Button btnChannels, btnPrevCh;
+    private TextView btnChannels, btnPrevCh;
     private ImageButton btnSleep, btnAspect;
     private int sleepMode = 0; // 0=off, 1=30m, 2=60m, 3=90m, 4=fim do episodio
     private final Runnable sleepFinishTask = () -> {
@@ -122,11 +129,29 @@ public class PlayerActivity extends AppCompatActivity {
     private long scrubHoldStartMs = 0L;
     private long scrubLastKeyMs = 0L;
 
-    // Lista lateral rápida de canais (somente Ao Vivo)
+    // Gaveta Broadcast 2 colunas + Mini Zapping OSD (somente Ao Vivo)
     private LinearLayout channelDrawer;
-    private TextView tvDrawerTitle;
-    private RecyclerView rvDrawer;
+    private TextView tvDrawerTitle, tvDrawerCount;
+    private RecyclerView rvDrawerGroups, rvDrawer;
+    private DrawerGroupAdapter drawerGroupAdapter;
     private DrawerAdapter drawerAdapter;
+    private final List<String> drawerGroups = new ArrayList<>();
+    private List<CatalogDb.Item> drawerChannels = new ArrayList<>();
+    private String selectedDrawerGroup = "";
+    private int selectedDrawerGroupIdx = 0;
+    private Runnable pendingDrawerGroupLoad = null;
+    private int drawerLoadEpoch = 0;
+
+    private LinearLayout zapOsd;
+    private ImageView ivZapLogo;
+    private TextView tvZapMono, tvZapIndex, tvZapTitle, tvZapQual, tvZapEpg;
+    private final Runnable hideZapOsdTask = () -> {
+        if (zapOsd != null && zapOsd.getVisibility() == View.VISIBLE) {
+            zapOsd.animate().alpha(0f).setDuration(220).withEndAction(() -> {
+                if (zapOsd != null) zapOsd.setVisibility(View.GONE);
+            }).start();
+        }
+    };
 
     private String currentUrl, currentTitle, currentGroup, currentLogo, seriesName;
     private String prevLiveUrl, prevLiveTitle, prevLiveLogo, prevLiveGroup;
@@ -187,6 +212,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CatalogDb.setPlaybackActive(true);
         activeInstance = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -545,7 +571,7 @@ public class PlayerActivity extends AppCompatActivity {
         TextView nEy = new TextView(this);
         nEy.setText("PRÓXIMO EPISÓDIO");
         nEy.setTextColor(Color.parseColor("#D9A441"));
-        nEy.setTextSize(10f);
+        nEy.setTextSize(11f);
         nEy.setLetterSpacing(0.16f);
         nEy.setTypeface(Typeface.DEFAULT_BOLD);
         nextEpCard.addView(nEy);
@@ -569,39 +595,188 @@ public class PlayerActivity extends AppCompatActivity {
         nlp.setMargins(0, 0, dp(36), dp(36));
         root.addView(nextEpCard, nlp);
 
-        // Gaveta lateral translúcida de canais (Ao Vivo)
+        // Gaveta Broadcast 2 colunas (Categorias + Canais) + Mini Zapping OSD (Ao Vivo)
         if (currentType == 0) {
             channelDrawer = new LinearLayout(this);
-            channelDrawer.setOrientation(LinearLayout.VERTICAL);
-            channelDrawer.setBackgroundColor(Color.parseColor("#E60B0F17"));
-            channelDrawer.setPadding(dp(18), dp(22), dp(14), dp(18));
+            channelDrawer.setOrientation(LinearLayout.HORIZONTAL);
+            GradientDrawable drawerBg = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{0xF2060912, 0xE60B1120});
+            channelDrawer.setBackground(drawerBg);
             channelDrawer.setVisibility(View.GONE);
+
+            // Coluna Esquerda: Categorias (Favoritos, Recentes + Grupos Ao Vivo)
+            LinearLayout leftPane = new LinearLayout(this);
+            leftPane.setOrientation(LinearLayout.VERTICAL);
+            leftPane.setPadding(dp(14), dp(20), dp(10), dp(16));
+
+            TextView tvCatEy = new TextView(this);
+            tvCatEy.setText("CATEGORIAS");
+            tvCatEy.setTextColor(0xFFD9A441);
+            tvCatEy.setTextSize(11f);
+            tvCatEy.setLetterSpacing(0.16f);
+            tvCatEy.setTypeface(Typeface.DEFAULT_BOLD);
+            tvCatEy.setPadding(dp(8), 0, dp(8), dp(10));
+            leftPane.addView(tvCatEy);
+
+            rvDrawerGroups = new RecyclerView(this);
+            rvDrawerGroups.setLayoutManager(new LinearLayoutManager(this));
+            rvDrawerGroups.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            drawerGroupAdapter = new DrawerGroupAdapter();
+            rvDrawerGroups.setAdapter(drawerGroupAdapter);
+            leftPane.addView(rvDrawerGroups, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            channelDrawer.addView(leftPane, new LinearLayout.LayoutParams(dp(196), ViewGroup.LayoutParams.MATCH_PARENT));
+
+            View vSep = new View(this);
+            vSep.setBackgroundColor(0x1EFFFFFF);
+            channelDrawer.addView(vSep, new LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT));
+
+            // Coluna Direita: Canais da Categoria Selecionada
+            LinearLayout rightPane = new LinearLayout(this);
+            rightPane.setOrientation(LinearLayout.VERTICAL);
+            rightPane.setPadding(dp(14), dp(20), dp(14), dp(16));
+
+            LinearLayout rHdr = new LinearLayout(this);
+            rHdr.setOrientation(LinearLayout.HORIZONTAL);
+            rHdr.setGravity(Gravity.CENTER_VERTICAL);
 
             tvDrawerTitle = new TextView(this);
             tvDrawerTitle.setText(cleanGroupLabel(currentGroup));
-            tvDrawerTitle.setTextColor(Color.parseColor("#D9A441"));
-            tvDrawerTitle.setTextSize(15);
+            tvDrawerTitle.setTextColor(Color.WHITE);
+            tvDrawerTitle.setTextSize(15.5f);
             tvDrawerTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             tvDrawerTitle.setSingleLine(true);
             tvDrawerTitle.setEllipsize(TextUtils.TruncateAt.END);
-            channelDrawer.addView(tvDrawerTitle);
+            rHdr.addView(tvDrawerTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            tvDrawerCount = new TextView(this);
+            tvDrawerCount.setText("");
+            tvDrawerCount.setTextColor(0xFFF6D98E);
+            tvDrawerCount.setTextSize(11f);
+            tvDrawerCount.setTypeface(Typeface.DEFAULT_BOLD);
+            rHdr.addView(tvDrawerCount);
+            rightPane.addView(rHdr);
 
             TextView tvHint = new TextView(this);
-            tvHint.setText("OK seleciona  ·  Voltar fecha");
-            tvHint.setTextColor(Color.parseColor("#7D879A"));
-            tvHint.setTextSize(11);
-            tvHint.setPadding(0, dp(2), 0, dp(12));
-            channelDrawer.addView(tvHint);
+            tvHint.setText("◀ Categorias  ·  OK Assistir  ·  ▶ Fechar");
+            tvHint.setTextColor(0xFF7D879A);
+            tvHint.setTextSize(11f);
+            tvHint.setPadding(0, dp(2), 0, dp(10));
+            rightPane.addView(tvHint);
 
             rvDrawer = new RecyclerView(this);
             rvDrawer.setLayoutManager(new LinearLayoutManager(this));
+            rvDrawer.setOverScrollMode(View.OVER_SCROLL_NEVER);
             drawerAdapter = new DrawerAdapter();
             rvDrawer.setAdapter(drawerAdapter);
-            channelDrawer.addView(rvDrawer, new LinearLayout.LayoutParams(
+            rightPane.addView(rvDrawer, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            channelDrawer.addView(rightPane, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+            View rEdge = new View(this);
+            rEdge.setBackgroundColor(0x33D9A441);
+            channelDrawer.addView(rEdge, new LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT));
 
             root.addView(channelDrawer, new FrameLayout.LayoutParams(
-                    dp(310), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START));
+                    dp(560), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START));
+
+            // Mini Zapping OSD flutuante na base (nao rouba foco)
+            zapOsd = new LinearLayout(this);
+            zapOsd.setOrientation(LinearLayout.HORIZONTAL);
+            zapOsd.setGravity(Gravity.CENTER_VERTICAL);
+            zapOsd.setPadding(dp(16), dp(12), dp(18), dp(12));
+            zapOsd.setFocusable(false);
+            zapOsd.setVisibility(View.GONE);
+            GradientDrawable zBg = new GradientDrawable();
+            zBg.setColor(0xE80A101E);
+            zBg.setCornerRadius(dp(16));
+            zBg.setStroke(dp(1), 0x4CD9A441);
+            zapOsd.setBackground(zBg);
+
+            FrameLayout zLogoWrap = new FrameLayout(this);
+            GradientDrawable zlBg = new GradientDrawable();
+            zlBg.setColor(0xFF141D30);
+            zlBg.setCornerRadius(dp(10));
+            zlBg.setStroke(dp(1), 0x24FFFFFF);
+            zLogoWrap.setBackground(zlBg);
+
+            tvZapMono = new TextView(this);
+            tvZapMono.setText("TV");
+            tvZapMono.setTextColor(0xFFF6D98E);
+            tvZapMono.setTextSize(11f);
+            tvZapMono.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            tvZapMono.setGravity(Gravity.CENTER);
+            zLogoWrap.addView(tvZapMono, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            ivZapLogo = new ImageView(this);
+            ivZapLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            ivZapLogo.setPadding(dp(4), dp(4), dp(4), dp(4));
+            zLogoWrap.addView(ivZapLogo, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            LinearLayout.LayoutParams zllp = new LinearLayout.LayoutParams(dp(48), dp(36));
+            zllp.rightMargin = dp(14);
+            zapOsd.addView(zLogoWrap, zllp);
+
+            LinearLayout zInfo = new LinearLayout(this);
+            zInfo.setOrientation(LinearLayout.VERTICAL);
+
+            LinearLayout zTop = new LinearLayout(this);
+            zTop.setOrientation(LinearLayout.HORIZONTAL);
+            zTop.setGravity(Gravity.CENTER_VERTICAL);
+
+            tvZapIndex = new TextView(this);
+            tvZapIndex.setTextColor(0xFFD9A441);
+            tvZapIndex.setTextSize(12f);
+            tvZapIndex.setTypeface(Typeface.DEFAULT_BOLD);
+            LinearLayout.LayoutParams zilp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            zilp.rightMargin = dp(8);
+            zTop.addView(tvZapIndex, zilp);
+
+            tvZapTitle = new TextView(this);
+            tvZapTitle.setTextColor(Color.WHITE);
+            tvZapTitle.setTextSize(15.5f);
+            tvZapTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            tvZapTitle.setSingleLine(true);
+            tvZapTitle.setEllipsize(TextUtils.TruncateAt.END);
+            zTop.addView(tvZapTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            tvZapQual = new TextView(this);
+            tvZapQual.setTextSize(11f);
+            tvZapQual.setTypeface(Typeface.DEFAULT_BOLD);
+            tvZapQual.setPadding(dp(7), dp(2), dp(7), dp(2));
+            GradientDrawable zqBg = new GradientDrawable();
+            zqBg.setColor(0xFF162036);
+            zqBg.setCornerRadius(dp(7));
+            zqBg.setStroke(dp(1), 0x26FFFFFF);
+            tvZapQual.setBackground(zqBg);
+            LinearLayout.LayoutParams zqlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            zqlp.leftMargin = dp(8);
+            zTop.addView(tvZapQual, zqlp);
+
+            TextView tvZapLive = new TextView(this);
+            tvZapLive.setText("● AO VIVO");
+            tvZapLive.setTextColor(0xFF34D399);
+            tvZapLive.setTextSize(11f);
+            tvZapLive.setTypeface(Typeface.DEFAULT_BOLD);
+            LinearLayout.LayoutParams zlvlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            zlvlp.leftMargin = dp(10);
+            zTop.addView(tvZapLive, zlvlp);
+            zInfo.addView(zTop);
+
+            tvZapEpg = new TextView(this);
+            tvZapEpg.setTextColor(0xFFB8C4D8);
+            tvZapEpg.setTextSize(11.5f);
+            tvZapEpg.setSingleLine(true);
+            tvZapEpg.setEllipsize(TextUtils.TruncateAt.END);
+            tvZapEpg.setPadding(0, dp(3), 0, 0);
+            zInfo.addView(tvZapEpg);
+
+            zapOsd.addView(zInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            FrameLayout.LayoutParams zlp = new FrameLayout.LayoutParams(dp(580), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            zlp.bottomMargin = dp(26);
+            root.addView(zapOsd, zlp);
         }
 
         setContentView(root);
@@ -610,16 +785,48 @@ public class PlayerActivity extends AppCompatActivity {
 
         if (currentType == 0) {
             AppExecutors.io(() -> {
-                liveChannels = CatalogDb.get(this).getChannelsInGroup(currentGroup, 500);
+                CatalogDb db = CatalogDb.get(this);
+                liveChannels = db.getChannelsInGroup(currentGroup, 500);
                 for (int i = 0; i < liveChannels.size(); i++) {
                     if (currentUrl != null && currentUrl.equals(liveChannels.get(i).url)) {
                         liveIndex = i;
                         break;
                     }
                 }
+                List<String> rawGroups = db.getGroups(0);
+                boolean hideAdult = AdultContentFilter.isEnabled(this) || ProfileManager.isKidsMode(this);
+                List<String> builtGroups = new ArrayList<>();
+                builtGroups.add(DRAWER_GRP_FAV);
+                builtGroups.add(DRAWER_GRP_REC);
+                if (rawGroups != null) {
+                    for (String g : rawGroups) {
+                        if (g == null || g.trim().isEmpty()) continue;
+                        if (hideAdult && AdultContentFilter.isAdultGroup(g)) continue;
+                        builtGroups.add(g);
+                    }
+                }
+                int initGrpIdx = 0;
+                if (currentGroup != null && !currentGroup.isEmpty()) {
+                    for (int i = 0; i < builtGroups.size(); i++) {
+                        if (currentGroup.equals(builtGroups.get(i))) { initGrpIdx = i; break; }
+                    }
+                }
+                final int finalGrpIdx = initGrpIdx;
+                final List<CatalogDb.Item> initCh = new ArrayList<>(liveChannels);
                 runOnUiThread(() -> {
+                    drawerGroups.clear();
+                    drawerGroups.addAll(builtGroups);
+                    selectedDrawerGroupIdx = finalGrpIdx;
+                    selectedDrawerGroup = (finalGrpIdx < drawerGroups.size()) ? drawerGroups.get(finalGrpIdx) : (currentGroup != null ? currentGroup : "");
+                    drawerChannels = initCh;
+                    if (tvDrawerTitle != null) tvDrawerTitle.setText(drawerGroupDisplayName(selectedDrawerGroup));
+                    if (tvDrawerCount != null) tvDrawerCount.setText(drawerChannels.size() + " canais");
+                    if (drawerGroupAdapter != null) drawerGroupAdapter.notifyDataSetChanged();
                     if (drawerAdapter != null) drawerAdapter.notifyDataSetChanged();
                     updateHudButtons();
+                    if (zapOsd != null && zapOsd.getVisibility() == View.VISIBLE && tvZapIndex != null && liveIndex >= 0) {
+                        tvZapIndex.setText(String.format(Locale.ROOT, "#%02d", liveIndex + 1));
+                    }
                 });
             });
         } else if (currentType == 2) {
@@ -676,6 +883,7 @@ public class PlayerActivity extends AppCompatActivity {
             int baseColor = (b == btnSleep && sleepMode > 0) ? Color.parseColor("#D9A441") : idleColor;
             b.setColorFilter(has ? focusColor : baseColor, PorterDuff.Mode.SRC_IN);
             b.setBackground(null);
+            v.animate().cancel();
             v.animate().scaleX(has ? 1.16f : 1f).scaleY(has ? 1.16f : 1f).setDuration(110).start();
             if (has) {
                 showActionLabelFor(b);
@@ -692,11 +900,11 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
 
-    private Button makeHudBtn(String text, int tier) {
+    private TextView makeHudBtn(String text, int tier) {
         // tier: 2 = Primário Dourado, 1 = Secundário Vidro Obsidian, 0 = Utilitário Discreto
-        final Button b = new Button(this);
+        final TextView b = new TextView(this);
         b.setText(text);
-        b.setAllCaps(false);
+        b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
         b.setFocusable(true);
         b.setClickable(true);
@@ -738,17 +946,23 @@ public class PlayerActivity extends AppCompatActivity {
                 bg.setStroke(dp(has ? 2 : 1), Color.parseColor(has ? "#D9A441" : "#22FFFFFF"));
                 b.setTextColor(Color.parseColor(has ? "#F8FAFC" : "#B8C4D8"));
             }
+            v.animate().cancel();
             v.animate().scaleX(has ? 1.045f : 1f).scaleY(has ? 1.045f : 1f).setDuration(120).start();
         });
         return b;
     }
 
     private boolean isPausedState() {
-        return player != null && !player.isPlaying() && currentType != 0;
+        if (player == null || currentType == 0) return false;
+        int state = player.getPlaybackState();
+        return !player.getPlayWhenReady()
+                && state != Player.STATE_BUFFERING
+                && state != Player.STATE_ENDED;
     }
 
     private void showHud() {
         if (!playbackStarted) return;
+        hideZapOsdImmediate();
         boolean drawerOpen = channelDrawer != null && channelDrawer.getVisibility() == View.VISIBLE;
         if (drawerOpen) return;
         boolean wasHidden = !hudVisible || bottomHud.getVisibility() != View.VISIBLE;
@@ -913,7 +1127,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void updatePlayPauseLabel() {
         if (btnPlayPause != null && player != null) {
-            btnPlayPause.setImageResource(player.isPlaying() ? R.drawable.ic_tv_pause : R.drawable.ic_tv_play);
+            btnPlayPause.setImageResource(player.getPlayWhenReady() ? R.drawable.ic_tv_pause : R.drawable.ic_tv_play);
         }
         if (btnPlayPause != null && btnPlayPause.hasFocus()) {
             showActionLabelFor(btnPlayPause);
@@ -1235,24 +1449,164 @@ public class PlayerActivity extends AppCompatActivity {
         return cleaned.isEmpty() ? raw.trim() : cleaned;
     }
 
+    private static String drawerGroupDisplayName(String grpKey) {
+        if (DRAWER_GRP_FAV.equals(grpKey)) return "★  Favoritos";
+        if (DRAWER_GRP_REC.equals(grpKey)) return "⏱  Recentes";
+        return cleanGroupLabel(grpKey);
+    }
+
+    private static String extractLiveQuality(String rawName) {
+        if (rawName == null) return "";
+        String up = rawName.toUpperCase(Locale.ROOT);
+        if (up.contains("4K") || up.contains("UHD")) return "4K";
+        if (up.contains("FHD") || up.contains("1080P") || up.contains("FULL HD")) return "FHD";
+        if (up.contains("H265") || up.contains("HEVC")) return "H265";
+        if (RE_LIVE_HD.matcher(up).find() || up.contains("720P")) return "HD";
+        if (RE_LIVE_SD.matcher(up).find()) return "SD";
+        return "";
+    }
+
+    private static String cleanLiveChannelName(String rawName) {
+        if (rawName == null) return "";
+        String cleaned = RE_LIVE_CLEAN_TAG.matcher(rawName).replaceAll(" ");
+        cleaned = RE_LIVE_SPACES.matcher(cleaned).replaceAll(" ").trim();
+        while (cleaned.endsWith("-") || cleaned.endsWith("|") || cleaned.endsWith(":")) {
+            cleaned = cleaned.substring(0, cleaned.length() - 1).trim();
+        }
+        return cleaned.isEmpty() ? rawName.trim() : cleaned;
+    }
+
+    private void hideZapOsdImmediate() {
+        handler.removeCallbacks(hideZapOsdTask);
+        if (zapOsd != null) {
+            zapOsd.animate().cancel();
+            zapOsd.setVisibility(View.GONE);
+        }
+    }
+
+    private void showZapOsd(final String title, final String logo, final String grp) {
+        if (currentType != 0 || zapOsd == null || hudVisible) return;
+        if (channelDrawer != null && channelDrawer.getVisibility() == View.VISIBLE) return;
+        handler.removeCallbacks(hideZapOsdTask);
+        zapOsd.animate().cancel();
+        if (tvZapIndex != null) {
+            tvZapIndex.setText(liveIndex >= 0 ? String.format(Locale.ROOT, "#%02d", liveIndex + 1) : "AO VIVO");
+        }
+        if (tvZapTitle != null) tvZapTitle.setText(cleanLiveChannelName(title));
+        String qual = extractLiveQuality(title);
+        if (tvZapQual != null) {
+            if (qual.isEmpty()) {
+                tvZapQual.setVisibility(View.GONE);
+            } else {
+                tvZapQual.setVisibility(View.VISIBLE);
+                tvZapQual.setText(qual);
+                int qc = "4K".equals(qual) ? 0xFFF6D98E
+                        : ("FHD".equals(qual) || "H265".equals(qual)) ? 0xFF38BDF8
+                        : ("HD".equals(qual) ? 0xFF34D399 : 0xFF94A3B8);
+                tvZapQual.setTextColor(qc);
+            }
+        }
+        if (ivZapLogo != null && tvZapMono != null) {
+            if (logo != null && logo.startsWith("http")) {
+                tvZapMono.setVisibility(View.GONE);
+                ivZapLogo.setVisibility(View.VISIBLE);
+                ImageLoader.get(this).load(logo, ivZapLogo);
+            } else {
+                ivZapLogo.setVisibility(View.GONE);
+                tvZapMono.setVisibility(View.VISIBLE);
+            }
+        }
+        String nowProg = TvEpgHelper.getNow(title);
+        String hint = (prevLiveUrl != null && !prevLiveUrl.isEmpty())
+                ? "▲▼ Trocar · ◀ Guia · ▶ Anterior"
+                : "▲▼ Trocar · ◀ Guia de Canais";
+        if (tvZapEpg != null) {
+            if (nowProg != null && !nowProg.isEmpty()) {
+                tvZapEpg.setText("Agora: " + nowProg + "   ·   " + hint);
+                tvZapEpg.setTextColor(0xFFE5CFA0);
+            } else {
+                tvZapEpg.setText(cleanGroupLabel(grp) + "   ·   " + hint);
+                tvZapEpg.setTextColor(0xFFB8C4D8);
+            }
+        }
+        zapOsd.setAlpha(0f);
+        zapOsd.setVisibility(View.VISIBLE);
+        zapOsd.animate().alpha(1f).setDuration(150).start();
+        handler.postDelayed(hideZapOsdTask, 3600L);
+    }
+
+    private void loadDrawerGroup(final int grpIdx, final boolean immediate) {
+        if (grpIdx < 0 || grpIdx >= drawerGroups.size()) return;
+        selectedDrawerGroupIdx = grpIdx;
+        final String grpKey = drawerGroups.get(grpIdx);
+        selectedDrawerGroup = grpKey;
+        if (tvDrawerTitle != null) tvDrawerTitle.setText(drawerGroupDisplayName(grpKey));
+        if (drawerGroupAdapter != null) drawerGroupAdapter.notifyDataSetChanged();
+
+        if (pendingDrawerGroupLoad != null) handler.removeCallbacks(pendingDrawerGroupLoad);
+        final int epoch = ++drawerLoadEpoch;
+        pendingDrawerGroupLoad = () -> AppExecutors.io(() -> {
+            CatalogDb db = CatalogDb.get(this);
+            List<CatalogDb.Item> items;
+            if (DRAWER_GRP_FAV.equals(grpKey)) {
+                items = db.getFavoritesByType(0);
+            } else if (DRAWER_GRP_REC.equals(grpKey)) {
+                items = db.getLiveRecent(40);
+            } else {
+                items = db.getChannelsInGroup(grpKey, 500);
+            }
+            final List<CatalogDb.Item> res = (items != null) ? items : new ArrayList<>();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || epoch != drawerLoadEpoch) return;
+                drawerChannels = res;
+                if (tvDrawerCount != null) {
+                    tvDrawerCount.setText(res.size() == 1 ? "1 canal" : (res.size() + " canais"));
+                }
+                if (drawerAdapter != null) drawerAdapter.notifyDataSetChanged();
+                if (rvDrawer != null) rvDrawer.scrollToPosition(0);
+            });
+        });
+        if (immediate) {
+            pendingDrawerGroupLoad.run();
+        } else {
+            handler.postDelayed(pendingDrawerGroupLoad, 110L);
+        }
+    }
+
     private void openChannelDrawer() {
-        if (channelDrawer == null || liveChannels == null || liveChannels.isEmpty()) {
+        if (channelDrawer == null || (drawerGroups.isEmpty() && (liveChannels == null || liveChannels.isEmpty()))) {
             Toast.makeText(this, "Lista de canais carregando...", Toast.LENGTH_SHORT).show();
             return;
         }
         hideHud();
+        hideZapOsdImmediate();
         channelDrawer.setVisibility(View.VISIBLE);
+        if (drawerGroupAdapter != null) drawerGroupAdapter.notifyDataSetChanged();
         if (drawerAdapter != null) drawerAdapter.notifyDataSetChanged();
-        final int target = Math.max(0, liveIndex);
-        rvDrawer.scrollToPosition(target);
-        rvDrawer.post(() -> {
-            RecyclerView.ViewHolder vh = rvDrawer.findViewHolderForAdapterPosition(target);
-            if (vh != null) vh.itemView.requestFocus();
-            else if (rvDrawer.getChildAt(0) != null) rvDrawer.getChildAt(0).requestFocus();
-        });
+        int activePos = 0;
+        if (drawerChannels != null && currentUrl != null) {
+            for (int i = 0; i < drawerChannels.size(); i++) {
+                if (currentUrl.equals(drawerChannels.get(i).url)) { activePos = i; break; }
+            }
+        }
+        final int target = activePos;
+        if (rvDrawerGroups != null) rvDrawerGroups.scrollToPosition(Math.max(0, selectedDrawerGroupIdx));
+        if (drawerChannels != null && !drawerChannels.isEmpty()) {
+            rvDrawer.scrollToPosition(target);
+            rvDrawer.post(() -> {
+                RecyclerView.ViewHolder vh = rvDrawer.findViewHolderForAdapterPosition(target);
+                if (vh != null) vh.itemView.requestFocus();
+                else if (rvDrawer.getChildAt(0) != null) rvDrawer.getChildAt(0).requestFocus();
+            });
+        } else if (rvDrawerGroups != null) {
+            rvDrawerGroups.post(() -> {
+                if (rvDrawerGroups.getChildAt(0) != null) rvDrawerGroups.getChildAt(0).requestFocus();
+            });
+        }
     }
 
     private void closeChannelDrawer() {
+        if (pendingDrawerGroupLoad != null) handler.removeCallbacks(pendingDrawerGroupLoad);
         if (channelDrawer != null && channelDrawer.getVisibility() == View.VISIBLE) {
             channelDrawer.setVisibility(View.GONE);
             playerView.requestFocus();
@@ -1361,6 +1715,8 @@ public class PlayerActivity extends AppCompatActivity {
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_BUFFERING) {
                     pbBuffering.setVisibility(View.VISIBLE);
+                    handler.removeCallbacks(pauseSpotlightTask);
+                    if (pauseSpotlightActive) exitPauseSpotlight();
                 } else if (state == Player.STATE_READY) {
                     pbBuffering.setVisibility(View.GONE);
                     retryCount = 0;
@@ -1402,7 +1758,7 @@ public class PlayerActivity extends AppCompatActivity {
                 if (isPlaying) { retryCount = 0; playbackStarted = true; }
                 updatePlayPauseLabel();
                 if (currentType != 0 && !scrubMode) {
-                    if (!isPlaying && player != null && player.getPlaybackState() == Player.STATE_READY) {
+                    if (!isPlaying && player != null && !player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_READY) {
                         savePos();
                         if (!hudVisible) showHud(); else resetHudTimer();
                     } else if (isPlaying) {
@@ -1411,7 +1767,7 @@ public class PlayerActivity extends AppCompatActivity {
                     }
                 }
                 if (player != null) {
-                    CloudSyncHelper.reportTvStatusAsync(PlayerActivity.this, true, !isPlaying,
+                    CloudSyncHelper.reportTvStatusAsync(PlayerActivity.this, true, !player.getPlayWhenReady(),
                             currentTitle, Math.max(0L, player.getCurrentPosition()), Math.max(0L, player.getDuration()), currentType, true);
                 }
             }
@@ -1495,9 +1851,9 @@ public class PlayerActivity extends AppCompatActivity {
         }
         tvTitle.setText(formatCleanPlayerTitle(title));
         if (currentType == 0) {
-            tvTitle.setVisibility(View.VISIBLE);
+            tvTitle.setVisibility(View.GONE);
             handler.removeCallbacks(hideTitleTask);
-            handler.postDelayed(hideTitleTask, 3500);
+            showZapOsd(title, logo, currentGroup);
         } else {
             tvTitle.setVisibility(View.GONE);
             handler.removeCallbacks(hideTitleTask);
@@ -1539,6 +1895,7 @@ public class PlayerActivity extends AppCompatActivity {
         player.play();
         if (currentType != 0) {
             handler.removeCallbacks(autoSaveTask);
+        handler.removeCallbacks(hideZapOsdTask);
             handler.postDelayed(autoSaveTask, 10000);
         }
     }
@@ -1585,7 +1942,38 @@ public class PlayerActivity extends AppCompatActivity {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             boolean drawerOpen = channelDrawer != null && channelDrawer.getVisibility() == View.VISIBLE;
             if (drawerOpen) {
-                if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                View cf = getCurrentFocus();
+                boolean inGroups = (rvDrawerGroups != null && cf != null && isDescendantOf(cf, rvDrawerGroups));
+                boolean inChannels = (rvDrawer != null && cf != null && isDescendantOf(cf, rvDrawer));
+                if (code == KeyEvent.KEYCODE_BACK) {
+                    closeChannelDrawer();
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (inChannels && rvDrawerGroups != null) {
+                        int gPos = Math.max(0, selectedDrawerGroupIdx);
+                        rvDrawerGroups.scrollToPosition(gPos);
+                        rvDrawerGroups.post(() -> {
+                            RecyclerView.ViewHolder vh = rvDrawerGroups.findViewHolderForAdapterPosition(gPos);
+                            if (vh != null) vh.itemView.requestFocus();
+                            else if (rvDrawerGroups.getChildAt(0) != null) rvDrawerGroups.getChildAt(0).requestFocus();
+                        });
+                        return true;
+                    }
+                    if (inGroups) {
+                        closeChannelDrawer();
+                        return true;
+                    }
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (inGroups && rvDrawer != null && drawerChannels != null && !drawerChannels.isEmpty()) {
+                        rvDrawer.post(() -> {
+                            RecyclerView.ViewHolder vh = rvDrawer.findViewHolderForAdapterPosition(0);
+                            if (vh != null) vh.itemView.requestFocus();
+                            else if (rvDrawer.getChildAt(0) != null) rvDrawer.getChildAt(0).requestFocus();
+                        });
+                        return true;
+                    }
                     closeChannelDrawer();
                     return true;
                 }
@@ -1725,6 +2113,14 @@ public class PlayerActivity extends AppCompatActivity {
                     openChannelDrawer();
                     return true;
                 }
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (prevLiveUrl != null && !prevLiveUrl.isEmpty() && !prevLiveUrl.equals(currentUrl)) {
+                        switchToPreviousChannel();
+                    } else {
+                        openChannelDrawer();
+                    }
+                    return true;
+                }
                 if (liveChannels != null && liveChannels.size() > 1) {
                     if (code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_DPAD_UP) {
                         int nextIdx = (liveIndex + 1) % liveChannels.size();
@@ -1779,41 +2175,252 @@ public class PlayerActivity extends AppCompatActivity {
         return super.dispatchKeyEvent(event);
     }
 
-    private class DrawerAdapter extends RecyclerView.Adapter<DrawerAdapter.VH> {
-        class VH extends RecyclerView.ViewHolder {
+    private static boolean isDescendantOf(View child, View parent) {
+        if (child == null || parent == null) return false;
+        android.view.ViewParent p = child.getParent();
+        while (p != null) {
+            if (p == parent) return true;
+            p = p.getParent();
+        }
+        return false;
+    }
+
+    private class DrawerGroupAdapter extends RecyclerView.Adapter<DrawerGroupAdapter.GVH> {
+        class GVH extends RecyclerView.ViewHolder {
+            final LinearLayout row;
+            final View bar;
             final TextView tv;
-            VH(TextView t) { super(t); tv = t; }
+            final GradientDrawable bg;
+            GVH(LinearLayout r, View b, TextView t, GradientDrawable g) {
+                super(r); row = r; bar = b; tv = t; bg = g;
+            }
         }
         @NonNull @Override
-        public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
+        public GVH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
+            LinearLayout row = new LinearLayout(p.getContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(9), dp(10), dp(9));
+            row.setFocusable(true);
+            row.setClickable(true);
+            if (Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
+
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(10));
+            row.setBackground(bg);
+
+            View bar = new View(p.getContext());
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(3), dp(18));
+            blp.rightMargin = dp(8);
+            row.addView(bar, blp);
+
             TextView tv = new TextView(p.getContext());
-            tv.setTextSize(13);
+            tv.setTextSize(12.5f);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
-            tv.setPadding(dp(12), dp(10), dp(12), dp(10));
-            tv.setBackgroundResource(R.drawable.bg_nav);
-            tv.setFocusable(true);
+            row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(4);
-            tv.setLayoutParams(lp);
-            return new VH(tv);
+            row.setLayoutParams(lp);
+            return new GVH(row, bar, tv, bg);
         }
         @Override
-        public void onBindViewHolder(@NonNull VH h, int pos) {
-            CatalogDb.Item it = liveChannels.get(pos);
-            boolean active = (pos == liveIndex);
-            h.tv.setText(it.name);
-            h.tv.setSelected(active);
-            h.tv.setTextColor(active ? Color.parseColor("#D9A441") : Color.parseColor("#E6EAF2"));
-            h.tv.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
-            h.tv.setOnClickListener(v -> {
-                switchLiveTo(it.name, it.url, it.logo, it.grp, pos);
-                closeChannelDrawer();
+        public void onBindViewHolder(@NonNull GVH h, int pos) {
+            final String grpKey = drawerGroups.get(pos);
+            final boolean selected = (pos == selectedDrawerGroupIdx);
+            final boolean isSpecial = DRAWER_GRP_FAV.equals(grpKey) || DRAWER_GRP_REC.equals(grpKey);
+            h.tv.setText(drawerGroupDisplayName(grpKey));
+            h.bar.setBackgroundColor(selected ? 0xFFF6D98E : Color.TRANSPARENT);
+            h.tv.setTextColor(selected ? 0xFFF6D98E : (isSpecial ? 0xFFE2E8F0 : 0xFFB8C4D8));
+            h.tv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+            h.bg.setColor(selected ? 0xFF141E34 : Color.TRANSPARENT);
+            h.bg.setStroke(dp(1), selected ? 0x44D9A441 : Color.TRANSPARENT);
+
+            h.row.setOnFocusChangeListener((v, has) -> {
+                if (has) {
+                    h.bg.setColor(0xFF1B2946);
+                    h.bg.setStroke(dp(2), 0xFFF6D98E);
+                    h.tv.setTextColor(Color.WHITE);
+                    if (selectedDrawerGroupIdx != pos) {
+                        loadDrawerGroup(pos, false);
+                    }
+                } else {
+                    boolean isSel = (pos == selectedDrawerGroupIdx);
+                    h.bg.setColor(isSel ? 0xFF141E34 : Color.TRANSPARENT);
+                    h.bg.setStroke(dp(1), isSel ? 0x44D9A441 : Color.TRANSPARENT);
+                    h.tv.setTextColor(isSel ? 0xFFF6D98E : (isSpecial ? 0xFFE2E8F0 : 0xFFB8C4D8));
+                }
+            });
+            h.row.setOnClickListener(v -> {
+                loadDrawerGroup(pos, true);
+                if (rvDrawer != null) {
+                    rvDrawer.post(() -> {
+                        if (rvDrawer.getChildAt(0) != null) rvDrawer.getChildAt(0).requestFocus();
+                    });
+                }
             });
         }
         @Override
-        public int getItemCount() { return liveChannels != null ? liveChannels.size() : 0; }
+        public int getItemCount() { return drawerGroups.size(); }
+    }
+
+    private class DrawerAdapter extends RecyclerView.Adapter<DrawerAdapter.VH> {
+        class VH extends RecyclerView.ViewHolder {
+            final LinearLayout row;
+            final ImageView ivLogo;
+            final TextView tvMono, tvName, tvEpg, tvQual, tvActiveDot;
+            final GradientDrawable bg;
+            VH(LinearLayout r, ImageView logo, TextView mono, TextView name, TextView epg, TextView qual, TextView dot, GradientDrawable g) {
+                super(r);
+                row = r; ivLogo = logo; tvMono = mono; tvName = name; tvEpg = epg; tvQual = qual; tvActiveDot = dot; bg = g;
+            }
+        }
+        @NonNull @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
+            LinearLayout row = new LinearLayout(p.getContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setFocusable(true);
+            row.setClickable(true);
+            if (Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
+
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(12));
+            row.setBackground(bg);
+
+            FrameLayout logoBox = new FrameLayout(p.getContext());
+            GradientDrawable lb = new GradientDrawable();
+            lb.setColor(0xFF131B2E);
+            lb.setCornerRadius(dp(8));
+            lb.setStroke(dp(1), 0x20FFFFFF);
+            logoBox.setBackground(lb);
+
+            TextView tvMono = new TextView(p.getContext());
+            tvMono.setText("TV");
+            tvMono.setTextColor(0xFFF6D98E);
+            tvMono.setTextSize(11f);
+            tvMono.setTypeface(Typeface.DEFAULT_BOLD);
+            tvMono.setGravity(Gravity.CENTER);
+            logoBox.addView(tvMono, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            ImageView ivLogo = new ImageView(p.getContext());
+            ivLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            ivLogo.setPadding(dp(3), dp(3), dp(3), dp(3));
+            logoBox.addView(ivLogo, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            LinearLayout.LayoutParams lbp = new LinearLayout.LayoutParams(dp(40), dp(30));
+            lbp.rightMargin = dp(10);
+            row.addView(logoBox, lbp);
+
+            LinearLayout col = new LinearLayout(p.getContext());
+            col.setOrientation(LinearLayout.VERTICAL);
+
+            TextView tvName = new TextView(p.getContext());
+            tvName.setTextSize(13f);
+            tvName.setSingleLine(true);
+            tvName.setEllipsize(TextUtils.TruncateAt.END);
+            col.addView(tvName);
+
+            TextView tvEpg = new TextView(p.getContext());
+            tvEpg.setTextSize(11f);
+            tvEpg.setSingleLine(true);
+            tvEpg.setEllipsize(TextUtils.TruncateAt.END);
+            col.addView(tvEpg);
+
+            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvQual = new TextView(p.getContext());
+            tvQual.setTextSize(11f);
+            tvQual.setTypeface(Typeface.DEFAULT_BOLD);
+            tvQual.setPadding(dp(6), dp(2), dp(6), dp(2));
+            GradientDrawable qb = new GradientDrawable();
+            qb.setColor(0xFF151E32);
+            qb.setCornerRadius(dp(6));
+            qb.setStroke(dp(1), 0x22FFFFFF);
+            tvQual.setBackground(qb);
+            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            qlp.leftMargin = dp(6);
+            row.addView(tvQual, qlp);
+
+            TextView tvDot = new TextView(p.getContext());
+            tvDot.setText("●");
+            tvDot.setTextColor(0xFF34D399);
+            tvDot.setTextSize(11f);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.leftMargin = dp(6);
+            row.addView(tvDot, dlp);
+
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(5);
+            row.setLayoutParams(lp);
+            return new VH(row, ivLogo, tvMono, tvName, tvEpg, tvQual, tvDot, bg);
+        }
+        @Override
+        public void onBindViewHolder(@NonNull VH h, int pos) {
+            final CatalogDb.Item it = drawerChannels.get(pos);
+            final boolean active = (currentUrl != null && currentUrl.equals(it.url));
+            h.tvName.setText(cleanLiveChannelName(it.name));
+            h.tvName.setTextColor(active ? 0xFFF6D98E : 0xFFE6ECF6);
+            h.tvName.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+            h.tvActiveDot.setVisibility(active ? View.VISIBLE : View.GONE);
+
+            String nowProg = TvEpgHelper.getNow(it.name);
+            if (nowProg != null && !nowProg.isEmpty()) {
+                h.tvEpg.setText("Agora: " + nowProg);
+                h.tvEpg.setTextColor(0xFFD9B86C);
+            } else {
+                h.tvEpg.setText(cleanGroupLabel(it.grp));
+                h.tvEpg.setTextColor(0xFF7D879C);
+            }
+
+            String qual = extractLiveQuality(it.name);
+            if (qual.isEmpty()) {
+                h.tvQual.setVisibility(View.GONE);
+            } else {
+                h.tvQual.setVisibility(View.VISIBLE);
+                h.tvQual.setText(qual);
+                int qc = "4K".equals(qual) ? 0xFFF6D98E
+                        : ("FHD".equals(qual) || "H265".equals(qual)) ? 0xFF38BDF8
+                        : ("HD".equals(qual) ? 0xFF34D399 : 0xFF94A3B8);
+                h.tvQual.setTextColor(qc);
+            }
+
+            if (it.logo != null && it.logo.startsWith("http")) {
+                h.tvMono.setVisibility(View.GONE);
+                h.ivLogo.setVisibility(View.VISIBLE);
+                ImageLoader.get(PlayerActivity.this).load(it.logo, h.ivLogo);
+            } else {
+                h.ivLogo.setVisibility(View.GONE);
+                h.tvMono.setVisibility(View.VISIBLE);
+            }
+
+            h.bg.setColor(active ? 0xFF132234 : 0xFF0C1220);
+            h.bg.setStroke(dp(1), active ? 0x5534D399 : 0x16FFFFFF);
+
+            h.row.setOnFocusChangeListener((v, has) -> {
+                if (has) {
+                    h.bg.setColor(0xFF1B2946);
+                    h.bg.setStroke(dp(2), 0xFFF6D98E);
+                } else {
+                    boolean isAct = (currentUrl != null && currentUrl.equals(it.url));
+                    h.bg.setColor(isAct ? 0xFF132234 : 0xFF0C1220);
+                    h.bg.setStroke(dp(1), isAct ? 0x5534D399 : 0x16FFFFFF);
+                }
+            });
+            h.row.setOnClickListener(v -> {
+                if (drawerChannels != null && !drawerChannels.isEmpty()) {
+                    liveChannels = new ArrayList<>(drawerChannels);
+                }
+                closeChannelDrawer();
+                switchLiveTo(it.name, it.url, it.logo, it.grp, pos);
+            });
+        }
+        @Override
+        public int getItemCount() { return drawerChannels != null ? drawerChannels.size() : 0; }
     }
 
     private void savePos() {
@@ -1829,8 +2436,15 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        CatalogDb.setPlaybackActive(true);
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
+        CatalogDb.setPlaybackActive(false);
         handler.removeCallbacks(autoSaveTask);
         savePos();
         if (currentType != 0) CloudSyncHelper.pushAsync(this);
@@ -1892,6 +2506,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        CatalogDb.setPlaybackActive(false);
         if (activeInstance == this) activeInstance = null;
         CloudSyncHelper.reportTvStatusAsync(this, false, true, "", 0L, 0L, currentType, true);
         handler.removeCallbacksAndMessages(null);

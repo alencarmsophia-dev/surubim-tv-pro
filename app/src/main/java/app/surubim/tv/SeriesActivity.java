@@ -225,6 +225,7 @@ public class SeriesActivity extends AppCompatActivity {
         similarSection.addView(simHdr);
 
         HorizontalScrollView simScroll = new HorizontalScrollView(this);
+        simScroll.setFocusable(false);
         simScroll.setHorizontalScrollBarEnabled(false);
         simScroll.setClipChildren(false);
         simScroll.setClipToPadding(false);
@@ -238,6 +239,7 @@ public class SeriesActivity extends AppCompatActivity {
         col.addView(similarSection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView detailScroll = new ScrollView(this);
+        detailScroll.setFocusable(false);
         detailScroll.setVerticalScrollBarEnabled(false);
         detailScroll.setClipChildren(false);
         detailScroll.setClipToPadding(false);
@@ -438,6 +440,7 @@ public class SeriesActivity extends AppCompatActivity {
                     paint.run();
                     card.setOnFocusChangeListener((v, has) -> {
                         paint.run();
+                        v.animate().cancel();
                         v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
                     });
                     if (isLast) {
@@ -491,7 +494,7 @@ public class SeriesActivity extends AppCompatActivity {
         TextView eye = new TextView(this);
         eye.setText("TEMPORADAS & EPISÓDIOS");
         eye.setTextColor(Color.parseColor("#E5B85C"));
-        eye.setTextSize(10.5f);
+        eye.setTextSize(11f);
         eye.setLetterSpacing(0.18f);
         eye.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         titleBox.addView(eye);
@@ -534,6 +537,7 @@ public class SeriesActivity extends AppCompatActivity {
 
         // --- COLUNA ESQUERDA: TEMPORADAS ---
         ScrollView sScroll = new ScrollView(this);
+        sScroll.setFocusable(false);
         sScroll.setVerticalScrollBarEnabled(false);
         sScroll.setClipChildren(false);
         sScroll.setClipToPadding(false);
@@ -547,6 +551,7 @@ public class SeriesActivity extends AppCompatActivity {
 
         // --- COLUNA DIREITA: EPISÓDIOS ---
         ScrollView epScroll = new ScrollView(this);
+        epScroll.setFocusable(false);
         epScroll.setVerticalScrollBarEnabled(false);
         epScroll.setClipChildren(false);
         epScroll.setClipToPadding(false);
@@ -640,7 +645,7 @@ public class SeriesActivity extends AppCompatActivity {
                 TextView badge = new TextView(this);
                 badge.setText(String.format(Locale.US, "E%02d", epNum));
                 badge.setTextColor(Color.parseColor("#F4D58D"));
-                badge.setTextSize(10.5f);
+                badge.setTextSize(11f);
                 badge.setLetterSpacing(0.06f);
                 badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 badge.setPadding(dp(7), dp(2), dp(7), dp(2));
@@ -727,6 +732,7 @@ public class SeriesActivity extends AppCompatActivity {
                 paintEp.run();
                 epCard.setOnFocusChangeListener((v, has) -> {
                     paintEp.run();
+                    v.animate().cancel();
                     v.animate().scaleX(has ? 1.015f : 1f).scaleY(has ? 1.015f : 1f)
                             .setDuration(160L).setInterpolator(smoothInterp).start();
                 });
@@ -809,6 +815,7 @@ public class SeriesActivity extends AppCompatActivity {
 
         renderEps[0].run();
         dlg.setContentView(root);
+        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         if (firstEpRef[0] != null) {
             final View ff = firstEpRef[0];
@@ -939,6 +946,7 @@ public class SeriesActivity extends AppCompatActivity {
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
+            tv.animate().cancel();
             tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
                     .setDuration(190L).setInterpolator(interp).start();
             if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 10f : 1f);
@@ -947,10 +955,15 @@ public class SeriesActivity extends AppCompatActivity {
     }
 
     private void styleSeasonPill(TextView tv, boolean selected, boolean focused) {
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(99));
+        GradientDrawable g = (tv.getBackground() instanceof GradientDrawable) ? (GradientDrawable) tv.getBackground() : null;
+        if (g == null) {
+            g = new GradientDrawable();
+            g.setCornerRadius(dp(99));
+            tv.setBackground(g);
+        }
         if (focused) {
             g.setColor(Color.parseColor("#FFFFFF"));
+            g.setStroke(0, Color.TRANSPARENT);
             tv.setTextColor(Color.parseColor("#05070C"));
         } else if (selected) {
             g.setColor(Color.parseColor("#30FFFFFF"));
@@ -961,12 +974,15 @@ public class SeriesActivity extends AppCompatActivity {
             g.setStroke(dp(1), Color.parseColor("#22FFFFFF"));
             tv.setTextColor(Color.parseColor("#94A3B8"));
         }
-        tv.setBackground(g);
     }
 
     private void styleEpRow(LinearLayout row, boolean focused) {
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(10));
+        GradientDrawable g = (row.getBackground() instanceof GradientDrawable) ? (GradientDrawable) row.getBackground() : null;
+        if (g == null) {
+            g = new GradientDrawable();
+            g.setCornerRadius(dp(10));
+            row.setBackground(g);
+        }
         if (focused) {
             g.setColor(Color.parseColor("#2AFFFFFF"));
             g.setStroke(dp(2), Color.parseColor("#F1F5F9"));

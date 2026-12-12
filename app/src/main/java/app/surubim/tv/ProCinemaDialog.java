@@ -97,6 +97,7 @@ public class ProCinemaDialog {
         root.addView(card, new FrameLayout.LayoutParams(dp(act, 480), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         dlg.setContentView(root);
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         btnPri.post(btnPri::requestFocus);
     }
@@ -143,6 +144,7 @@ public class ProCinemaDialog {
         card.addView(tvTitle);
 
         ScrollView sv = new ScrollView(act);
+        sv.setFocusable(false);
         sv.setVerticalScrollBarEnabled(false);
         TextView tvMsg = new TextView(act);
         tvMsg.setText(message);
@@ -162,6 +164,7 @@ public class ProCinemaDialog {
 
         root.addView(card, new FrameLayout.LayoutParams(dp(act, 560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         btnClose.post(btnClose::requestFocus);
     }
@@ -185,38 +188,32 @@ public class ProCinemaDialog {
 
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(act, 36), dp(act, 28), dp(act, 36), dp(act, 26));
+        card.setPadding(dp(act, 36), dp(act, 28), dp(act, 36), dp(act, 24));
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(Color.parseColor("#F50B101C"));
-        cardBg.setCornerRadius(dp(act, 22));
-        cardBg.setStroke(dp(act, 1), Color.parseColor("#36E8BC66"));
+        cardBg.setColor(Color.parseColor("#F2090D16"));
+        cardBg.setCornerRadius(dp(act, 18));
+        cardBg.setStroke(dp(act, 1), Color.parseColor("#1FFFFFFF"));
         card.setBackground(cardBg);
 
-        // Pill badge da versão
+        // Cabeçalho minimalista (texto puro, sem pill ou botão ao redor do nome)
         TextView badge = new TextView(act);
         badge.setText(versionBadge != null ? versionBadge : "NOVIDADES");
         badge.setTextColor(Color.parseColor("#E8BC66"));
-        badge.setTextSize(10.5f);
+        badge.setTextSize(11f);
         badge.setLetterSpacing(0.18f);
         badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        badge.setPadding(dp(act, 12), dp(act, 5), dp(act, 12), dp(act, 5));
-        GradientDrawable bBg = new GradientDrawable();
-        bBg.setColor(Color.parseColor("#1CE8BC66"));
-        bBg.setCornerRadius(dp(act, 999));
-        bBg.setStroke(dp(act, 1), Color.parseColor("#44E8BC66"));
-        badge.setBackground(bBg);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        card.addView(badge, blp);
+        card.addView(badge);
 
         TextView tvTitle = new TextView(act);
         tvTitle.setText(title != null ? title : "O que mudou nesta versão");
         tvTitle.setTextColor(Color.parseColor("#F8FAFC"));
-        tvTitle.setTextSize(22f);
+        tvTitle.setTextSize(20f);
         tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvTitle.setPadding(0, dp(act, 12), 0, dp(act, 16));
+        tvTitle.setPadding(0, dp(act, 6), 0, dp(act, 16));
         card.addView(tvTitle);
 
         ScrollView sv = new ScrollView(act);
+        sv.setFocusable(false);
         sv.setVerticalScrollBarEnabled(false);
         LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -230,20 +227,15 @@ public class ProCinemaDialog {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.TOP);
-            row.setPadding(dp(act, 14), dp(act, 11), dp(act, 14), dp(act, 11));
-            GradientDrawable rBg = new GradientDrawable();
-            rBg.setColor(Color.parseColor("#11192A"));
-            rBg.setCornerRadius(dp(act, 12));
-            rBg.setStroke(dp(act, 1), Color.parseColor("#1CFFFFFF"));
-            row.setBackground(rBg);
+            row.setPadding(0, dp(act, 4), 0, dp(act, 4));
 
             View dot = new View(act);
             GradientDrawable dBg = new GradientDrawable();
             dBg.setShape(GradientDrawable.OVAL);
-            dBg.setColor(Color.parseColor(i == 0 ? "#38BDF8" : "#E8BC66"));
+            dBg.setColor(Color.parseColor("#E8BC66"));
             dot.setBackground(dBg);
-            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(act, 8), dp(act, 8));
-            dotLp.topMargin = dp(act, 6);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(act, 5), dp(act, 5));
+            dotLp.topMargin = dp(act, 7);
             dotLp.rightMargin = dp(act, 12);
             row.addView(dot, dotLp);
 
@@ -252,7 +244,7 @@ public class ProCinemaDialog {
             TextView tvH = new TextView(act);
             tvH.setText(head);
             tvH.setTextColor(Color.parseColor("#F8FAFC"));
-            tvH.setTextSize(14f);
+            tvH.setTextSize(13.5f);
             tvH.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             col.addView(tvH);
 
@@ -260,14 +252,14 @@ public class ProCinemaDialog {
                 TextView tvD = new TextView(act);
                 tvD.setText(desc);
                 tvD.setTextColor(Color.parseColor("#94A3B8"));
-                tvD.setTextSize(12.5f);
+                tvD.setTextSize(12f);
                 tvD.setPadding(0, dp(act, 2), 0, 0);
                 col.addView(tvD);
             }
             row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i < items.length - 1) rlp.bottomMargin = dp(act, 8);
+            if (i < items.length - 1) rlp.bottomMargin = dp(act, 10);
             list.addView(row, rlp);
         }
         sv.addView(list);
@@ -288,6 +280,7 @@ public class ProCinemaDialog {
         dlg.setOnCancelListener(d -> { if (onDismiss != null) onDismiss.run(); });
         root.addView(card, new FrameLayout.LayoutParams(dp(act, 560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         btnOk.post(btnOk::requestFocus);
     }
@@ -327,6 +320,7 @@ public class ProCinemaDialog {
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
+            v.animate().cancel();
             v.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
                     .setDuration(180L).setInterpolator(interp).start();
         });

@@ -1,6 +1,5 @@
 package app.surubim.tv;
 
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -121,6 +120,7 @@ public class SettingsActivity extends AppCompatActivity {
         root.addView(cols, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         ScrollView leftScroll = new ScrollView(this);
+        leftScroll.setFocusable(false);
         leftScroll.setVerticalScrollBarEnabled(false);
         leftScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         leftScroll.setVerticalFadingEdgeEnabled(false);
@@ -195,6 +195,7 @@ public class SettingsActivity extends AppCompatActivity {
 
         // Coluna direita: Conta & Sistema dentro de ScrollView (nunca corta "Sair da conta" em nenhuma TV!)
         ScrollView rightScroll = new ScrollView(this);
+        rightScroll.setFocusable(false);
         rightScroll.setVerticalScrollBarEnabled(false);
         rightScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         rightScroll.setVerticalFadingEdgeEnabled(false);
@@ -566,6 +567,7 @@ public class SettingsActivity extends AppCompatActivity {
 
         root.addView(card, new FrameLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
+        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         et.requestFocus();
     }
@@ -695,7 +697,7 @@ public class SettingsActivity extends AppCompatActivity {
         TextView eye = new TextView(this);
         eye.setText("SOBRE O SISTEMA SURUBIM");
         eye.setTextColor(Color.parseColor("#E8BC66"));
-        eye.setTextSize(10.5f);
+        eye.setTextSize(11f);
         eye.setTypeface(Typeface.DEFAULT_BOLD);
         eye.setLetterSpacing(0.14f);
         infoCol.addView(eye);
@@ -759,7 +761,7 @@ public class SettingsActivity extends AppCompatActivity {
         TextView qrUrl = new TextView(this);
         qrUrl.setText("surubim-online.vercel.app");
         qrUrl.setTextColor(Color.parseColor("#7C8BA1"));
-        qrUrl.setTextSize(9.5f);
+        qrUrl.setTextSize(11f);
         qrUrl.setGravity(Gravity.CENTER);
         qrUrl.setPadding(0, dp(2), 0, 0);
         qrCol.addView(qrUrl);
@@ -767,6 +769,7 @@ public class SettingsActivity extends AppCompatActivity {
         card.addView(qrCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(card, new FrameLayout.LayoutParams(dp(610), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
+        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         btnClose.requestFocus();
     }

@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -25,7 +26,7 @@ import org.json.JSONObject;
 
 public class LoginActivity extends AppCompatActivity {
     private EditText etUser, etPass;
-    private Button btnEnter, btnNewQr;
+    private TextView btnEnter, btnNewQr;
     private TextView tvStatus, tvQrCode, tvQrHint;
     private ImageView ivQr;
     private ProgressBar progressBar;
@@ -64,7 +65,7 @@ public class LoginActivity extends AppCompatActivity {
         left.setOrientation(LinearLayout.VERTICAL);
         left.setGravity(Gravity.CENTER_HORIZONTAL);
         left.setBackgroundResource(R.drawable.bg_home_tile);
-        left.setPadding(dp(28), dp(24), dp(28), dp(24));
+        left.setPadding(dp(26), dp(20), dp(26), dp(20));
 
         TextView kicker = new TextView(this);
         kicker.setText("ENTRAR COM O CELULAR");
@@ -79,16 +80,16 @@ public class LoginActivity extends AppCompatActivity {
         qrSub.setTextColor(Color.parseColor("#8A94A6"));
         qrSub.setTextSize(12);
         qrSub.setGravity(Gravity.CENTER);
-        qrSub.setPadding(0, dp(6), 0, dp(14));
+        qrSub.setPadding(0, dp(4), 0, dp(10));
         left.addView(qrSub);
 
+        QrBitmapHelper.init(this);
         LinearLayout qrFrame = new LinearLayout(this);
-        qrFrame.setBackgroundColor(Color.WHITE);
-        qrFrame.setPadding(dp(8), dp(8), dp(8), dp(8));
+        qrFrame.setBackgroundColor(Color.TRANSPARENT);
         qrFrame.setGravity(Gravity.CENTER);
         ivQr = new ImageView(this);
         ivQr.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        qrFrame.addView(ivQr, new LinearLayout.LayoutParams(dp(168), dp(168)));
+        qrFrame.addView(ivQr, new LinearLayout.LayoutParams(dp(216), dp(216)));
         left.addView(qrFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         tvQrCode = new TextView(this);
@@ -97,7 +98,7 @@ public class LoginActivity extends AppCompatActivity {
         tvQrCode.setTextSize(26);
         tvQrCode.setLetterSpacing(0.18f);
         tvQrCode.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvQrCode.setPadding(0, dp(14), 0, dp(4));
+        tvQrCode.setPadding(0, dp(10), 0, dp(2));
         left.addView(tvQrCode);
 
         tvQrHint = new TextView(this);
@@ -107,14 +108,17 @@ public class LoginActivity extends AppCompatActivity {
         tvQrHint.setGravity(Gravity.CENTER);
         left.addView(tvQrHint);
 
-        btnNewQr = new Button(this);
+        btnNewQr = new TextView(this);
         btnNewQr.setText("Novo código");
-        btnNewQr.setAllCaps(false);
+        btnNewQr.setGravity(Gravity.CENTER);
         btnNewQr.setTextColor(Color.parseColor("#DCE2EE"));
-        btnNewQr.setTextSize(12);
+        btnNewQr.setTextSize(12.5f);
+        btnNewQr.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         btnNewQr.setBackgroundResource(R.drawable.bg_card);
-        btnNewQr.setPadding(dp(18), 0, dp(18), 0);
+        btnNewQr.setPadding(dp(20), 0, dp(20), 0);
         btnNewQr.setFocusable(true);
+        btnNewQr.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnNewQr.setDefaultFocusHighlightEnabled(false);
         btnNewQr.setOnClickListener(v -> startQrSession());
         LinearLayout.LayoutParams qblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
         qblp.topMargin = dp(10);
@@ -147,14 +151,16 @@ public class LoginActivity extends AppCompatActivity {
         etPass = makeInput("Digite sua senha", true);
         card.addView(etPass);
 
-        btnEnter = new Button(this);
+        btnEnter = new TextView(this);
         btnEnter.setText("Entrar");
-        btnEnter.setAllCaps(false);
+        btnEnter.setGravity(Gravity.CENTER);
         btnEnter.setTextColor(Color.parseColor("#14110A"));
         btnEnter.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        btnEnter.setTextSize(15);
+        btnEnter.setTextSize(15f);
         btnEnter.setBackgroundResource(R.drawable.bg_btn);
         btnEnter.setFocusable(true);
+        btnEnter.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) btnEnter.setDefaultFocusHighlightEnabled(false);
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
         btnLp.topMargin = dp(20);
         card.addView(btnEnter, btnLp);
@@ -219,7 +225,7 @@ public class LoginActivity extends AppCompatActivity {
             String secret = res.json.optString("secret", "");
             String url = res.json.optString("url", "");
             if (code.length() != 6 || secret.isEmpty() || url.isEmpty()) return;
-            Bitmap bmp = QrCode.renderBitmap(url, dp(180));
+            Bitmap bmp = QrCode.renderBitmap(url, Math.max(440, dp(240)));
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 qrCode = code;

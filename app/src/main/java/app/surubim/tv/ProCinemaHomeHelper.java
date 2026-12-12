@@ -87,7 +87,7 @@ public class ProCinemaHomeHelper {
     private final Interpolator smoothInterp = (Build.VERSION.SDK_INT >= 21) ? new PathInterpolator(0.22f, 1f, 0.36f, 1f) : new DecelerateInterpolator(2.0f);
 
     // Cache em RAM dedicado para backdrops HD 1280x720 (sem downsampling de thumbnail!)
-    private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<>(AppExecutors.isLowMemoryDevice() ? 12 : 24);
+    private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<>(AppExecutors.isLowMemoryDevice() ? 5 : 8);
     private static final Handler MAIN_H = new Handler(Looper.getMainLooper());
     private static final DecelerateInterpolator SHARED_INTERP = new DecelerateInterpolator(1.8f);
     private static final class LazyRowEntry {
@@ -108,6 +108,7 @@ public class ProCinemaHomeHelper {
     // Hero dentro do ScrollView (rola junto e sai de cena ao descer)
     private FrameLayout heroStage;
     private FrameLayout heroImgClip;
+    private View spotlightLeftFeather, heroBotFeather, heroLeftGrad, heroBotGrad;
     private LinearLayout heroInfoBox;
     private int screenWidthPx;
     private ImageView ivHeroBg;
@@ -135,6 +136,9 @@ public class ProCinemaHomeHelper {
     private final ArgbEvaluator argbEval = new ArgbEvaluator();
 
     private Runnable pendingStagePreview;
+    private boolean justLeftHero = false;
+    private boolean stageShowingStreamingBrand = false;
+    private String activeStreamingBrandKey = null;
     private CatalogDb.Item activeStagePreviewItem;
     private View lastFocusedContentView = null;
 
@@ -241,6 +245,9 @@ public class ProCinemaHomeHelper {
         rowsScroll.setBackgroundColor(Color.parseColor("#05070C"));
         rowsScroll.setClipChildren(true);
         rowsScroll.setClipToPadding(true);
+        rowsScroll.setFocusable(false);
+        rowsScroll.setFocusableInTouchMode(false);
+        rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         rowsScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
             if (!pendingLazyRows.isEmpty()) {
                 handler.removeCallbacks(lazyScrollFlush);
@@ -250,16 +257,16 @@ public class ProCinemaHomeHelper {
 
         rowsContainer = new LinearLayout(act);
         rowsContainer.setOrientation(LinearLayout.VERTICAL);
-        rowsContainer.setBackgroundColor(Color.parseColor("#05070C"));
+        rowsContainer.setBackgroundColor(Color.TRANSPARENT);
         rowsContainer.setClipChildren(false);
         rowsContainer.setClipToPadding(false);
         rowsContainer.setPadding(0, 0, 0, dp(56));
 
         // ==================== PALCO FIXO NO TOPO ESTILO MAX (78% HERO <-> 44% DINÂMICO) ====================
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
-        heroExpandedH = Math.max(dp(380), Math.round(screenH * 0.78f));
+        heroExpandedH = Math.max(dp(420), Math.round(screenH * 0.84f));
         screenWidthPx = act.getResources().getDisplayMetrics().widthPixels;
-        heroCompactH = Math.max(dp(212), Math.round(screenH * 0.42f));
+        heroCompactH = Math.max(dp(248), Math.round(screenH * 0.50f));
 
         heroStage = new FrameLayout(act);
         // Fundo sólido idêntico ao das fileiras (#05070C) para fusão 100% invisível sem retângulo visível
@@ -285,12 +292,12 @@ public class ProCinemaHomeHelper {
         heroImgLayer.setClipChildren(true);
         heroImgLayer.setClipToPadding(true);
 
-        ivHeroBg = new FocalCropImageView(act, 0.24f);
+        ivHeroBg = new FocalCropImageView(act, 0.14f);
         ivHeroBg.setAlpha(0f);
         heroImgLayer.addView(ivHeroBg, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        ivHeroBgB = new FocalCropImageView(act, 0.24f);
+        ivHeroBgB = new FocalCropImageView(act, 0.14f);
         ivHeroBgB.setAlpha(0f);
         heroImgLayer.addView(ivHeroBgB, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -298,65 +305,65 @@ public class ProCinemaHomeHelper {
         heroImgClip.addView(heroImgLayer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Degradê esquerdo amplo em 7 níveis: dissolve organicamente sem nenhuma transição brusca
-        View imgLeftFeather = new View(act);
-        imgLeftFeather.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#FA05070C"),
-                        Color.parseColor("#DC05070C"),
-                        Color.parseColor("#A005070C"),
-                        Color.parseColor("#5C05070C"),
-                        Color.parseColor("#2005070C"),
-                        Color.parseColor("#0005070C")
-                }
-        ));
-        heroImgClip.addView(imgLeftFeather, new FrameLayout.LayoutParams(
-                Math.round((screenWidthPx - dp(68)) * 0.44f),
-                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
-
-        // Degradê inferior acoplado à própria imagem: funde suavemente na base com as fileiras
-        View imgBotFeather = new View(act);
-        imgBotFeather.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#F205070C"),
-                        Color.parseColor("#A605070C"),
-                        Color.parseColor("#3805070C"),
-                        Color.parseColor("#0005070C")
-                }
-        ));
-        heroImgClip.addView(imgBotFeather, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(heroCompactH * 0.78f), Gravity.BOTTOM));
+        // Sem camadas duplicadas dentro de heroImgClip: leftGrad e botGrad únicos preservam nitidez total do banner
 
         // Sombra bem sutil no topo para acabamento cinematográfico
         View imgTopFeather = new View(act);
         imgTopFeather.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{ Color.parseColor("#6605070C"), Color.parseColor("#0005070C") }
+                new int[]{ Color.parseColor("#5505070C"), Color.parseColor("#0005070C") }
         ));
         heroImgClip.addView(imgTopFeather, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42), Gravity.TOP));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36), Gravity.TOP));
 
-        heroStage.addView(heroImgClip, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        View leftGrad = new View(act);
-        leftGrad.setBackground(new GradientDrawable(
+        // Fusão suave na borda esquerda (ativa APENAS no modo Spotlight 16:9 compacto; oculta na Hero full-bleed!)
+        spotlightLeftFeather = new View(act);
+        spotlightLeftFeather.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
-                        Color.parseColor("#FA05070C"),
-                        Color.parseColor("#DE05070C"),
-                        Color.parseColor("#7805070C"),
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#CC05070C"),
+                        Color.parseColor("#6605070C"),
                         Color.parseColor("#1805070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
+        spotlightLeftFeather.setVisibility(View.GONE);
+        heroImgClip.addView(spotlightLeftFeather, new FrameLayout.LayoutParams(
+                dp(118), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+
+        // Fusão suave ampla na base da imagem (148dp na Hero, 76dp no Spotlight compacto para não comer a arte!)
+        heroBotFeather = new View(act);
+        heroBotFeather.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{
+                        Color.parseColor("#FF05070C"),
+                        Color.parseColor("#E005070C"),
+                        Color.parseColor("#8805070C"),
+                        Color.parseColor("#2E05070C"),
+                        Color.parseColor("#0005070C")
+                }
+        ));
+        heroImgClip.addView(heroBotFeather, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(148), Gravity.BOTTOM));
+
+        heroStage.addView(heroImgClip, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.END));
+
+        View leftGrad = new View(act);
+        heroLeftGrad = leftGrad;
+        leftGrad.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{
+                        Color.parseColor("#9605070C"),
+                        Color.parseColor("#6E05070C"),
+                        Color.parseColor("#3805070C"),
+                        Color.parseColor("#1205070C"),
+                        Color.parseColor("#0005070C")
+                }
+        ));
         heroStage.addView(leftGrad, new FrameLayout.LayoutParams(
-                Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.60f),
+                Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.50f),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
         // Aura de Ambient Glow Cinematográfico (ABAIXO do degradê inferior para fusão 100% invisível sem corte retangular!)
@@ -372,28 +379,26 @@ public class ProCinemaHomeHelper {
         heroStage.addView(ambientGlowView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Degradê inferior amplo em 7 níveis com base sólida #FF05070C: dissolve imagem + Ambient Glow sem nenhuma linha de corte!
+        // Degradê inferior leve ancorado na base do palco (zero linha preta e baixo overdraw)
         View botGrad = new View(act);
+        heroBotGrad = botGrad;
         botGrad.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
                         Color.parseColor("#FF05070C"),
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#FA05070C"),
-                        Color.parseColor("#E005070C"),
-                        Color.parseColor("#9C05070C"),
-                        Color.parseColor("#4405070C"),
+                        Color.parseColor("#B005070C"),
+                        Color.parseColor("#3805070C"),
                         Color.parseColor("#0005070C")
                 }
         ));
         heroStage.addView(botGrad, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroCompactH * 0.85f), Gravity.BOTTOM));
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(heroCompactH * 0.48f), Gravity.BOTTOM));
 
         heroInfoBox = new LinearLayout(act);
         LinearLayout heroInfo = heroInfoBox;
         heroInfo.setOrientation(LinearLayout.VERTICAL);
         heroInfo.setGravity(Gravity.BOTTOM);
-        heroInfo.setPadding(dp(40), dp(20), dp(36), dp(22));
+        heroInfo.setPadding(dp(82), dp(20), dp(36), dp(22));
         heroInfo.setClipChildren(false);
         heroInfo.setClipToPadding(false);
 
@@ -401,9 +406,9 @@ public class ProCinemaHomeHelper {
         ivHeroLogo.setScaleType(ImageView.ScaleType.FIT_START);
         // Selo vibrante SURUBIM KIDS (visível apenas no Perfil Kids)
         tvKidsBadge = new TextView(act);
-        tvKidsBadge.setText("SURUBIM KIDS  ·  ATÉ 12 ANOS");
+        tvKidsBadge.setText("SURUBIM KIDS  ·  ATÉ 10 ANOS");
         tvKidsBadge.setTextColor(Color.parseColor("#E0F2FE"));
-        tvKidsBadge.setTextSize(10.5f);
+        tvKidsBadge.setTextSize(11f);
         tvKidsBadge.setLetterSpacing(0.14f);
         tvKidsBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvKidsBadge.setPadding(dp(12), dp(4), dp(12), dp(4));
@@ -420,35 +425,40 @@ public class ProCinemaHomeHelper {
 
         ivHeroLogo.setAdjustViewBounds(true);
         ivHeroLogo.setVisibility(View.GONE);
-        heroInfo.addView(ivHeroLogo, new LinearLayout.LayoutParams(dp(440), dp(104)));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(316), dp(78));
+        logoLp.gravity = Gravity.START;
+        logoLp.bottomMargin = dp(10);
+        heroInfo.addView(ivHeroLogo, logoLp);
 
         tvHeroTitle = new TextView(act);
         tvHeroTitle.setText("");
-        tvHeroTitle.setTextColor(Color.parseColor("#F8FAFC"));
-        tvHeroTitle.setTextSize(30f);
+        tvHeroTitle.setTextColor(Color.parseColor("#F4FFFFFF"));
+        tvHeroTitle.setTextSize(26f);
         tvHeroTitle.setMaxLines(2);
         tvHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
         tvHeroTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvHeroTitle.setShadowLayer(12f, 0f, 3f, Color.parseColor("#CC000000"));
-        heroInfo.addView(tvHeroTitle, new LinearLayout.LayoutParams(dp(470), ViewGroup.LayoutParams.WRAP_CONTENT));
+        tvHeroTitle.setShadowLayer(10f, 0f, 2f, Color.parseColor("#B0000000"));
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(dp(380), ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.bottomMargin = dp(4);
+        heroInfo.addView(tvHeroTitle, titleLp);
 
         tvHeroMeta = new TextView(act);
         tvHeroMeta.setText("");
-        tvHeroMeta.setTextColor(Color.parseColor("#E2E8F0"));
-        tvHeroMeta.setTextSize(13f);
-        tvHeroMeta.setLetterSpacing(0.03f);
-        tvHeroMeta.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvHeroMeta.setPadding(0, dp(8), 0, dp(5));
+        tvHeroMeta.setTextColor(Color.parseColor("#C8FFFFFF"));
+        tvHeroMeta.setTextSize(12f);
+        tvHeroMeta.setLetterSpacing(0.02f);
+        tvHeroMeta.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvHeroMeta.setPadding(0, dp(4), 0, dp(6));
         heroInfo.addView(tvHeroMeta);
 
         tvHeroOverview = new TextView(act);
         tvHeroOverview.setText("");
-        tvHeroOverview.setTextColor(Color.parseColor("#CBD5E1"));
-        tvHeroOverview.setTextSize(13.5f);
-        tvHeroOverview.setMaxLines(3);
+        tvHeroOverview.setTextColor(Color.parseColor("#A8FFFFFF"));
+        tvHeroOverview.setTextSize(12.5f);
+        tvHeroOverview.setMaxLines(2);
         tvHeroOverview.setEllipsize(TextUtils.TruncateAt.END);
         tvHeroOverview.setLineSpacing(dp(2), 1f);
-        heroInfo.addView(tvHeroOverview, new LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT));
+        heroInfo.addView(tvHeroOverview, new LinearLayout.LayoutParams(dp(380), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Botões empilhados estilo Max (SEM setas! Esquerda/Direita trocam o destaque direto)
         heroBtnsBox = new LinearLayout(act);
@@ -470,9 +480,22 @@ public class ProCinemaHomeHelper {
                 }
                 return handleLeftToSidebar(v, keyCode, ev);
             }
-            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && v == btnHeroPlay) {
-                focusFirstShelfCard();
-                return true;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                if (v == btnHeroPlay && btnHeroDetails != null && btnHeroDetails.getVisibility() == View.VISIBLE) {
+                    btnHeroDetails.requestFocus();
+                    return true;
+                }
+                if (v == btnHeroDetails) return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (v == btnHeroDetails && btnHeroPlay != null && btnHeroPlay.getVisibility() == View.VISIBLE) {
+                    btnHeroPlay.requestFocus();
+                    return true;
+                }
+                if (v == btnHeroPlay) {
+                    focusFirstShelfCard();
+                    return true;
+                }
             }
             return false;
         };
@@ -487,7 +510,7 @@ public class ProCinemaHomeHelper {
             if (activeHeroItem != null) cb.onOpenDetails(activeHeroItem);
             else cb.onOpenCategory(2);
         });
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
         dlp.bottomMargin = dp(8);
         heroBtnsBox.addView(btnHeroDetails, dlp);
 
@@ -501,7 +524,7 @@ public class ProCinemaHomeHelper {
             if (activeHeroItem != null) cb.onOpenContinueItem(activeHeroItem);
             else cb.onOpenCategory(1);
         });
-        heroBtnsBox.addView(btnHeroPlay, new LinearLayout.LayoutParams(dp(206), dp(44)));
+        heroBtnsBox.addView(btnHeroPlay, new LinearLayout.LayoutParams(dp(186), dp(38)));
 
         heroInfo.addView(heroBtnsBox);
 
@@ -515,14 +538,14 @@ public class ProCinemaHomeHelper {
         FrameLayout.LayoutParams dotsLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        dotsLp.bottomMargin = dp(12);
+        dotsLp.bottomMargin = dp(28);
         heroStage.addView(dotsRow, dotsLp);
 
         // ==================== FILEIRAS COM CAIXAS MAIORES E ZERO POLUIÇÃO ====================
         LinearLayout shelvesWrap = new LinearLayout(act);
         shelvesWrap.setOrientation(LinearLayout.VERTICAL);
-        shelvesWrap.setBackgroundColor(Color.parseColor("#05070C"));
-        shelvesWrap.setPadding(dp(34), dp(6), dp(40), dp(64));
+        shelvesWrap.setBackgroundColor(Color.TRANSPARENT);
+        shelvesWrap.setPadding(dp(76), dp(6), dp(40), dp(64));
         shelvesWrap.setClipChildren(false);
         shelvesWrap.setClipToPadding(false);
 
@@ -578,13 +601,13 @@ public class ProCinemaHomeHelper {
         // Palco Hero FIXO no topo + Fileiras rolando abaixo com transição suave de altura (78% <-> 44%)
         FrameLayout.LayoutParams heroStageLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, heroExpandedH, Gravity.TOP);
-        heroStageLp.leftMargin = dp(62);
+        heroStageLp.leftMargin = 0;
         rootStage.addView(heroStage, heroStageLp);
 
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        scrollLp.leftMargin = dp(62);
-        scrollLp.topMargin = heroExpandedH - dp(8);
+        scrollLp.leftMargin = 0;
+        scrollLp.topMargin = heroExpandedH - dp(14);
         rootStage.addView(rowsScroll, scrollLp);
 
         // Pílula discreta de sync em segundo plano
@@ -670,8 +693,14 @@ public class ProCinemaHomeHelper {
             }
             return;
         }
-        modeWarmLoaded[currentMode] = false;
-        showPatientLoader("Preparando seu cinema...", Math.max(1200L, minWarmMs));
+        if (lastLoadedKidsMode == null || lastLoadedKidsMode.booleanValue() != nowKids) {
+            modeWarmLoaded[0] = false;
+            modeWarmLoaded[1] = false;
+            modeWarmLoaded[2] = false;
+        } else {
+            modeWarmLoaded[currentMode] = false;
+        }
+        showPatientLoader(nowKids ? "Preparando o Perfil Kids..." : "Preparando seu perfil...", Math.max(1100L, minWarmMs));
         loadRowsAsync();
     }
 
@@ -703,44 +732,81 @@ public class ProCinemaHomeHelper {
         }
         initialRevealDone = true;
         minLoaderUntilMs = 0L;
+        final Runnable unlockAndFocusHero = () -> {
+            if (act.isFinishing() || act.isDestroyed()) return;
+            if (syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE) {
+                if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                if (rowsScroll != null) {
+                    rowsScroll.setDescendantFocusability(stageCompact
+                            ? ViewGroup.FOCUS_AFTER_DESCENDANTS
+                            : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                }
+            }
+            ensureHeroFocusIfAtTop();
+        };
         if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) {
-            initialLoaderOverlay.animate().alpha(0f).setDuration(380L).setInterpolator(smoothInterp).withEndAction(() -> {
+            initialLoaderOverlay.animate().cancel();
+            initialLoaderOverlay.animate().alpha(0f).setDuration(260L).setInterpolator(smoothInterp).withEndAction(() -> {
                 initialLoaderOverlay.setVisibility(View.GONE);
-                if (syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE) {
-                    if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-                    if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-                }
-                boolean alreadyInRows = userNavigatedRows || (rowsScroll != null && rowsScroll.hasFocus());
-                if (!alreadyInRows && (syncOverlay == null || syncOverlay.getVisibility() != View.VISIBLE) && btnHeroPlay != null) {
-                    btnHeroPlay.requestFocus();
-                }
+                unlockAndFocusHero.run();
             }).start();
+        } else {
+            unlockAndFocusHero.run();
         }
     }
 
     private final Runnable delayedRevealTick = this::revealInitialStageSmooth;
 
+    private long lastHeroStepMs = 0L;
+
     private void stepHero(int delta) {
-        if (heroItems.size() <= 1) return;
-        heroIdx = (heroIdx + delta + heroItems.size()) % heroItems.size();
-        bindHeroItem(heroItems.get(heroIdx), true, null);
+        int sz = heroItems.size();
+        if (sz <= 1) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastHeroStepMs < 180L) return;
+        lastHeroStepMs = now;
+        heroIdx = ((heroIdx + delta) % sz + sz) % sz;
+        CatalogDb.Item nextIt = heroItems.get(heroIdx);
+        if (nextIt == null) return;
+        bindHeroItem(nextIt, true, null);
         renderDots();
         handler.removeCallbacks(autoCarouselTick);
         handler.postDelayed(autoCarouselTick, 11000L);
     }
 
+    private GradientDrawable heroBtnPriFoc, heroBtnPriIdle, heroBtnSecFoc, heroBtnSecIdle;
+
+    private void ensureHeroBtnDrawables() {
+        if (heroBtnPriFoc != null) return;
+        float r = dp(11);
+        heroBtnPriFoc = new GradientDrawable();
+        heroBtnPriFoc.setCornerRadius(r);
+        heroBtnPriFoc.setColor(Color.parseColor("#FFFFFF"));
+
+        heroBtnPriIdle = new GradientDrawable();
+        heroBtnPriIdle.setCornerRadius(r);
+        heroBtnPriIdle.setColor(Color.parseColor("#D6E2F0"));
+
+        heroBtnSecFoc = new GradientDrawable();
+        heroBtnSecFoc.setCornerRadius(r);
+        heroBtnSecFoc.setColor(Color.parseColor("#38FFFFFF"));
+        heroBtnSecFoc.setStroke(dp(1), Color.parseColor("#CCFFFFFF"));
+
+        heroBtnSecIdle = new GradientDrawable();
+        heroBtnSecIdle.setCornerRadius(r);
+        heroBtnSecIdle.setColor(Color.TRANSPARENT);
+    }
+
     private void styleHeroAction(TextView tv, boolean primary, boolean focused) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(dp(11));
+        ensureHeroBtnDrawables();
         if (primary) {
-            gd.setColor(Color.parseColor(focused ? "#FFFFFF" : "#D6E2F0"));
+            tv.setBackground(focused ? heroBtnPriFoc : heroBtnPriIdle);
             tv.setTextColor(Color.parseColor("#05070C"));
         } else {
-            gd.setColor(Color.parseColor(focused ? "#38FFFFFF" : "#00000000"));
-            gd.setStroke(dp(1), Color.parseColor(focused ? "#CCFFFFFF" : "#00000000"));
+            tv.setBackground(focused ? heroBtnSecFoc : heroBtnSecIdle);
             tv.setTextColor(Color.parseColor(focused ? "#FFFFFF" : "#E2E8F0"));
         }
-        tv.setBackground(gd);
+        tv.animate().cancel();
         tv.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
                 .setDuration(180L).setInterpolator(smoothInterp).start();
     }
@@ -748,32 +814,122 @@ public class ProCinemaHomeHelper {
     private void setStageCompact(final boolean compact) {
         if (stageCompact == compact) return;
         stageCompact = compact;
-        if (stageHeightAnim != null) stageHeightAnim.cancel();
+        if (stageHeightAnim != null) {
+            stageHeightAnim.cancel();
+            stageHeightAnim = null;
+        }
 
-        final int targetH = compact ? heroCompactH : heroExpandedH;
-        final int curH = (heroStage.getLayoutParams() != null && heroStage.getLayoutParams().height > 0)
-                ? heroStage.getLayoutParams().height : (compact ? heroExpandedH : heroCompactH);
+        // Arquitetura Spotlight 16:9 (60 FPS reais em 1 GB RAM):
+        // - Hero (topo): palco full-bleed 70% limpo
+        // - Fileiras (compacto): palco 44% com prévia 16:9 exata no canto superior direito (zero corte de rostos!)
+        //   e fileiras sobre fundo sólido #05070C (zero overdraw!)
+        // - Transição 100% na GPU via translationY (ZERO requestLayout() por frame!)
+        final int targetStageH = compact ? heroCompactH : heroExpandedH;
+        final int targetTop = compact ? (heroCompactH - dp(8)) : (heroExpandedH - dp(14));
+        final int curTop = (rowsScroll != null && rowsScroll.getLayoutParams() instanceof FrameLayout.LayoutParams)
+                ? ((FrameLayout.LayoutParams) rowsScroll.getLayoutParams()).topMargin
+                : (compact ? (heroExpandedH - dp(14)) : (heroCompactH - dp(8)));
+
+        if (heroStage != null && heroStage.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) heroStage.getLayoutParams();
+            slp.height = targetStageH;
+            heroStage.setLayoutParams(slp);
+        }
+
+        if (heroImgClip != null && heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) heroImgClip.getLayoutParams();
+            if (compact) {
+                int spotW = Math.min(Math.round(screenWidthPx * 0.72f), Math.round(heroCompactH * 16f / 9f));
+                clp.width = spotW;
+                clp.height = heroCompactH;
+                clp.gravity = Gravity.TOP | Gravity.END;
+                if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.VISIBLE);
+                if (heroBotFeather != null && heroBotFeather.getLayoutParams() != null) {
+                    heroBotFeather.getLayoutParams().height = dp(76);
+                    heroBotFeather.requestLayout();
+                }
+            } else {
+                clp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                clp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                clp.gravity = Gravity.TOP | Gravity.END;
+                if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.GONE);
+                if (heroBotFeather != null && heroBotFeather.getLayoutParams() != null) {
+                    heroBotFeather.getLayoutParams().height = dp(148);
+                    heroBotFeather.requestLayout();
+                }
+            }
+            heroImgClip.setLayoutParams(clp);
+        }
 
         if (compact) {
+            justLeftHero = true;
             handler.removeCallbacks(autoCarouselTick);
+            if (ivHeroBg != null) { ivHeroBg.animate().cancel(); ivHeroBg.setScaleX(1.0f); ivHeroBg.setScaleY(1.0f); }
+            if (ivHeroBgB != null) { ivHeroBgB.animate().cancel(); ivHeroBgB.setScaleX(1.0f); ivHeroBgB.setScaleY(1.0f); }
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.GONE);
             if (dotsRow != null) dotsRow.setVisibility(View.GONE);
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
-            if (heroInfoBox != null) heroInfoBox.setPadding(dp(40), dp(12), dp(36), dp(14));
-            if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
-                ivHeroLogo.getLayoutParams().width = dp(340);
-                ivHeroLogo.getLayoutParams().height = dp(82);
-                ivHeroLogo.requestLayout();
+            if (heroInfoBox != null && heroInfoBox.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams ilp = (FrameLayout.LayoutParams) heroInfoBox.getLayoutParams();
+                ilp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                ilp.gravity = Gravity.BOTTOM;
+                heroInfoBox.setLayoutParams(ilp);
+                heroInfoBox.setGravity(Gravity.BOTTOM);
+                heroInfoBox.setPadding(dp(82), dp(8), dp(36), dp(12));
+            }
+            if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) ivHeroLogo.getLayoutParams();
+                llp.width = dp(324);
+                llp.height = dp(84);
+                llp.bottomMargin = dp(24);
+                ivHeroLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                ivHeroLogo.setLayoutParams(llp);
+            }
+            if (tvHeroTitle != null && tvHeroTitle.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams tlp = (LinearLayout.LayoutParams) tvHeroTitle.getLayoutParams();
+                tlp.bottomMargin = dp(14);
+                tvHeroTitle.setTextSize(28f);
+                tvHeroTitle.setLayoutParams(tlp);
             }
         } else {
+            justLeftHero = false;
+            stageShowingStreamingBrand = false;
+            activeStreamingBrandKey = null;
+            if (rowsScroll != null) rowsScroll.setBackgroundColor(Color.parseColor("#05070C"));
+            if (heroInfoBox != null) heroInfoBox.setVisibility(View.VISIBLE);
+            if (heroLeftGrad != null) heroLeftGrad.setVisibility(View.VISIBLE);
+            if (heroBotGrad != null && heroBotGrad.getLayoutParams() != null) {
+                heroBotGrad.getLayoutParams().height = Math.round(heroCompactH * 0.48f);
+                heroBotGrad.requestLayout();
+            }
+            if (pendingStagePreview != null) {
+                handler.removeCallbacks(pendingStagePreview);
+                pendingStagePreview = null;
+            }
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.VISIBLE);
             if (dotsRow != null) dotsRow.setVisibility(View.VISIBLE);
-            if (tvHeroOverview != null) tvHeroOverview.setMaxLines(3);
-            if (heroInfoBox != null) heroInfoBox.setPadding(dp(40), dp(20), dp(36), dp(22));
-            if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
-                ivHeroLogo.getLayoutParams().width = dp(440);
-                ivHeroLogo.getLayoutParams().height = dp(104);
-                ivHeroLogo.requestLayout();
+            if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
+            if (heroInfoBox != null && heroInfoBox.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams ilp = (FrameLayout.LayoutParams) heroInfoBox.getLayoutParams();
+                ilp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                ilp.gravity = Gravity.BOTTOM;
+                heroInfoBox.setLayoutParams(ilp);
+                heroInfoBox.setGravity(Gravity.BOTTOM);
+                heroInfoBox.setPadding(dp(82), dp(20), dp(36), dp(22));
+            }
+            if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) ivHeroLogo.getLayoutParams();
+                llp.width = dp(316);
+                llp.height = dp(78);
+                llp.bottomMargin = dp(10);
+                ivHeroLogo.setScaleType(ImageView.ScaleType.FIT_START);
+                ivHeroLogo.setLayoutParams(llp);
+            }
+            if (tvHeroTitle != null && tvHeroTitle.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams tlp = (LinearLayout.LayoutParams) tvHeroTitle.getLayoutParams();
+                tlp.bottomMargin = dp(4);
+                tvHeroTitle.setTextSize(26f);
+                tvHeroTitle.setLayoutParams(tlp);
             }
             velvetScrollV(0);
             if (!heroItems.isEmpty()) {
@@ -784,41 +940,34 @@ public class ProCinemaHomeHelper {
             }
         }
 
-        final int fullW = Math.max(dp(400), screenWidthPx - dp(68));
-        final int compactW = Math.round(fullW * 0.76f);
-        final int startW = (heroImgClip != null && heroImgClip.getWidth() > 0) ? heroImgClip.getWidth() : (compact ? fullW : compactW);
-        final int endW = compact ? compactW : fullW;
-        if (heroImgClip != null && heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-            ((FrameLayout.LayoutParams) heroImgClip.getLayoutParams()).gravity = Gravity.END;
+        if (rowsScroll != null && rowsScroll.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams rlp = (FrameLayout.LayoutParams) rowsScroll.getLayoutParams();
+            rlp.topMargin = targetTop;
+            rowsScroll.setLayoutParams(rlp);
+            float startTy = curTop - targetTop;
+            rowsScroll.animate().cancel();
+            rowsScroll.setTranslationY(startTy);
+            rowsScroll.animate().translationY(0f).setDuration(220L).setInterpolator(smoothInterp).start();
         }
-
-        stageHeightAnim = ValueAnimator.ofFloat(0f, 1f);
-        stageHeightAnim.setDuration(340L);
-        stageHeightAnim.setInterpolator(smoothInterp);
-        stageHeightAnim.addUpdateListener(anim -> {
-            float f = (float) anim.getAnimatedValue();
-            int valH = Math.round(curH + (targetH - curH) * f);
-            int valW = Math.round(startW + (endW - startW) * f);
-            if (heroStage != null && heroStage.getLayoutParams() != null) {
-                heroStage.getLayoutParams().height = valH;
-                heroStage.requestLayout();
-            }
-            if (heroImgClip != null && heroImgClip.getLayoutParams() != null) {
-                heroImgClip.getLayoutParams().width = valW;
-                heroImgClip.requestLayout();
-            }
-            if (rowsScroll != null && rowsScroll.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                ((FrameLayout.LayoutParams) rowsScroll.getLayoutParams()).topMargin = valH - dp(8);
-                rowsScroll.requestLayout();
-            }
-        });
-        stageHeightAnim.start();
     }
 
     private void focusFirstShelfCard() {
         List<View> shelves = getOrderedVisibleShelves();
-        if (!shelves.isEmpty() && focusFirstCardOfShelf(shelves.get(0))) {
-            setStageCompact(true);
+        if (shelves.isEmpty()) return;
+        final View firstShelf = shelves.get(0);
+        userNavigatedRows = true;
+        if (rowsScroll != null) {
+            rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            rowsScroll.scrollTo(0, 0);
+        }
+        setStageCompact(true);
+        focusFirstCardOfShelf(firstShelf);
+        if (rowsScroll != null) {
+            rowsScroll.post(() -> {
+                if (!act.isFinishing() && !act.isDestroyed() && rowsScroll != null) {
+                    rowsScroll.scrollTo(0, 0);
+                }
+            });
         }
     }
 
@@ -826,8 +975,68 @@ public class ProCinemaHomeHelper {
         return stageCompact;
     }
 
+    public boolean isHeroFocused() {
+        return (btnHeroPlay != null && btnHeroPlay.hasFocus())
+                || (btnHeroDetails != null && btnHeroDetails.hasFocus());
+    }
+
+    public boolean isRowsFocused() {
+        return rowsScroll != null && rowsScroll.hasFocus();
+    }
+
+    public void ensureHeroFocusIfAtTop() {
+        if (act.isFinishing() || act.isDestroyed()) return;
+        if (stageCompact || userNavigatedRows) return;
+        if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) return;
+        if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) return;
+        if (isRowsFocused() || isHeroFocused()) return;
+        if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (rowsScroll != null) rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        if (btnHeroPlay != null && btnHeroPlay.getVisibility() == View.VISIBLE) {
+            btnHeroPlay.post(() -> {
+                if (!act.isFinishing() && !act.isDestroyed() && !stageCompact && !userNavigatedRows
+                        && !isRowsFocused() && !isHeroFocused() && btnHeroPlay != null) {
+                    btnHeroPlay.requestFocus();
+                }
+            });
+        }
+    }
+
+    public boolean handleHeroKeyWhenFocusLost(int keyCode) {
+        if (stageCompact || userNavigatedRows || isRowsFocused()) return false;
+        if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) return false;
+        if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) return false;
+        if (btnHeroPlay != null && btnHeroPlay.getVisibility() == View.VISIBLE) {
+            if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            btnHeroPlay.requestFocus();
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (heroItems.size() > 1) stepHero(1);
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+            if (heroItems.size() > 1 && heroIdx > 0) {
+                stepHero(-1);
+                return true;
+            }
+            if (cb != null) cb.onFocusSidebar();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            focusFirstShelfCard();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            return true;
+        }
+        return false;
+    }
+
     public void expandHeroAndFocusPlay() {
         userNavigatedRows = false;
+        if (rowsScroll != null) {
+            rowsScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
         setStageCompact(false);
         velvetScrollV(0);
         if (btnHeroPlay != null) {
@@ -896,25 +1105,178 @@ public class ProCinemaHomeHelper {
     }
 
     private void previewItemOnStage(final CatalogDb.Item it, final List<CatalogDb.Item> rowItems, final int idx) {
+        final boolean leavingHero = !stageCompact || justLeftHero;
         setStageCompact(true);
-        if (it == null || it.type == 0) return;
+        justLeftHero = false;
+        if (it == null || it.type == 0) {
+            if (stageShowingStreamingBrand) {
+                stageShowingStreamingBrand = false;
+                activeStreamingBrandKey = null;
+                setHeroImgClipFullBleed(false);
+            }
+            return;
+        }
+        // Pré-aquecimento imediato (fora do debounce!): aquece o item atual + próximos 3-4 à frente e 1 atrás na TMDB
+        prefetchStageForItem(it);
+        if (rowItems != null) {
+            int ahead = AppExecutors.isLowMemoryDevice() ? 3 : 4;
+            for (int k = 1; k <= ahead; k++) {
+                if (idx + k < rowItems.size()) prefetchStageForItem(rowItems.get(idx + k));
+            }
+            if (idx - 1 >= 0 && idx - 1 < rowItems.size()) {
+                prefetchStageForItem(rowItems.get(idx - 1));
+            }
+        }
         if (pendingStagePreview != null) handler.removeCallbacks(pendingStagePreview);
         pendingStagePreview = () -> {
             if (act.isFinishing() || act.isDestroyed()) return;
             bindStageVisual(it, true, null);
-            if (rowItems != null) {
-                int ahead = AppExecutors.isLowMemoryDevice() ? 2 : 3;
-                for (int k = 1; k <= ahead; k++) {
-                    if (idx + k < rowItems.size()) prefetchStageForItem(rowItems.get(idx + k));
-                }
-                if (idx - 1 >= 0) prefetchStageForItem(rowItems.get(idx - 1));
+        };
+        if (leavingHero) {
+            // Troca imediata (0ms) ao sair do Hero principal para a primeira fileira — elimina o flash do banner antigo
+            pendingStagePreview.run();
+        } else {
+            handler.postDelayed(pendingStagePreview, 110L);
+        }
+    }
+
+    private void setHeroImgClipFullBleed(boolean fullBleed) {
+        if (heroImgClip == null || !(heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+        final boolean isStreamingShowcase = fullBleed && stageCompact;
+        final int streamStageH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.65f);
+
+        if (heroStage != null && heroStage.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) heroStage.getLayoutParams();
+            int wantStageH = isStreamingShowcase ? streamStageH : (stageCompact ? heroCompactH : heroExpandedH);
+            if (slp.height != wantStageH) {
+                slp.height = wantStageH;
+                heroStage.setLayoutParams(slp);
+            }
+        }
+
+        if (rowsScroll != null) {
+            rowsScroll.setBackgroundColor(isStreamingShowcase ? Color.TRANSPARENT : Color.parseColor("#05070C"));
+        }
+
+        FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) heroImgClip.getLayoutParams();
+        if (fullBleed || !stageCompact) {
+            clp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            clp.height = isStreamingShowcase ? streamStageH : (stageCompact ? heroCompactH : ViewGroup.LayoutParams.MATCH_PARENT);
+            clp.gravity = Gravity.TOP | Gravity.END;
+            if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.GONE);
+        } else {
+            int spotW = Math.min(Math.round(screenWidthPx * 0.72f), Math.round(heroCompactH * 16f / 9f));
+            clp.width = spotW;
+            clp.height = heroCompactH;
+            clp.gravity = Gravity.TOP | Gravity.END;
+            if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.VISIBLE);
+        }
+        heroImgClip.setLayoutParams(clp);
+
+        // No modo Streaming Hub: arte Full HD estende suavemente por trás do título "Serviços de Streaming" até o meio dos cards com fusão orgânica!
+        if (heroInfoBox != null) {
+            heroInfoBox.setVisibility(isStreamingShowcase ? View.GONE : View.VISIBLE);
+        }
+        if (heroLeftGrad != null) {
+            heroLeftGrad.setVisibility(isStreamingShowcase ? View.GONE : View.VISIBLE);
+        }
+        if (heroBotFeather != null && heroBotFeather.getLayoutParams() != null) {
+            heroBotFeather.getLayoutParams().height = isStreamingShowcase ? dp(115) : (stageCompact ? dp(76) : dp(148));
+            heroBotFeather.requestLayout();
+        }
+        if (heroBotGrad != null && heroBotGrad.getLayoutParams() != null) {
+            heroBotGrad.getLayoutParams().height = isStreamingShowcase
+                    ? Math.round(streamStageH * 0.44f)
+                    : Math.round(heroCompactH * 0.48f);
+            heroBotGrad.requestLayout();
+        }
+    }
+
+    private void fadeOutStaleStageBackdrop() {
+        if (ivHeroBg != null && ivHeroBg.getAlpha() > 0.02f) {
+            ivHeroBg.animate().cancel();
+            ivHeroBg.animate().alpha(0f).setDuration(90L).start();
+        }
+        if (ivHeroBgB != null && ivHeroBgB.getAlpha() > 0.02f) {
+            ivHeroBgB.animate().cancel();
+            ivHeroBgB.animate().alpha(0f).setDuration(90L).start();
+        }
+    }
+
+    private void previewStreamingOnStage(final int heroResId, final int brandColor) {
+        if (act.isFinishing() || act.isDestroyed()) return;
+        if (pendingStagePreview != null) {
+            handler.removeCallbacks(pendingStagePreview);
+            pendingStagePreview = null;
+        }
+        setStageCompact(true);
+        justLeftHero = false;
+        activeStagePreviewItem = null;
+        stageShowingStreamingBrand = true;
+        final String brandKey = "brand_hero_" + heroResId;
+        if (brandKey.equals(activeStreamingBrandKey)) return;
+        activeStreamingBrandKey = brandKey;
+
+        // Preenche 100% da área superior com a arte limpa do streaming (sem nome/legenda à esquerda e sombra inferior rebaixada)
+        setHeroImgClipFullBleed(true);
+        animateAmbientGlowTo(brandColor);
+
+        final int mySeq = ++stageSwapSeq;
+        final Runnable applyBrandBmp = () -> {
+            if (mySeq != stageSwapSeq || act.isFinishing() || act.isDestroyed()) return;
+            Bitmap bmp = HD_CACHE.get(brandKey);
+            if (bmp == null || bmp.isRecycled()) return;
+            final ImageView incoming = heroBgUseB ? ivHeroBgB : ivHeroBg;
+            final ImageView outgoing = heroBgUseB ? ivHeroBg : ivHeroBgB;
+            heroBgUseB = !heroBgUseB;
+
+            incoming.animate().cancel();
+            incoming.setImageBitmap(bmp);
+            incoming.setScaleX(1.0f);
+            incoming.setScaleY(1.0f);
+            incoming.setAlpha(0f);
+            incoming.bringToFront();
+
+            ObjectAnimator hFade = ObjectAnimator.ofFloat(incoming, "alpha", 0f, 0.98f);
+            hFade.setDuration(240L);
+            hFade.setInterpolator(smoothInterp);
+            hFade.start();
+            if (outgoing != null && outgoing != incoming) {
+                outgoing.animate().cancel();
+                ObjectAnimator oFade = ObjectAnimator.ofFloat(outgoing, "alpha", outgoing.getAlpha(), 0f);
+                oFade.setDuration(200L);
+                oFade.setInterpolator(smoothInterp);
+                oFade.start();
             }
         };
-        handler.postDelayed(pendingStagePreview, 125L);
+
+        Bitmap cached = HD_CACHE.get(brandKey);
+        if (cached != null && !cached.isRecycled()) {
+            applyBrandBmp.run();
+            return;
+        }
+        if (!HD_IN_FLIGHT.add(brandKey)) return;
+        AppExecutors.io(() -> {
+            try {
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inPreferredConfig = AppExecutors.isLowMemoryDevice()
+                        ? Bitmap.Config.RGB_565
+                        : Bitmap.Config.ARGB_8888;
+                opts.inScaled = false;
+                Bitmap bmp = BitmapFactory.decodeResource(act.getResources(), heroResId, opts);
+                if (bmp != null) {
+                    HD_CACHE.put(brandKey, bmp);
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                HD_IN_FLIGHT.remove(brandKey);
+            }
+            MAIN_H.post(applyBrandBmp);
+        });
     }
 
     private void prefetchStageForItem(final CatalogDb.Item it) {
-        if (it == null || it.type == 0 || act.isFinishing() || act.isDestroyed()) return;
+        if (it == null || it.type == 0 || act.isFinishing() || act.isDestroyed() || CatalogDb.isPlaybackActive()) return;
         final String cn = CatalogDb.stripYear2000(
                 it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
         TmdbClient.prefetchTitleLogoAsync(act, it.type, cn, it.grp);
@@ -933,7 +1295,7 @@ public class ProCinemaHomeHelper {
             return;
         }
         final int mySeq = ++stageSwapSeq;
-        final String hdUrl = backdropUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
+        final String hdUrl = backdropUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280").replace("/t/p/w300", "/t/p/w1280");
 
         final Runnable applyBmp = () -> {
             if (mySeq != stageSwapSeq || act.isFinishing() || act.isDestroyed()) return;
@@ -949,26 +1311,34 @@ public class ProCinemaHomeHelper {
             updateAmbientGlowFromBitmap(hdUrl, bmp);
             incoming.animate().cancel();
             incoming.setImageBitmap(bmp);
-            incoming.setScaleX(1.0f);
-            incoming.setScaleY(1.0f);
-            incoming.setAlpha(animate ? 0f : 0.94f);
+            incoming.setScaleX(!stageCompact && animate ? 1.045f : 1.0f);
+            incoming.setScaleY(!stageCompact && animate ? 1.045f : 1.0f);
+            incoming.setAlpha(animate ? 0f : 0.96f);
             incoming.bringToFront();
 
             if (animate) {
-                // Crossfade simultâneo e orgânico (sem salto nem efeito brusco depois que carrega!)
-                ObjectAnimator hFade = ObjectAnimator.ofFloat(incoming, "alpha", 0f, 0.92f);
-                hFade.setDuration(520L);
+                // Efeito Cinema 100% GPU: crossfade sedoso + acomodação sutil de lente (1.045 -> 1.00) sem pesar na RAM
+                long inDur = stageCompact ? 240L : 540L;
+                long outDur = stageCompact ? 200L : 500L;
+                ObjectAnimator hFade = ObjectAnimator.ofFloat(incoming, "alpha", 0f, 0.96f);
+                hFade.setDuration(inDur);
                 hFade.setInterpolator(smoothInterp);
                 hFade.start();
                 if (outgoing != null && outgoing != incoming) {
                     outgoing.animate().cancel();
                     ObjectAnimator oFade = ObjectAnimator.ofFloat(outgoing, "alpha", outgoing.getAlpha(), 0f);
-                    oFade.setDuration(520L);
+                    oFade.setDuration(outDur);
                     oFade.setInterpolator(smoothInterp);
                     oFade.start();
                 }
                 if (!stageCompact) {
-                    incoming.animate().scaleX(1.035f).scaleY(1.035f).setDuration(14000L).start();
+                    incoming.animate().scaleX(1.0f).scaleY(1.0f)
+                            .setDuration(900L).setInterpolator(smoothInterp)
+                            .withEndAction(() -> {
+                                if (!stageCompact && !act.isFinishing() && !act.isDestroyed()) {
+                                    incoming.animate().scaleX(1.028f).scaleY(1.028f).setDuration(11000L).start();
+                                }
+                            }).start();
                 }
             } else {
                 if (outgoing != null && outgoing != incoming) {
@@ -976,7 +1346,7 @@ public class ProCinemaHomeHelper {
                     outgoing.setAlpha(0f);
                 }
                 if (!stageCompact) {
-                    incoming.animate().scaleX(1.035f).scaleY(1.035f).setDuration(14000L).start();
+                    incoming.animate().scaleX(1.028f).scaleY(1.028f).setDuration(11000L).start();
                 }
             }
             if (onReady != null) onReady.run();
@@ -1068,7 +1438,7 @@ public class ProCinemaHomeHelper {
         center.addView(brand);
 
         tvSyncTitle = new TextView(act);
-        tvSyncTitle.setText("Baixando seu catálogo");
+        tvSyncTitle.setText("Preparando sua conta");
         tvSyncTitle.setTextColor(Color.parseColor("#F8FAFC"));
         tvSyncTitle.setTextSize(26f);
         tvSyncTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -1076,7 +1446,7 @@ public class ProCinemaHomeHelper {
         center.addView(tvSyncTitle);
 
         tvSyncSub = new TextView(act);
-        tvSyncSub.setText("Preparo único do primeiro acesso. Aguarde enquanto organizamos tudo para você.");
+        tvSyncSub.setText("Configurando seu perfil pela primeira vez. Aguarde enquanto organizamos tudo para você.");
         tvSyncSub.setTextColor(Color.parseColor("#94A3B8"));
         tvSyncSub.setTextSize(13.5f);
         tvSyncSub.setGravity(Gravity.CENTER);
@@ -1111,7 +1481,7 @@ public class ProCinemaHomeHelper {
         metaRow.setGravity(Gravity.CENTER_VERTICAL);
 
         tvSyncCountsLine = new TextView(act);
-        tvSyncCountsLine.setText("Conectando ao catálogo...");
+        tvSyncCountsLine.setText("Organizando seu perfil...");
         tvSyncCountsLine.setTextColor(Color.parseColor("#64748B"));
         tvSyncCountsLine.setTextSize(12f);
         metaRow.addView(tvSyncCountsLine, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1167,12 +1537,41 @@ public class ProCinemaHomeHelper {
     private void finishOnboardingToHome() {
         handler.removeCallbacks(syncTipTick);
         if (cb != null) cb.onSyncLockChanged(false);
+        final Runnable unlockContentAndFocus = () -> {
+            if (act.isFinishing() || act.isDestroyed()) return;
+            if (initialLoaderOverlay != null && initialLoaderOverlay.getVisibility() == View.VISIBLE) {
+                initialLoaderOverlay.animate().cancel();
+                initialLoaderOverlay.setVisibility(View.GONE);
+                initialLoaderOverlay.setAlpha(1f);
+            }
+            initialRevealDone = true;
+            minLoaderUntilMs = 0L;
+            if (rootStage != null) rootStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            if (heroStage != null) heroStage.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            if (rowsScroll != null) {
+                rowsScroll.setDescendantFocusability(stageCompact
+                        ? ViewGroup.FOCUS_AFTER_DESCENDANTS
+                        : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            }
+            if (btnHeroPlay != null && btnHeroPlay.getVisibility() == View.VISIBLE) {
+                btnHeroPlay.post(() -> {
+                    if (!act.isFinishing() && !act.isDestroyed()) {
+                        btnHeroPlay.requestFocus();
+                    }
+                });
+            } else {
+                ensureHeroFocusIfAtTop();
+            }
+        };
         if (syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
+            syncOverlay.animate().cancel();
             syncOverlay.animate().alpha(0f).setDuration(420L).setInterpolator(smoothInterp).withEndAction(() -> {
                 syncOverlay.setVisibility(View.GONE);
                 syncOverlay.setAlpha(1f);
-                if (btnHeroPlay != null) btnHeroPlay.requestFocus();
+                unlockContentAndFocus.run();
             }).start();
+        } else {
+            unlockContentAndFocus.run();
         }
     }
 
@@ -1194,14 +1593,20 @@ public class ProCinemaHomeHelper {
             handler.removeCallbacks(pendingStagePreview);
             pendingStagePreview = null;
         }
+        handler.removeCallbacks(autoCarouselTick);
+        handler.removeCallbacks(lazyScrollFlush);
+        handler.removeCallbacks(delayedRevealTick);
         pendingLazyRows.clear();
         lastFocusedContentView = null;
+        activeHeroItem = null;
         currentMode = mode;
         userNavigatedRows = false;
         if (rowsScroll != null) rowsScroll.scrollTo(0, 0);
-        if (!modeWarmLoaded[mode]) {
-            showPatientLoader("Carregando catálogo...");
-        }
+        String tabMsg = (mode == MODE_MOVIES) ? "Abrindo Filmes..."
+                : (mode == MODE_SERIES) ? "Abrindo Séries..."
+                : "Abrindo Início...";
+        long minTabMs = modeWarmLoaded[mode] ? 240L : 700L;
+        showPatientLoader(tabMsg, minTabMs);
         loadRowsAsync();
     }
 
@@ -1223,7 +1628,7 @@ public class ProCinemaHomeHelper {
      * preservando login, favoritos e histórico de onde parou.
      */
     public static void forceFullCatalogReload(final Activity act, final String reasonToast) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (!SurubimTvApp.isActivityInForeground(act)) return;
         silentShadowRunning = false;
         final android.content.Context appCtx = act.getApplicationContext();
         if (reasonToast != null && !reasonToast.isEmpty()) {
@@ -1242,7 +1647,7 @@ public class ProCinemaHomeHelper {
                 CatalogDb.get(appCtx).clearItemsOnly();
             } catch (Exception ignored) {}
             new Handler(Looper.getMainLooper()).post(() -> {
-                if (act.isFinishing() || act.isDestroyed()) return;
+                if (!SurubimTvApp.isActivityInForeground(act)) return;
                 android.content.Intent i = new android.content.Intent(act, HomeActivity.class);
                 i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
                 act.startActivity(i);
@@ -1251,37 +1656,69 @@ public class ProCinemaHomeHelper {
         });
     }
 
+    private static volatile boolean pendingAutoCatalogUpdate = false;
+    private static final Handler AUTO_CAT_HANDLER = new Handler(Looper.getMainLooper());
+    private static Runnable pendingAutoCatTask = null;
+
+    public static boolean hasPendingAutoCatalogUpdate() {
+        return pendingAutoCatalogUpdate;
+    }
+
+    public static void scheduleAutoSilentCatalogUpdate(final Activity act, long delayMs) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        pendingAutoCatalogUpdate = true;
+        if (silentShadowRunning || CatalogDb.isPlaybackActive()) return;
+        if (pendingAutoCatTask != null) AUTO_CAT_HANDLER.removeCallbacks(pendingAutoCatTask);
+        final java.lang.ref.WeakReference<Activity> ref = new java.lang.ref.WeakReference<>(act);
+        pendingAutoCatTask = () -> {
+            Activity a = ref.get();
+            if (a == null || a.isFinishing() || a.isDestroyed()) return;
+            if (CatalogDb.isPlaybackActive() || silentShadowRunning) return;
+            if (!SurubimTvApp.isActivityInForeground(a)) return;
+            startSilentCatalogUpdate(a, false);
+        };
+        AUTO_CAT_HANDLER.postDelayed(pendingAutoCatTask, Math.max(2000L, delayMs));
+    }
+
     public static void startSilentCatalogUpdate(final Activity act, final boolean manual) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (!manual && CatalogDb.isPlaybackActive()) {
+            pendingAutoCatalogUpdate = true;
+            return;
+        }
         if (silentShadowRunning) {
             if (manual) Toast.makeText(act, "Atualização do catálogo já está rodando em segundo plano.", Toast.LENGTH_SHORT).show();
             return;
         }
         final SharedPreferences sp = ApiClient.prefs(act);
         long now = System.currentTimeMillis();
-        if (!manual && (now - sp.getLong("cat_silent_chk", 0L)) < 30L * 60L * 1000L) return;
+        if (!manual && !pendingAutoCatalogUpdate && (now - sp.getLong("cat_silent_chk", 0L)) < 30L * 60L * 1000L) return;
 
         final String tok = sp.getString("token", "");
         if (tok == null || tok.isEmpty()) return;
 
         silentShadowRunning = true;
         if (manual) {
-            Toast.makeText(act, "Atualizando catálogo em segundo plano — pode continuar assistindo!", Toast.LENGTH_LONG).show();
+            Toast.makeText(act, "Atualizando catálogo em segundo plano — pode continuar navegando!", Toast.LENGTH_LONG).show();
         }
         final Handler mainH = new Handler(Looper.getMainLooper());
         Thread t = new Thread(() -> {
             try {
+                if (!manual && CatalogDb.isPlaybackActive()) {
+                    pendingAutoCatalogUpdate = true;
+                    return;
+                }
                 ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
                 if (res.code != 200 || res.json == null) {
                     if (manual) mainH.post(() -> Toast.makeText(act, "Não foi possível verificar o catálogo agora.", Toast.LENGTH_SHORT).show());
                     return;
                 }
-                sp.edit().putLong("cat_silent_chk", System.currentTimeMillis()).apply();
                 String remotePkgId = res.json.optString("package_id", "").trim();
                 String localPkgId = sp.getString("package_id", "").trim();
                 if (!remotePkgId.isEmpty() && !"null".equals(remotePkgId)) {
                     if (!localPkgId.isEmpty() && !remotePkgId.equals(localPkgId)) {
                         sp.edit().putString("package_id", remotePkgId).apply();
+                        pendingAutoCatalogUpdate = false;
                         mainH.post(() -> forceFullCatalogReload(act, "Nova lista detectada — atualizando catálogo completo…"));
                         return;
                     }
@@ -1292,25 +1729,39 @@ public class ProCinemaHomeHelper {
                 int remoteVer = res.json.optInt("version", 0);
                 int localVer = sp.getInt("version", 0);
                 if (!manual && remoteVer > 0 && remoteVer <= localVer) {
+                    pendingAutoCatalogUpdate = false;
+                    sp.edit().putLong("cat_silent_chk", System.currentTimeMillis()).apply();
                     return; // Já está na última versão do catálogo!
+                }
+                if (!manual && CatalogDb.isPlaybackActive()) {
+                    pendingAutoCatalogUpdate = true;
+                    return;
                 }
                 JSONObject cat = res.json.getJSONObject("catalog");
                 String url = cat.getString("url");
                 long sz = cat.optLong("size", 0L);
 
                 CatalogDb.get(act).importAllInBackgroundShadow(url, sz, null);
+                pendingAutoCatalogUpdate = false;
                 sp.edit()
                         .putBoolean("loaded_0", true)
                         .putBoolean("loaded_1", true)
                         .putBoolean("loaded_2", true)
+                        .putLong("cat_silent_chk", System.currentTimeMillis())
                         .putInt("version", remoteVer > 0 ? remoteVer : (localVer + 1))
                         .apply();
-                mainH.post(() -> {
-                    if (!act.isFinishing() && !act.isDestroyed()) {
-                        Toast.makeText(act, "Catálogo atualizado em segundo plano!", Toast.LENGTH_LONG).show();
-                    }
-                });
+                if (manual) {
+                    mainH.post(() -> {
+                        if (!act.isFinishing() && !act.isDestroyed()) {
+                            Toast.makeText(act, "Catálogo atualizado em segundo plano!", Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            } catch (CatalogDb.PlaybackPauseException paused) {
+                // Pausado imediatamente porque o usuário abriu o Player — retoma automaticamente ao voltar para a Home
+                pendingAutoCatalogUpdate = true;
             } catch (Exception e) {
+                sp.edit().putLong("cat_silent_chk", System.currentTimeMillis()).apply();
                 if (manual) {
                     mainH.post(() -> {
                         if (!act.isFinishing() && !act.isDestroyed()) {
@@ -1322,7 +1773,7 @@ public class ProCinemaHomeHelper {
                 silentShadowRunning = false;
             }
         }, "SurubimShadowSync");
-        t.setPriority(Thread.MIN_PRIORITY + 1);
+        t.setPriority(Thread.MIN_PRIORITY);
         t.setDaemon(true);
         t.start();
     }
@@ -1336,16 +1787,30 @@ public class ProCinemaHomeHelper {
 
     private static Bitmap decodeHdBytes(byte[] data) {
         if (data == null || data.length < 32) return null;
-        BitmapFactory.Options o = new BitmapFactory.Options();
-        o.inJustDecodeBounds = true;
-        BitmapFactory.decodeByteArray(data, 0, data.length, o);
-        if (o.outWidth <= 0 || o.outHeight <= 0) return null;
-        int inSample = 1;
-        while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
-        BitmapFactory.Options o2 = new BitmapFactory.Options();
-        o2.inSampleSize = inSample;
-        o2.inPreferredConfig = Bitmap.Config.RGB_565;
-        return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            int inSample = 1;
+            while ((o.outWidth / inSample) > 1280 || (o.outHeight / inSample) > 720) inSample *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = inSample;
+            o2.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
+        } catch (OutOfMemoryError oom) {
+            HD_CACHE.evictAll();
+            try {
+                BitmapFactory.Options o3 = new BitmapFactory.Options();
+                o3.inSampleSize = 2;
+                o3.inPreferredConfig = Bitmap.Config.RGB_565;
+                return BitmapFactory.decodeByteArray(data, 0, data.length, o3);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static Bitmap readHdFromDisk(android.content.Context ctx, String hdUrl) {
@@ -1359,7 +1824,7 @@ public class ProCinemaHomeHelper {
                 while (off < data.length && (n = fis.read(data, off, data.length - off)) > 0) off += n;
             }
             return decodeHdBytes(data);
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             return null;
         }
     }
@@ -1403,7 +1868,7 @@ public class ProCinemaHomeHelper {
             if (onLoaded != null) onLoaded.run();
             return;
         }
-        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
+        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280").replace("/t/p/w300", "/t/p/w1280");
         target.setTag(hdUrl);
 
         Bitmap cached = HD_CACHE.get(hdUrl);
@@ -1512,7 +1977,7 @@ public class ProCinemaHomeHelper {
         while ((o.outWidth / inSample) > maxW || (o.outHeight / inSample) > maxH) inSample *= 2;
         BitmapFactory.Options o2 = new BitmapFactory.Options();
         o2.inSampleSize = inSample;
-        o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        o2.inPreferredConfig = Bitmap.Config.RGB_565;
         return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
     }
 
@@ -1644,19 +2109,26 @@ public class ProCinemaHomeHelper {
                                           final List<CatalogDb.Item> cw,
                                           final List<CatalogDb.Item> movies,
                                           final List<CatalogDb.Item> series,
+                                          final List<List<CatalogDb.Item>> extraRows,
                                           final int myEpoch) {
-        // Fila enxuta e cadenciada (~350ms entre itens) durante a abertura de 10s:
-        // aquece Hero em HD (w1280) + logos transparentes sem competir com as fileiras abaixo!
+        // Pré-aquecimento completo: aquece Hero, Continuar, Filmes, Séries E os primeiros 4 cards de CADA fileira abaixo!
         final List<CatalogDb.Item> queue = new ArrayList<>();
         final LinkedHashSet<String> seen = new LinkedHashSet<>();
-        addPreloadSlice(queue, seen, featured, 4);
-        addPreloadSlice(queue, seen, cw, 2);
+        addPreloadSlice(queue, seen, featured, 8);
+        addPreloadSlice(queue, seen, cw, 5);
+        addPreloadSlice(queue, seen, movies, 8);
+        addPreloadSlice(queue, seen, series, 8);
+        if (extraRows != null) {
+            for (List<CatalogDb.Item> er : extraRows) {
+                addPreloadSlice(queue, seen, er, 4);
+            }
+        }
         if (queue.isEmpty()) return;
         for (int i = 0; i < queue.size(); i++) {
             final CatalogDb.Item it = queue.get(i);
-            final long delayMs = 350L * i;
+            final long delayMs = 90L * i;
             handler.postDelayed(() -> {
-                if (loadEpoch != myEpoch || act.isFinishing() || act.isDestroyed()) return;
+                if (loadEpoch != myEpoch || act.isFinishing() || act.isDestroyed() || CatalogDb.isPlaybackActive()) return;
                 prefetchStageForItem(it);
             }, delayMs);
         }
@@ -1676,7 +2148,7 @@ public class ProCinemaHomeHelper {
 
     private void prefetchHdIntoCache(final String rawUrl) {
         if (rawUrl == null || rawUrl.isEmpty()) return;
-        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280");
+        final String hdUrl = rawUrl.replace("/t/p/w780", "/t/p/w1280").replace("/t/p/w500", "/t/p/w1280").replace("/t/p/w300", "/t/p/w1280");
         if (HD_CACHE.get(hdUrl) != null) return;
         if (!HD_IN_FLIGHT.add(hdUrl)) return;
         AppExecutors.io(() -> {
@@ -1727,6 +2199,14 @@ public class ProCinemaHomeHelper {
             R.drawable.brand_netflix, R.drawable.brand_prime, R.drawable.brand_disney, R.drawable.brand_hbomax,
             R.drawable.brand_appletv, R.drawable.brand_paramount, R.drawable.brand_globoplay, R.drawable.brand_crunchyroll
         };
+        final int[] heroDrawables = {
+            R.drawable.hero_brand_netflix, R.drawable.hero_brand_prime, R.drawable.hero_brand_disney, R.drawable.hero_brand_hbomax,
+            R.drawable.hero_brand_appletv, R.drawable.hero_brand_paramount, R.drawable.hero_brand_globoplay, R.drawable.hero_brand_crunchyroll
+        };
+        final int[] brandColors = {
+            Color.parseColor("#E50914"), Color.parseColor("#00A8E1"), Color.parseColor("#0063E5"), Color.parseColor("#7B2CBF"),
+            Color.parseColor("#CBD5E1"), Color.parseColor("#0064FF"), Color.parseColor("#FB0234"), Color.parseColor("#F47521")
+        };
         final String[] keysArr = {
             "netflix", "prime|amazon", "disney", "max|hbo",
             "apple", "paramount", "globoplay|globo", "crunchyroll|anime"
@@ -1736,6 +2216,8 @@ public class ProCinemaHomeHelper {
         final int radius = dp(12);
         for (int i = 0; i < labels.length; i++) {
             final String label = labels[i];
+            final int heroResId = heroDrawables[i];
+            final int brandColor = brandColors[i];
             final String[] keys = keysArr[i].split("\\|");
             final boolean isFirst = (i == 0);
             final boolean isLast = (i == labels.length - 1);
@@ -1749,7 +2231,10 @@ public class ProCinemaHomeHelper {
 
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, radius);
-                if (has) smoothCenterInRow(v);
+                if (has) {
+                    smoothCenterInRow(v);
+                    previewStreamingOnStage(heroResId, brandColor);
+                }
             });
             card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> openStreamingService(label, keys));
@@ -1926,12 +2411,345 @@ public class ProCinemaHomeHelper {
         });
     }
 
+    // ==================== CURADORIA CINEMA HERO (ROTAÇÃO AUTOMÁTICA A CADA 3 DIAS) ====================
+    private static final long HERO_ROTATION_MS = 3L * 24L * 3600L * 1000L; // 3 dias
+    private static final String PREF_HERO_FIRST_CYCLE = "hero_first_cycle_v1";
+
+    private static final String[] HERO_INITIAL_FEATURE = {
+            "Homem-Aranha: Um Novo Dia", "Homem Aranha: Um Novo Dia", "Spider-Man: Brand New Day"
+    };
+
+    private static final String[][] HERO_MOVIE_BLOCKBUSTERS = {
+            {"Homem-Aranha: Um Novo Dia", "Homem Aranha: Um Novo Dia", "Spider-Man: Brand New Day"},
+            {"Avatar: O Caminho da Água", "Avatar: O Caminho da Agua", "Avatar 2", "Avatar: The Way of Water"},
+            {"Duna: Parte Dois", "Dune: Part Two", "Duna 2"},
+            {"Divertida Mente 2", "Inside Out 2"},
+            {"Vingadores: Ultimato", "Vingadores: Guerra Infinita", "Avengers: Endgame"},
+            {"Gladiador II", "Gladiador 2", "Gladiator II"},
+            {"Top Gun: Maverick"},
+            {"John Wick 4", "John Wick: Baba Yaga"},
+            {"Oppenheimer"},
+            {"Sonic 3"},
+            {"Moana 2"},
+            {"Mufasa"},
+            {"Wicked"},
+            {"Batman", "The Batman"},
+            {"Godzilla e Kong", "Godzilla x Kong"},
+            {"Planeta dos Macacos: O Reinado", "Kingdom of the Planet of the Apes"},
+            {"Guardiões da Galáxia Vol. 3", "Guardioes da Galaxia 3"},
+            {"Super Mario Bros"},
+            {"Velozes e Furiosos 10", "Velozes & Furiosos 10", "Fast X"},
+            {"Missão: Impossível", "Missao Impossivel"},
+            {"Capitão América: Admirável Mundo Novo", "Capitao America: Admiravel Mundo Novo"},
+            {"Quarteto Fantástico", "Quarteto Fantastico"},
+            {"Superman"},
+            {"Thunderbolts"},
+            {"Interestelar", "Interstellar"},
+            {"Pantera Negra: Wakanda", "Black Panther: Wakanda"},
+            {"Homem-Aranha: Através do Aranhaverso", "Homem Aranha: Atraves do Aranhaverso", "Spider-Man: Across the Spider-Verse"},
+            {"Homem-Aranha: Sem Volta Para Casa", "Spider-Man: No Way Home"},
+            {"Blade Runner 2049"},
+            {"Furiosa", "Mad Max: Furiosa"},
+            {"Robô Selvagem", "Robo Selvagem", "The Wild Robot"},
+            {"Como Treinar o Seu Dragão", "Como Treinar o Seu Dragao"},
+            {"Lilo & Stitch", "Lilo e Stitch"},
+            {"F1", "F1: O Filme"},
+            {"Jurassic World"},
+            {"Doutor Estranho no Multiverso", "Doutor Estranho"},
+            {"Thor: Ragnarok"},
+            {"A Origem", "Inception"},
+            {"Matrix", "The Matrix"},
+            {"O Senhor dos Anéis", "O Senhor dos Aneis", "Lord of the Rings"},
+            {"Piratas do Caribe"},
+            {"007: Sem Tempo Para Morrer", "No Time to Die"},
+            {"Os Incríveis 2", "Os Incriveis 2"},
+            {"Tron: Ares", "Tron: O Legado"},
+            {"Zootopia 2", "Zootopia"}
+    };
+
+    private static final String[][] HERO_SERIES_BLOCKBUSTERS = {
+            {"The Last of Us"},
+            {"A Casa do Dragão", "A Casa do Dragao", "House of the Dragon"},
+            {"Stranger Things"},
+            {"Round 6", "Squid Game"},
+            {"Wandinha", "Wednesday"},
+            {"The Boys"},
+            {"Fallout"},
+            {"Pinguim", "The Penguin"},
+            {"Ruptura", "Severance"},
+            {"Reacher"},
+            {"Arcane"},
+            {"Game of Thrones"},
+            {"Breaking Bad"},
+            {"O Mandaloriano", "The Mandalorian"},
+            {"Loki"},
+            {"One Piece"},
+            {"Xógum", "Xogum", "Shogun"},
+            {"Silo"},
+            {"Andor"},
+            {"O Problema dos 3 Corpos", "3 Body Problem"},
+            {"Vikings"},
+            {"Peaky Blinders"},
+            {"La Casa de Papel"},
+            {"The Witcher"},
+            {"Duna: A Profecia", "Dune: Prophecy"},
+            {"Os Anéis de Poder", "Os Aneis de Poder", "Rings of Power"},
+            {"Cobra Kai"}
+    };
+
+    private static final String[][] HERO_KIDS_BLOCKBUSTERS = {
+            {"Divertida Mente 2", "Inside Out 2"},
+            {"Moana 2", "Moana"},
+            {"Super Mario Bros"},
+            {"Robô Selvagem", "Robo Selvagem", "The Wild Robot"},
+            {"Kung Fu Panda 4", "Kung Fu Panda"},
+            {"Meu Malvado Favorito 4", "Minions"},
+            {"Zootopia"},
+            {"Encanto"},
+            {"Frozen 2", "Frozen"},
+            {"Toy Story 4", "Toy Story"},
+            {"Elementos", "Elemental"},
+            {"Carros", "Procurando Nemo"},
+            {"Os Incríveis", "Os Incriveis"},
+            {"Shrek", "Madagascar"},
+            {"Garfield"},
+            {"Patrulha Canina"},
+            {"Viva: A Vida é uma Festa", "Viva a Vida e uma Festa"},
+            {"Enrolados", "Tangled"},
+            {"Ratatouille"},
+            {"Up: Altas Aventuras", "Up Altas Aventuras"},
+            {"O Rei Leão", "O Rei Leao"},
+            {"Como Treinar o Seu Dragão", "Como Treinar o Seu Dragao"},
+            {"Detona Ralph", "WiFi Ralph"},
+            {"Luca"}
+    };
+
+    private static final String[][] HERO_KIDS_SERIES_BLOCKBUSTERS = {
+            {"Bluey"},
+            {"Patrulha Canina", "Paw Patrol"},
+            {"Peppa Pig"},
+            {"Bob Esponja", "SpongeBob"},
+            {"Turma da Mônica", "Turma da Monica"},
+            {"Masha e o Urso"},
+            {"Galinha Pintadinha"},
+            {"Mundo Bita"},
+            {"Pica-Pau", "Pica Pau"},
+            {"Tom e Jerry"},
+            {"Scooby-Doo", "Scooby Doo"},
+            {"Miraculous", "Ladybug"},
+            {"PJ Masks"},
+            {"Pocoyo"},
+            {"O Incrível Mundo de Gumball", "Gumball"},
+            {"Phineas e Ferb"},
+            {"O Show da Luna", "Show da Luna"},
+            {"A Casa Mágica da Gabby", "Gabby"}
+    };
+
+    private static List<String[]> shuffledHeroPool(String[][] src, long seed) {
+        List<String[]> list = new ArrayList<>(src.length);
+        for (String[] row : src) list.add(row);
+        java.util.Collections.shuffle(list, new java.util.Random(seed));
+        return list;
+    }
+
+    private static boolean isLowQualityHeroCandidate(CatalogDb.Item it) {
+        if (it == null || it.name == null) return true;
+        String low = it.name.toLowerCase(Locale.ROOT);
+        if (low.contains("hdcam") || low.contains(" cam ") || low.endsWith(" cam") || low.contains("(cam)")
+                || low.contains("[cam]") || low.contains("telesync") || low.contains("hdts")
+                || low.contains(" ts ") || low.contains("(ts)") || low.contains("[ts]")
+                || low.contains("screener") || low.contains("telecine") || low.contains("xxx")
+                || low.contains("18+") || low.contains("trailer") || low.contains("making of")) {
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isOldTitleYear(String title) {
+        if (title == null) return false;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:^|[^0-9])(19[0-9]{2}|20[0-1][0-9])(?:[^0-9]|$)").matcher(title);
+        if (m.find()) {
+            try {
+                int y = Integer.parseInt(m.group(1));
+                return y < 2020;
+            } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
+    private static int scoreHeroCandidate(CatalogDb.Item it) {
+        if (it == null || it.name == null) return -100;
+        String low = it.name.toLowerCase(Locale.ROOT);
+        String grp = it.grp != null ? it.grp.toLowerCase(Locale.ROOT) : "";
+        int score = 0;
+        if (low.contains("4k") || low.contains("uhd") || grp.contains("4k") || grp.contains("uhd")) score += 20;
+        if (low.contains("fhd") || low.contains("1080") || grp.contains("fhd")) score += 10;
+        if (low.contains("dub") || grp.contains("dub")) score += 8;
+        if (low.contains("leg") && !low.contains("dub")) score -= 6;
+        if (grp.contains("lança") || grp.contains("lanca") || grp.contains("2026") || grp.contains("2025") || grp.contains("2024")) score += 12;
+        if (isOldTitleYear(it.name)) score -= 25;
+        return score;
+    }
+
+    private CatalogDb.Item findBestCatalogMatch(CatalogDb db, int type, String[] aliases, boolean kidsMode,
+                                                boolean hideAdult, LinkedHashSet<String> usedHero) {
+        CatalogDb.Item best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (String q : aliases) {
+            List<CatalogDb.Item> found = db.searchByType(type, q, 8);
+            if (found == null || found.isEmpty()) continue;
+            for (CatalogDb.Item cand : found) {
+                if (cand == null || isLowQualityHeroCandidate(cand)) continue;
+                if (kidsMode && !KidsContentFilter.isAllowed(cand)) continue;
+                if (hideAdult && AdultContentFilter.isAdultItem(cand)) continue;
+                String uid = itemUid(cand);
+                if (usedHero.contains(uid)) continue;
+                int sc = scoreHeroCandidate(cand);
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    best = cand;
+                }
+            }
+            if (best != null) break;
+        }
+        return best;
+    }
+
+    private void addRecentReleaseHeroCandidates(CatalogDb db, int type, int targetCount, boolean kidsMode,
+                                                boolean hideAdult, LinkedHashSet<String> usedHero,
+                                                List<CatalogDb.Item> out) {
+        if (out.size() >= targetCount) return;
+        List<String> groups = db.getGroups(type);
+        if (groups == null) return;
+        List<String> releaseGroups = new ArrayList<>();
+        for (String g : groups) {
+            if (g == null) continue;
+            if (kidsMode && !KidsContentFilter.isKidsGroupAllowed(g)) continue;
+            if (hideAdult && AdultContentFilter.isAdultGroup(g)) continue;
+            String gl = g.toLowerCase(Locale.ROOT);
+            if (gl.contains("lança") || gl.contains("lanca") || gl.contains("2026") || gl.contains("2025")
+                    || gl.contains("2024") || gl.contains("cinema") || gl.contains("estréia")
+                    || gl.contains("estreia") || gl.contains("4k") || gl.contains("destaque")) {
+                releaseGroups.add(g);
+            }
+        }
+        for (String rg : releaseGroups) {
+            List<CatalogDb.Item> page = db.queryPage(type, rg, 20, 0);
+            if (page == null) continue;
+            for (CatalogDb.Item it : page) {
+                if (it == null || isLowQualityHeroCandidate(it) || isOldTitleYear(it.name)) continue;
+                if (kidsMode && !KidsContentFilter.isAllowed(it)) continue;
+                if (hideAdult && AdultContentFilter.isAdultItem(it)) continue;
+                String uid = itemUid(it);
+                if (usedHero.add(uid)) {
+                    out.add(it);
+                    if (out.size() >= targetCount) return;
+                }
+            }
+        }
+    }
+
+    private List<CatalogDb.Item> pickBlockbusterHeroItems(CatalogDb db, int modeSnap, boolean kidsMode,
+                                                          List<CatalogDb.Item> fallbackMovies,
+                                                          List<CatalogDb.Item> fallbackSeries) {
+        final List<CatalogDb.Item> picked = new ArrayList<>();
+        final LinkedHashSet<String> usedHero = new LinkedHashSet<>();
+        final boolean hideAdult = !kidsMode && AdultContentFilter.isEnabled(act);
+
+        final int movieQuota = (modeSnap == MODE_SERIES) ? 0 : (modeSnap == MODE_MOVIES ? 6 : 4);
+        final int seriesQuota = (modeSnap == MODE_MOVIES) ? 0 : (modeSnap == MODE_SERIES ? 6 : 2);
+        final int totalQuota = 6;
+
+        // Ciclo automático de 3 dias: mantém os banners estáveis por 72h (cache quente) e renova sozinho na virada!
+        final long cycle = System.currentTimeMillis() / HERO_ROTATION_MS;
+        SharedPreferences sp = ApiClient.prefs(act);
+        long firstCycle = sp.getLong(PREF_HERO_FIRST_CYCLE, -1L);
+        if (firstCycle < 0L) {
+            firstCycle = cycle;
+            sp.edit().putLong(PREF_HERO_FIRST_CYCLE, firstCycle).apply();
+        }
+        final boolean isInitialCycle = (cycle == firstCycle);
+        final long movieSeed = cycle * 1000003L + modeSnap * 97L + (kidsMode ? 7919L : 17L);
+        final long seriesSeed = cycle * 1000033L + modeSnap * 131L + (kidsMode ? 8831L : 37L);
+
+        // 1) Blockbusters famosos no catálogo real (Filmes) — embaralhados a cada 3 dias
+        if (movieQuota > 0) {
+            int addedM = 0;
+            // Somente no 1º ciclo (primeiros 3 dias), abre com Homem-Aranha: Um Novo Dia se existir no catálogo
+            if (!kidsMode && isInitialCycle) {
+                CatalogDb.Item lead = findBestCatalogMatch(db, 1, HERO_INITIAL_FEATURE, false, hideAdult, usedHero);
+                if (lead != null && usedHero.add(itemUid(lead))) {
+                    picked.add(lead);
+                    addedM++;
+                }
+            }
+            List<String[]> pool = shuffledHeroPool(kidsMode ? HERO_KIDS_BLOCKBUSTERS : HERO_MOVIE_BLOCKBUSTERS, movieSeed);
+            for (String[] aliases : pool) {
+                if (addedM >= movieQuota) break;
+                CatalogDb.Item match = findBestCatalogMatch(db, 1, aliases, kidsMode, hideAdult, usedHero);
+                if (match != null && usedHero.add(itemUid(match))) {
+                    picked.add(match);
+                    addedM++;
+                }
+            }
+            if (addedM < movieQuota) {
+                addRecentReleaseHeroCandidates(db, 1, Math.min(totalQuota, picked.size() + (movieQuota - addedM)),
+                        kidsMode, hideAdult, usedHero, picked);
+            }
+        }
+
+        // 2) Séries famosas de prestígio (ou animações Kids) — embaralhadas a cada 3 dias
+        if (seriesQuota > 0) {
+            List<String[]> pool = shuffledHeroPool(kidsMode ? HERO_KIDS_SERIES_BLOCKBUSTERS : HERO_SERIES_BLOCKBUSTERS, seriesSeed);
+            int addedS = 0;
+            for (String[] aliases : pool) {
+                if (addedS >= seriesQuota || picked.size() >= totalQuota) break;
+                CatalogDb.Item match = findBestCatalogMatch(db, 2, aliases, kidsMode, hideAdult, usedHero);
+                if (match != null && usedHero.add(itemUid(match))) {
+                    picked.add(match);
+                    addedS++;
+                }
+            }
+            if (addedS < seriesQuota && picked.size() < totalQuota) {
+                addRecentReleaseHeroCandidates(db, 2, Math.min(totalQuota, picked.size() + (seriesQuota - addedS)),
+                        kidsMode, hideAdult, usedHero, picked);
+            }
+        }
+
+        // 3) Se ainda faltarem slots, completa com lançamentos recentes modernos (sem filmes antigos)
+        if (picked.size() < totalQuota && modeSnap != MODE_SERIES) {
+            addRecentReleaseHeroCandidates(db, 1, totalQuota, kidsMode, hideAdult, usedHero, picked);
+        }
+        if (picked.size() < totalQuota && modeSnap != MODE_MOVIES) {
+            addRecentReleaseHeroCandidates(db, 2, totalQuota, kidsMode, hideAdult, usedHero, picked);
+        }
+
+        // 4) Fallback final seguro (prefere títulos modernos antes de qualquer outro)
+        List<CatalogDb.Item> fbAll = new ArrayList<>();
+        if (modeSnap != MODE_SERIES && fallbackMovies != null) fbAll.addAll(fallbackMovies);
+        if (modeSnap != MODE_MOVIES && fallbackSeries != null) fbAll.addAll(fallbackSeries);
+        if (!fbAll.isEmpty()) {
+            java.util.Collections.shuffle(fbAll, new java.util.Random(movieSeed ^ 0x5A5AL));
+        }
+        for (CatalogDb.Item it : fbAll) {
+            if (picked.size() >= totalQuota) break;
+            if (it == null || isLowQualityHeroCandidate(it) || isOldTitleYear(it.name)) continue;
+            if (usedHero.add(itemUid(it))) picked.add(it);
+        }
+        for (CatalogDb.Item it : fbAll) {
+            if (picked.size() >= totalQuota) break;
+            if (it == null || isLowQualityHeroCandidate(it)) continue;
+            if (usedHero.add(itemUid(it))) picked.add(it);
+        }
+        return picked;
+    }
+
     public void loadRowsAsync() {
         if (autoImportRunning) return;
         final int modeSnap = currentMode;
         // Timeout de segurança para o loader paciente nunca ficar preso
         final int myEpoch = ++loadEpoch;
-        long maxWait = modeWarmLoaded[modeSnap] ? 3800L : 10500L;
+        long maxWait = modeWarmLoaded[modeSnap] ? 2000L : 8000L;
         handler.postDelayed(() -> { if (loadEpoch == myEpoch) { modeWarmLoaded[modeSnap] = true; revealInitialStageSmooth(); } }, maxWait);
 
         AppExecutors.io(() -> {
@@ -1999,22 +2817,14 @@ public class ProCinemaHomeHelper {
                 }
             }
 
-            final List<CatalogDb.Item> featured = new ArrayList<>();
-            if (modeSnap != MODE_SERIES && !movies.isEmpty()) {
-                int lim = (modeSnap == MODE_MOVIES) ? 6 : 4;
-                for (int i = 0; i < Math.min(lim, movies.size()); i++) featured.add(movies.get(i));
-            }
-            if (modeSnap != MODE_MOVIES && !series.isEmpty()) {
-                int lim = (modeSnap == MODE_SERIES) ? 6 : 2;
-                for (int i = 0; i < Math.min(lim, series.size()); i++) featured.add(series.get(i));
-            }
+            final List<CatalogDb.Item> featured = pickBlockbusterHeroItems(db, modeSnap, kidsMode, movies, series);
 
             handler.post(() -> {
-                if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
+                if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
                 lastLoadedKidsMode = kidsMode;
                 if (tvKidsBadge != null) tvKidsBadge.setVisibility(kidsMode ? View.VISIBLE : View.GONE);
-                setSectionHeaderTitle(top10Section, kidsMode ? "Top 10 Kids" : "Top 10 em Alta");
-                setSectionHeaderTitle(moviesSection, kidsMode ? "Animações e Filmes Kids" : "Filmes em Destaque");
+                setSectionHeaderTitle(top10Section, kidsMode ? "Top 10 Desenhos Kids" : "Top 10 em Alta");
+                setSectionHeaderTitle(moviesSection, kidsMode ? "Filmes de Desenho Kids" : "Filmes em Destaque");
                 setSectionHeaderTitle(seriesSection, kidsMode ? "Desenhos e Séries Kids" : "Séries em Destaque");
                 renderContinueRow(cw, db);
                 if (streamingSection != null) {
@@ -2073,7 +2883,7 @@ public class ProCinemaHomeHelper {
                     revealInitialStageSmooth();
                 }
                 // Pré-carregamento inteligente em background (Hero + Continuar + primeiros Filmes/Séries) já durante a entrada!
-                warmPreloadSectionsAsync(featured, cw, movies, series, myEpoch);
+                warmPreloadSectionsAsync(featured, cw, movies, series, extraItems, myEpoch);
             });
         });
     }
@@ -2208,8 +3018,74 @@ public class ProCinemaHomeHelper {
 
     // ==================== TOP 10 ESTILO NETFLIX (EXPANSÃO RETANGULAR SUAVE) ====================
     private void loadTop10TmdbAsync(final int modeSnap, final int myEpoch, final List<CatalogDb.Item> fallbackMovies, final List<CatalogDb.Item> fallbackSeries) {
+        if (ProfileManager.isKidsMode(act)) {
+            // Perfil Kids (ate 10 anos): Top 10 100% DESENHOS (filmes e series), sem consultar trending adulto!
+            AppExecutors.io(() -> {
+                CatalogDb db = CatalogDb.get(act);
+                List<CatalogDb.Item> top10 = new ArrayList<>();
+                LinkedHashSet<String> seen = new LinkedHashSet<>();
+                if (modeSnap != MODE_SERIES) {
+                    for (String[] aliases : HERO_KIDS_BLOCKBUSTERS) {
+                        if (top10.size() >= (modeSnap == MODE_HOME ? 5 : 10)) break;
+                        for (String a : aliases) {
+                            List<CatalogDb.Item> hits = db.searchByType(1, a, 4);
+                            if (hits != null) {
+                                boolean matched = false;
+                                for (CatalogDb.Item cand : hits) {
+                                    if (KidsContentFilter.isAllowed(cand) && seen.add(itemUid(cand))) {
+                                        top10.add(cand);
+                                        matched = true;
+                                        break;
+                                    }
+                                }
+                                if (matched) break;
+                            }
+                        }
+                    }
+                }
+                if (modeSnap != MODE_MOVIES) {
+                    for (String[] aliases : HERO_KIDS_SERIES_BLOCKBUSTERS) {
+                        if (top10.size() >= 10) break;
+                        for (String a : aliases) {
+                            List<CatalogDb.Item> hits = db.searchByType(2, a, 4);
+                            if (hits != null) {
+                                boolean matched = false;
+                                for (CatalogDb.Item cand : hits) {
+                                    if (KidsContentFilter.isAllowed(cand) && seen.add(itemUid(cand))) {
+                                        top10.add(cand);
+                                        matched = true;
+                                        break;
+                                    }
+                                }
+                                if (matched) break;
+                            }
+                        }
+                    }
+                }
+                if (top10.size() < 10 && fallbackMovies != null && modeSnap != MODE_SERIES) {
+                    for (CatalogDb.Item it : fallbackMovies) {
+                        if (KidsContentFilter.isAllowed(it) && seen.add(itemUid(it))) top10.add(it);
+                        if (top10.size() >= 10) break;
+                    }
+                }
+                if (top10.size() < 10 && fallbackSeries != null && modeSnap != MODE_MOVIES) {
+                    for (CatalogDb.Item it : fallbackSeries) {
+                        if (KidsContentFilter.isAllowed(it) && seen.add(itemUid(it))) top10.add(it);
+                        if (top10.size() >= 10) break;
+                    }
+                }
+                final List<CatalogDb.Item> finalKidsTop10 = top10;
+                handler.post(() -> {
+                    if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
+                    renderTop10Row(finalKidsTop10);
+                    long t10Wait = modeWarmLoaded[modeSnap] ? 320L : 1800L;
+                    handler.postDelayed(() -> { if (loadEpoch == myEpoch) { modeWarmLoaded[modeSnap] = true; revealInitialStageSmooth(); } }, t10Wait);
+                });
+            });
+            return;
+        }
         TmdbClient.fetchTrendingTitles(act, modeSnap, titles -> {
-            if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
+            if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
             AppExecutors.io(() -> {
                 CatalogDb db = CatalogDb.get(act);
                 List<CatalogDb.Item> top10 = new ArrayList<>();
@@ -2247,7 +3123,7 @@ public class ProCinemaHomeHelper {
 
                 final List<CatalogDb.Item> finalTop10 = top10;
                 handler.post(() -> {
-                    if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
+                    if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
                     renderTop10Row(finalTop10);
                     long t10Wait = modeWarmLoaded[modeSnap] ? 350L : 3200L;
                     handler.postDelayed(() -> { if (loadEpoch == myEpoch) { modeWarmLoaded[modeSnap] = true; revealInitialStageSmooth(); } }, t10Wait);
@@ -2475,11 +3351,11 @@ public class ProCinemaHomeHelper {
                 ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(act);
                 String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "";
                 if (tvSyncProfileBadge != null) tvSyncProfileBadge.setText("Perfil: " + pName);
-                tvSyncTitle.setText("Baixando seu catálogo");
+                tvSyncTitle.setText("Preparando sua conta");
                 tvSyncSub.setText(pName.isEmpty()
-                        ? "Preparo único do primeiro acesso. Nas próximas entradas, tudo abre na hora."
-                        : ("Olá, " + pName + ". Preparo único do primeiro acesso — nas próximas entradas, tudo abre na hora."));
-                if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Conectando ao catálogo...");
+                        ? "Configurando seu perfil pela primeira vez. Nas próximas entradas, tudo abre na hora."
+                        : ("Olá, " + pName + ". Configurando seu perfil pela primeira vez — nas próximas entradas, tudo abre na hora."));
+                if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Organizando seu perfil...");
                 updateSyncBar(5);
                 pulseSyncLogoSmooth();
                 if (ivSyncBackdrop != null) ivSyncBackdrop.setVisibility(View.GONE);
@@ -2502,7 +3378,7 @@ public class ProCinemaHomeHelper {
                     try {
                         if (attempt > 1 && fullLock) {
                             handler.post(() -> {
-                                if (!act.isFinishing()) tvSyncTitle.setText("Reconectando download (tentativa 2)...");
+                                if (!act.isFinishing()) tvSyncTitle.setText("Reconectando sua conta...");
                             });
                         }
                         ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
@@ -2518,14 +3394,11 @@ public class ProCinemaHomeHelper {
                         if (fullLock) {
                             db.importAllInSinglePass(url, sz, (mCnt, sCnt, lCnt, pct, stage) -> handler.post(() -> {
                                 if (act.isFinishing() || act.isDestroyed()) return;
-                                tvSyncTitle.setText("Baixando seu catálogo");
+                                tvSyncTitle.setText("Preparando sua conta");
                                 int scaled = 5 + Math.round((Math.max(0, Math.min(100, pct)) / 100f) * 53f);
                                 updateSyncBar(scaled);
                                 if (tvSyncCountsLine != null) {
-                                    String fm = String.format(Locale.getDefault(), "%,d", mCnt).replace(',', '.');
-                                    String fs = String.format(Locale.getDefault(), "%,d", sCnt).replace(',', '.');
-                                    String fl = String.format(Locale.getDefault(), "%,d", lCnt).replace(',', '.');
-                                    tvSyncCountsLine.setText(fm + " filmes  ·  " + fs + " séries  ·  " + fl + " canais");
+                                    tvSyncCountsLine.setText(scaled < 30 ? "Organizando seu perfil..." : "Otimizando sua conta...");
                                 }
                             }));
                             sp.edit()
@@ -2573,7 +3446,7 @@ public class ProCinemaHomeHelper {
                             pulseSyncLogoSmooth();
                             tvSyncTitle.setText("Tudo pronto");
                             tvSyncSub.setText("Abrindo seu cinema em alta definição...");
-                            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Catálogo e banners prontos");
+                            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Tudo pronto!");
                             updateSyncBar(100);
                         }
                         loadRowsAsync();
@@ -2605,9 +3478,9 @@ public class ProCinemaHomeHelper {
             if (act.isFinishing() || act.isDestroyed()) return;
             handler.removeCallbacks(syncTipTick);
             pulseSyncLogoSmooth();
-            tvSyncTitle.setText("Organizando seu cinema");
-            tvSyncSub.setText("Pré-carregando banners em alta definição, logomarcas e capas da TMDb...");
-            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Preparando destaques em HD...");
+            tvSyncTitle.setText("Organizando seu perfil");
+            tvSyncSub.setText("Otimizando sua experiência para abrir tudo mais rápido...");
+            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Otimizando sua conta...");
             updateSyncBar(60);
         });
         try {
@@ -2655,8 +3528,8 @@ public class ProCinemaHomeHelper {
                 final int doneNow = end;
                 final int pctNow = 60 + Math.round((doneNow / (float) Math.max(1, total)) * 38f);
                 final String stepMeta = (doneNow <= 6)
-                        ? ("Banners principais e logos em HD (" + doneNow + "/" + total + ")")
-                        : ("Capas de filmes e séries prontas (" + doneNow + "/" + total + ")");
+                        ? "Otimizando sua conta..."
+                        : "Quase tudo pronto...";
                 handler.post(() -> {
                     if (act.isFinishing() || act.isDestroyed()) return;
                     if (tvSyncCountsLine != null) tvSyncCountsLine.setText(stepMeta);
@@ -2862,6 +3735,8 @@ public class ProCinemaHomeHelper {
         HorizontalScrollView hsv = new CinemaHorizontalScrollView(act);
         hsv.setHorizontalScrollBarEnabled(false);
         hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hsv.setFocusable(false);
+        hsv.setFocusableInTouchMode(false);
         hsv.setSmoothScrollingEnabled(true);
         hsv.setClipChildren(true);
         hsv.setClipToPadding(true);
@@ -2941,6 +3816,7 @@ public class ProCinemaHomeHelper {
     }
 
     private void renderContinueRow(List<CatalogDb.Item> items, CatalogDb db) {
+        boolean cwHadFocus = (cwRow != null && cwRow.hasFocus());
         cwRow.removeAllViews();
         if (items == null || items.isEmpty()) {
             cwSection.setVisibility(View.GONE);
@@ -3023,6 +3899,9 @@ public class ProCinemaHomeHelper {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(248), dp(140));
             if (!isFirst) lp.leftMargin = dp(16);
             cwRow.addView(card, lp);
+        }
+        if (cwHadFocus && cwRow.getChildCount() > 0) {
+            cwRow.getChildAt(0).requestFocus();
         }
     }
 
@@ -3259,22 +4138,35 @@ public class ProCinemaHomeHelper {
             if (entry != null && entry.backdrop != null && !entry.backdrop.isEmpty()) {
                 heroIdx = attemptIdx;
                 renderDots();
-                bindHeroItem(cand, false, () -> {
-                    if (loadEpoch == myEpoch) {
-                        modeWarmLoaded[modeSnap] = true;
-                        revealInitialStageSmooth();
-                    }
-                    // Pré-aquece todos os demais slides do Hero em disco/RAM para trocas sem engasgo
-                    for (int hi = 0; hi < heroItems.size(); hi++) {
+                TmdbClient.fetchTitleLogoAsync(act, cand.type, cTitle, cand.grp, logoBmp -> {
+                    if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
+                    bindHeroItem(cand, false, () -> {
+                        if (loadEpoch == myEpoch) {
+                            modeWarmLoaded[modeSnap] = true;
+                            revealInitialStageSmooth();
+                        }
+                    // Pré-aquece todos os demais slides do Hero em HD e remove slides sem backdrop real
+                    final List<CatalogDb.Item> snapshot = new ArrayList<>(heroItems);
+                    for (int hi = 0; hi < snapshot.size(); hi++) {
                         if (hi == attemptIdx) continue;
-                        final CatalogDb.Item hItem = heroItems.get(hi);
+                        final CatalogDb.Item hItem = snapshot.get(hi);
                         final String hTitle = CatalogDb.stripYear2000(
                                 hItem.type == 2 && hItem.seriesName != null && !hItem.seriesName.isEmpty() ? hItem.seriesName : hItem.name);
                         TmdbClient.prefetchTitleLogoAsync(act, hItem.type, hTitle, hItem.grp);
                         TmdbClient.fetchDetails(act, hItem.type, hTitle, hItem.grp, ent -> {
-                            if (ent != null && ent.backdrop != null && !ent.backdrop.isEmpty()) prefetchHdIntoCache(ent.backdrop);
+                            if (ent != null && ent.backdrop != null && !ent.backdrop.isEmpty()) {
+                                prefetchHdIntoCache(ent.backdrop);
+                            } else if (currentMode == modeSnap && loadEpoch == myEpoch && heroItems.size() > 1 && hItem != activeHeroItem) {
+                                int rmIdx = heroItems.indexOf(hItem);
+                                if (rmIdx >= 0) {
+                                    heroItems.remove(rmIdx);
+                                    if (heroIdx >= heroItems.size()) heroIdx = 0;
+                                    renderDots();
+                                }
+                            }
                         });
                     }
+                    });
                 });
             } else {
                 bindFirstValidHeroAndReveal(attemptIdx + 1, modeSnap, myEpoch);
@@ -3295,7 +4187,18 @@ public class ProCinemaHomeHelper {
             if (onReady != null) onReady.run();
             return;
         }
+        final CatalogDb.Item prevItem = activeStagePreviewItem;
+        final boolean wasBrand = stageShowingStreamingBrand;
+        activeStreamingBrandKey = null;
+        if (stageShowingStreamingBrand) {
+            stageShowingStreamingBrand = false;
+            setHeroImgClipFullBleed(false);
+        }
         activeStagePreviewItem = it;
+        // Se acabou de sair do Hero principal (ou de um hub de streaming) para um item diferente, limpa o banner antigo na hora para não ficar "preso" por frações de segundo
+        if (stageCompact && (wasBrand || (prevItem != null && prevItem != it && prevItem == activeHeroItem))) {
+            fadeOutStaleStageBackdrop();
+        }
         final String cleanTitle = CatalogDb.stripYear2000(
                 it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
         final String typeLabel = it.type == 2 ? "Série" : (it.type == 1 ? "Filme" : "Ao Vivo");
@@ -3310,30 +4213,45 @@ public class ProCinemaHomeHelper {
             tvHeroTitle.setVisibility(View.VISIBLE);
             ivHeroLogo.setVisibility(View.GONE);
         }
-        tvHeroMeta.setText(typeLabel + (it.grp != null && !it.grp.isEmpty() ? ("  ·  " + it.grp) : ""));
-        tvHeroOverview.setText("");
-
-        TmdbClient.fetchDetails(act, it.type, cleanTitle, it.grp, entry -> {
-            if (activeStagePreviewItem != it || act.isFinishing() || act.isDestroyed()) return;
-            if (entry != null) {
-                StringBuilder meta = new StringBuilder(typeLabel);
-                if (it.grp != null && !it.grp.isEmpty()) meta.append("  ·  ").append(it.grp);
-                if (entry.year != null && !entry.year.isEmpty()) meta.append("  ·  ").append(entry.year);
-                if (entry.rating != null && !entry.rating.isEmpty()) meta.append("  ·  ★ ").append(entry.rating);
-                tvHeroMeta.setText(meta.toString());
-                if (entry.overview != null && !entry.overview.isEmpty()) {
-                    tvHeroOverview.setText(entry.overview);
-                }
-                if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                    crossfadeHeroBackdrop(entry.backdrop, animate, onReady);
-                    return;
-                }
+        CatalogDb.TmdbEntry cachedEntry = TmdbClient.getCachedDetails(it.type, cleanTitle, it.grp);
+        if (cachedEntry != null) {
+            // Hit síncrono em memória (0 ms): sinopse, nota, ano e banner aparecem no mesmo frame!
+            StringBuilder meta = new StringBuilder(typeLabel);
+            if (it.grp != null && !it.grp.isEmpty()) meta.append("  ·  ").append(it.grp);
+            if (cachedEntry.year != null && !cachedEntry.year.isEmpty()) meta.append("  ·  ").append(cachedEntry.year);
+            if (cachedEntry.rating != null && !cachedEntry.rating.isEmpty()) meta.append("  ·  ★ ").append(cachedEntry.rating);
+            tvHeroMeta.setText(meta.toString());
+            tvHeroOverview.setText(cachedEntry.overview != null ? cachedEntry.overview : "");
+            if (cachedEntry.backdrop != null && !cachedEntry.backdrop.isEmpty()) {
+                crossfadeHeroBackdrop(cachedEntry.backdrop, animate, onReady);
+            } else if (onReady != null) {
+                onReady.run();
             }
-            if (onReady != null) onReady.run();
-        });
+        } else {
+            tvHeroMeta.setText(typeLabel + (it.grp != null && !it.grp.isEmpty() ? ("  ·  " + it.grp) : ""));
+            tvHeroOverview.setText("");
+            TmdbClient.fetchDetailsPriority(act, it.type, cleanTitle, it.grp, entry -> {
+                if (activeStagePreviewItem != it || act.isFinishing() || act.isDestroyed()) return;
+                if (entry != null) {
+                    StringBuilder meta = new StringBuilder(typeLabel);
+                    if (it.grp != null && !it.grp.isEmpty()) meta.append("  ·  ").append(it.grp);
+                    if (entry.year != null && !entry.year.isEmpty()) meta.append("  ·  ").append(entry.year);
+                    if (entry.rating != null && !entry.rating.isEmpty()) meta.append("  ·  ★ ").append(entry.rating);
+                    tvHeroMeta.setText(meta.toString());
+                    if (entry.overview != null && !entry.overview.isEmpty()) {
+                        tvHeroOverview.setText(entry.overview);
+                    }
+                    if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                        crossfadeHeroBackdrop(entry.backdrop, animate, onReady);
+                        return;
+                    }
+                }
+                if (onReady != null) onReady.run();
+            });
+        }
 
         if (cachedLogo == null) {
-            TmdbClient.fetchTitleLogoAsync(act, it.type, cleanTitle, it.grp, bmp -> {
+            TmdbClient.fetchTitleLogoPriority(act, it.type, cleanTitle, it.grp, bmp -> {
                 if (activeStagePreviewItem != it || act.isFinishing() || act.isDestroyed()) return;
                 if (bmp != null && !bmp.isRecycled()) {
                     ivHeroLogo.setImageBitmap(bmp);
@@ -3404,6 +4322,7 @@ public class ProCinemaHomeHelper {
         paint.run();
         btn.setOnFocusChangeListener((v, has) -> {
             paint.run();
+            btn.animate().cancel();
             btn.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
                     .setDuration(200L).setInterpolator(smoothInterp).start();
             if (has && rowsScroll != null) rowsScroll.smoothScrollTo(0, 0);
@@ -3461,6 +4380,7 @@ public class ProCinemaHomeHelper {
 
     private void applyCardFocus(FrameLayout card, boolean focused, int radius) {
         styleCleanBorder(card, focused, radius);
+        card.animate().cancel();
         card.animate().scaleX(focused ? 1.045f : 1f).scaleY(focused ? 1.045f : 1f)
                 .setDuration(240L).setInterpolator(smoothInterp).start();
         if (Build.VERSION.SDK_INT >= 21) {
@@ -3602,8 +4522,8 @@ public class ProCinemaHomeHelper {
     // ==================== AMBIENT GLOW CINEMATOGRÁFICO (0ms na UI thread, 0 custo de API) ====================
     private void applyAmbientGlowColor(int accentColor) {
         if (ambientGlowDrawable == null) return;
-        int cCenter = Color.argb(66, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
-        int cMid = Color.argb(24, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
+        int cCenter = Color.argb(26, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
+        int cMid = Color.argb(10, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
         ambientGlowDrawable.setColors(new int[]{ cCenter, cMid, Color.TRANSPARENT });
     }
 

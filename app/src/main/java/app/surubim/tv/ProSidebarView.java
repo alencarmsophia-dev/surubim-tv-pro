@@ -1,19 +1,18 @@
 package app.surubim.tv;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.Color;
+import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.Canvas;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -23,10 +22,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Barra lateral retrátil estilo Lumera para o SURUBIM TV Pro:
- * - Recolhida (68dp): ícones minimalistas + avatar do perfil ativo
- * - Expandida ao receber foco DPAD (224dp): revela marca SURUBIM PRO + rótulos nítidos com destaque dourado
- * - Zero tremor DPAD e devolução limpa de foco ao pressionar Seta para a Direita
+ * Menu Lateral Minimalista (estilo Max) para o SURUBIM TV Pro (60 FPS):
+ * - Zero caixas, zero bordas, zero sombra lateral (elevation 0) e zero fundo quando recolhido
+ * - Recolhido: apenas ícones centrais flutuando 100% transparentes sobre a Hero full-bleed
+ * - Expandido: véu degradê largo e neutro (560dp), cores suaves, alinhamento pixel-a-pixel
+ *   em coluna fixa (slot 24dp para todos os ícones + filete vertical "|" + rótulo)
  */
 public class ProSidebarView extends FrameLayout {
 
@@ -35,87 +35,147 @@ public class ProSidebarView extends FrameLayout {
         void onExitRight();
     }
 
+    // Cores neutras suaves (sem azul saturado ou branco estourado)
+    private static final int C_WHITE       = 0xF5FFFFFF;
+    private static final int C_TEXT_IDLE   = 0xA8FFFFFF;
+    private static final int C_ICON_IDLE   = 0xB8FFFFFF;
+    private static final int C_KIDS_ACCENT = 0xFF7DD3FC;
+
     private final int collapsedPx;
-    private final int expandedPx;
+    private final int railExpandedPx;
+    private final int totalExpandedPx;
+
+    private final View scrimBg;
     private final LinearLayout railCol;
+    private final LinearLayout topZone;
+    private final LinearLayout bottomZone;
+
     private final List<TextView> labelViews = new ArrayList<>();
     private final List<View> navItems = new ArrayList<>();
-    private final List<View> activeBars = new ArrayList<>();
+    private final List<View> navIcons = new ArrayList<>();
+    private final List<TextView> navLabels = new ArrayList<>();
+    private final List<View> focusBars = new ArrayList<>();
     private final List<String> itemKeys = new ArrayList<>();
-    private TextView brandTitle;
-    private TextView brandBadge;
+
+    private final GradientDrawable bgExpandedScrim;
+
     private LinearLayout profileRow;
     private ProfilePickerHelper.AvatarCrestView profileAvatar;
+    private View profileFocusBar;
     private TextView profileNameTv;
-    private boolean expanded = false;
-    private ValueAnimator widthAnim;
-    private String activeKey = "home";
-    private OnNavListener listener;
 
-    private static class HomeIconView extends View {
+    private boolean expanded = false;
+    private boolean kidsMode = false;
+    private String activeKey = "home";
+    private final OnNavListener listener;
+
+    private interface TintableIcon {
+        void setIconColor(int color, boolean filled);
+    }
+
+    private static class HomeIconView extends View implements TintableIcon {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
+        private boolean isFilled = false;
         HomeIconView(Context ctx) {
             super(ctx);
-            p.setStyle(Paint.Style.STROKE);
             p.setStrokeCap(Paint.Cap.ROUND);
             p.setStrokeJoin(Paint.Join.ROUND);
-            p.setColor(Color.parseColor("#F1F5F9"));
+            p.setColor(C_ICON_IDLE);
+        }
+        @Override
+        public void setIconColor(int color, boolean filled) {
+            if (p.getColor() != color || isFilled != filled) {
+                p.setColor(color);
+                isFilled = filled;
+                invalidate();
+            }
         }
         @Override
         protected void onDraw(Canvas c) {
             int w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
-            p.setStrokeWidth(Math.max(2f, w * 0.095f));
+            p.setStrokeWidth(Math.max(2f, w * 0.09f));
             path.reset();
-            path.moveTo(w * 0.16f, h * 0.48f);
-            path.lineTo(w * 0.50f, h * 0.18f);
-            path.lineTo(w * 0.84f, h * 0.48f);
-            path.moveTo(w * 0.25f, h * 0.44f);
-            path.lineTo(w * 0.25f, h * 0.82f);
-            path.lineTo(w * 0.75f, h * 0.82f);
-            path.lineTo(w * 0.75f, h * 0.44f);
-            c.drawPath(path, p);
+            if (isFilled) {
+                p.setStyle(Paint.Style.FILL);
+                path.moveTo(w * 0.50f, h * 0.14f);
+                path.lineTo(w * 0.86f, h * 0.47f);
+                path.lineTo(w * 0.76f, h * 0.47f);
+                path.lineTo(w * 0.76f, h * 0.84f);
+                path.lineTo(w * 0.24f, h * 0.84f);
+                path.lineTo(w * 0.24f, h * 0.47f);
+                path.lineTo(w * 0.14f, h * 0.47f);
+                path.close();
+                c.drawPath(path, p);
+            } else {
+                p.setStyle(Paint.Style.STROKE);
+                path.moveTo(w * 0.15f, h * 0.48f);
+                path.lineTo(w * 0.50f, h * 0.17f);
+                path.lineTo(w * 0.85f, h * 0.48f);
+                path.moveTo(w * 0.25f, h * 0.44f);
+                path.lineTo(w * 0.25f, h * 0.83f);
+                path.lineTo(w * 0.75f, h * 0.83f);
+                path.lineTo(w * 0.75f, h * 0.44f);
+                c.drawPath(path, p);
+            }
         }
     }
 
-    private static class SearchIconView extends View {
+    private static class SearchIconView extends View implements TintableIcon {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         SearchIconView(Context ctx) {
             super(ctx);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeCap(Paint.Cap.ROUND);
-            p.setColor(Color.parseColor("#F1F5F9"));
+            p.setColor(C_ICON_IDLE);
+        }
+        @Override
+        public void setIconColor(int color, boolean filled) {
+            if (p.getColor() != color) {
+                p.setColor(color);
+                invalidate();
+            }
         }
         @Override
         protected void onDraw(Canvas c) {
             int w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
-            p.setStrokeWidth(Math.max(2f, w * 0.10f));
+            p.setStrokeWidth(Math.max(2f, w * 0.095f));
             float r = w * 0.28f;
             float cx = w * 0.43f, cy = h * 0.43f;
             c.drawCircle(cx, cy, r, p);
-            c.drawLine(cx + r * 0.72f, cy + r * 0.72f, w * 0.84f, h * 0.84f, p);
+            c.drawLine(cx + r * 0.72f, cy + r * 0.72f, w * 0.85f, h * 0.85f, p);
         }
     }
 
-
-    private static class BookmarkIconView extends View {
-        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Path path = new android.graphics.Path();
+    private static class BookmarkIconView extends View implements TintableIcon {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private boolean isFilled = false;
         BookmarkIconView(Context c) {
             super(c);
-            p.setStyle(android.graphics.Paint.Style.STROKE);
-            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-            p.setColor(Color.parseColor("#E2E8F0"));
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setColor(C_ICON_IDLE);
         }
-        @Override protected void onDraw(android.graphics.Canvas c) {
+        @Override
+        public void setIconColor(int color, boolean filled) {
+            if (p.getColor() != color || isFilled != filled) {
+                p.setColor(color);
+                isFilled = filled;
+                invalidate();
+            }
+        }
+        @Override
+        protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
-            p.setStrokeWidth(Math.max(2f, w * 0.095f));
+            if (w <= 0 || h <= 0) return;
+            p.setStyle(isFilled ? Paint.Style.FILL : Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(2f, w * 0.09f));
             path.reset();
-            path.moveTo(w * 0.24f, h * 0.16f);
-            path.lineTo(w * 0.76f, h * 0.16f);
+            path.moveTo(w * 0.24f, h * 0.15f);
+            path.lineTo(w * 0.76f, h * 0.15f);
             path.lineTo(w * 0.76f, h * 0.86f);
             path.lineTo(w * 0.50f, h * 0.68f);
             path.lineTo(w * 0.24f, h * 0.86f);
@@ -127,48 +187,67 @@ public class ProSidebarView extends FrameLayout {
     public ProSidebarView(Context ctx, OnNavListener listener) {
         super(ctx);
         this.listener = listener;
-        this.collapsedPx = dp(52);
-        this.expandedPx = dp(178);
+        this.collapsedPx = dp(68);
+        this.railExpandedPx = dp(264);
+        this.totalExpandedPx = dp(560);
 
-        setClipChildren(false);
-        setClipToPadding(false);
-        if (Build.VERSION.SDK_INT >= 21) setElevation(dp(24));
+        setClipChildren(true);
+        setClipToPadding(true);
+        // Zero elevation: evita qualquer linha/sombra vertical de "caixote" sobre a Hero
+        if (Build.VERSION.SDK_INT >= 21) setElevation(0f);
 
-        setBackground(makeDockBg(false));
+        // Véu degradê largo em 6 níveis neutros somente ao expandir (recolhido = 100% transparente)
+        bgExpandedScrim = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{
+                        0xE805070C,
+                        0xD205070C,
+                        0xA405070C,
+                        0x6205070C,
+                        0x2405070C,
+                        0x0005070C
+                }
+        );
+
+        scrimBg = new View(ctx);
+        scrimBg.setBackground(null);
+        addView(scrimBg, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         railCol = new LinearLayout(ctx);
         railCol.setOrientation(LinearLayout.VERTICAL);
-        railCol.setPadding(dp(5), dp(10), dp(5), dp(10));
-        railCol.setClipChildren(false);
-        railCol.setClipToPadding(false);
-        addView(railCol, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        railCol.setPadding(dp(22), dp(26), dp(12), dp(26));
+        addView(railCol, new LayoutParams(collapsedPx, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
-        buildBrandHeader(ctx);
-        buildProfileItem(ctx);
+        // ZONA SUPERIOR (INVISIBLE quando recolhido -> zero salto vertical dos ícones centrais)
+        topZone = new LinearLayout(ctx);
+        topZone.setOrientation(LinearLayout.VERTICAL);
+        topZone.setVisibility(View.INVISIBLE);
+        topZone.setAlpha(0f);
+        buildProfileItem(ctx, topZone);
+        addNavItem(ctx, topZone, "mylist", -2, "Minha Lista", dp(4), dp(40));
+        railCol.addView(topZone, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        View div = new View(ctx);
-        div.setBackgroundColor(Color.parseColor("#16FFFFFF"));
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        dlp.topMargin = dp(6);
-        dlp.bottomMargin = dp(6);
-        railCol.addView(div, dlp);
+        // Respiro superior flexível (centraliza a navegação principal como no Max)
+        railCol.addView(new View(ctx), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        addNavItem(ctx, "search", 0, "Buscar");
-        addNavItem(ctx, "home", -1, "Início");
-        addNavItem(ctx, "live", R.drawable.ic_home_live, "Ao Vivo");
-        addNavItem(ctx, "movies", R.drawable.ic_home_movies, "Filmes");
-        addNavItem(ctx, "series", R.drawable.ic_home_series, "Séries");
-        addNavItem(ctx, "mylist", -2, "Minha Lista");
-        addNavItem(ctx, "sports", R.drawable.ic_top_sports, "Esportes");
+        // ZONA CENTRAL (sempre visível recolhida e expandida, mesma posição exata X/Y)
+        addNavItem(ctx, railCol, "search", 0, "Buscar", 0, dp(42));
+        addNavItem(ctx, railCol, "home", -1, "Início", dp(4), dp(42));
+        addNavItem(ctx, railCol, "live", R.drawable.ic_home_live, "Ao Vivo", dp(4), dp(42));
+        addNavItem(ctx, railCol, "movies", R.drawable.ic_home_movies, "Filmes", dp(4), dp(42));
+        addNavItem(ctx, railCol, "series", R.drawable.ic_home_series, "Séries", dp(4), dp(42));
+        addNavItem(ctx, railCol, "sports", R.drawable.ic_top_sports, "Esportes", dp(4), dp(42));
 
-        View div2 = new View(ctx);
-        div2.setBackgroundColor(Color.parseColor("#14FFFFFF"));
-        LinearLayout.LayoutParams d2lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        d2lp.topMargin = dp(6);
-        d2lp.bottomMargin = dp(6);
-        railCol.addView(div2, d2lp);
+        // Respiro inferior flexível (empurra Ajustes para a base da TV)
+        railCol.addView(new View(ctx), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.15f));
 
-        addNavItem(ctx, "settings", R.drawable.ic_top_settings, "Ajustes");
+        // ZONA INFERIOR (revelada suavemente ao expandir)
+        bottomZone = new LinearLayout(ctx);
+        bottomZone.setOrientation(LinearLayout.VERTICAL);
+        bottomZone.setVisibility(View.INVISIBLE);
+        bottomZone.setAlpha(0f);
+        addNavItem(ctx, bottomZone, "settings", R.drawable.ic_top_settings, "Ajustes", 0, dp(40));
+        railCol.addView(bottomZone, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setActiveKey("home");
     }
@@ -177,73 +256,46 @@ public class ProSidebarView extends FrameLayout {
         return collapsedPx;
     }
 
-    private void buildBrandHeader(Context ctx) {
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(2), dp(4), dp(8));
-
-        ImageView mark = new ImageView(ctx);
-        mark.setImageResource(R.drawable.ic_brand_s_gold);
-        row.addView(mark, new LinearLayout.LayoutParams(dp(24), dp(24)));
-
-        brandTitle = new TextView(ctx);
-        brandTitle.setText("SURUBIM");
-        brandTitle.setTextColor(Color.parseColor("#F5F7FC"));
-        brandTitle.setTextSize(12.5f);
-        brandTitle.setLetterSpacing(0.16f);
-        brandTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        brandTitle.setPadding(dp(10), 0, 0, 0);
-        brandTitle.setSingleLine(true);
-        brandTitle.setAlpha(0f);
-        row.addView(brandTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        labelViews.add(brandTitle);
-
-        brandBadge = new TextView(ctx);
-        brandBadge.setText("PRO");
-        brandBadge.setTextColor(Color.parseColor("#0A0D14"));
-        brandBadge.setTextSize(9f);
-        brandBadge.setLetterSpacing(0.12f);
-        brandBadge.setTypeface(Typeface.DEFAULT_BOLD);
-        brandBadge.setPadding(dp(6), dp(2), dp(6), dp(2));
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setColor(Color.parseColor("#E8BC66"));
-        badgeBg.setCornerRadius(dp(6));
-        brandBadge.setBackground(badgeBg);
-        brandBadge.setAlpha(0f);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.leftMargin = dp(7);
-        row.addView(brandBadge, blp);
-        labelViews.add(brandBadge);
-
-        railCol.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    private FrameLayout wrapInIconSlot(Context ctx, View iconView, int iconSizePx) {
+        FrameLayout slot = new FrameLayout(ctx);
+        slot.addView(iconView, new FrameLayout.LayoutParams(iconSizePx, iconSizePx, Gravity.CENTER));
+        return slot;
     }
 
-    private void buildProfileItem(Context ctx) {
+    private void buildProfileItem(Context ctx, LinearLayout parent) {
         profileRow = new LinearLayout(ctx);
         profileRow.setOrientation(LinearLayout.HORIZONTAL);
         profileRow.setGravity(Gravity.CENTER_VERTICAL);
-        profileRow.setPadding(dp(8), dp(4), dp(8), dp(4));
         profileRow.setFocusable(true);
         profileRow.setClickable(true);
+        profileRow.setBackground(null);
         if (Build.VERSION.SDK_INT >= 26) profileRow.setDefaultFocusHighlightEnabled(false);
 
         profileAvatar = new ProfilePickerHelper.AvatarCrestView(ctx, "gold", "P");
-        profileRow.addView(profileAvatar, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        profileRow.addView(wrapInIconSlot(ctx, profileAvatar, dp(22)), new LinearLayout.LayoutParams(dp(24), dp(24)));
+
+        profileFocusBar = new View(ctx);
+        profileFocusBar.setBackgroundColor(C_WHITE);
+        profileFocusBar.setVisibility(View.INVISIBLE);
+        LinearLayout.LayoutParams fblp = new LinearLayout.LayoutParams(dp(2), dp(15));
+        fblp.leftMargin = dp(12);
+        fblp.rightMargin = dp(12);
+        profileRow.addView(profileFocusBar, fblp);
 
         profileNameTv = new TextView(ctx);
         profileNameTv.setText("Perfil");
-        profileNameTv.setTextColor(Color.parseColor("#E8BC66"));
-        profileNameTv.setTextSize(12.5f);
-        profileNameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        profileNameTv.setPadding(dp(10), 0, 0, 0);
+        profileNameTv.setTextColor(C_TEXT_IDLE);
+        profileNameTv.setTextSize(14f);
+        profileNameTv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         profileNameTv.setSingleLine(true);
-        profileNameTv.setAlpha(0f);
-        profileRow.addView(profileNameTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        labelViews.add(profileNameTv);
+        profileNameTv.setEllipsize(TextUtils.TruncateAt.END);
+        profileRow.addView(profileNameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         profileRow.setOnFocusChangeListener((v, has) -> {
-            styleRowFocus(v, has, false);
+            profileFocusBar.setVisibility(has ? View.VISIBLE : View.INVISIBLE);
+            profileFocusBar.setBackgroundColor(kidsMode ? C_KIDS_ACCENT : C_WHITE);
+            profileNameTv.setTextColor(has ? C_WHITE : (kidsMode ? C_KIDS_ACCENT : C_TEXT_IDLE));
+            profileNameTv.setTypeface(Typeface.create(has ? "sans-serif-medium" : "sans-serif", has ? Typeface.BOLD : Typeface.NORMAL));
             checkExpandState();
         });
         profileRow.setOnKeyListener(this::handleSideKey);
@@ -251,16 +303,16 @@ public class ProSidebarView extends FrameLayout {
             if (listener != null) listener.onNavSelected("profile");
         });
         profileRow.setVisibility(View.GONE);
-        railCol.addView(profileRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
+        parent.addView(profileRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
     }
 
     public void updateProfile(ProfileManager.Profile ap) {
         if (profileRow == null || profileAvatar == null || profileNameTv == null) return;
-        boolean kids = (ap != null && ap.isKids);
+        this.kidsMode = (ap != null && ap.isKids);
         if (ap != null) {
             profileAvatar.update(ap.color, ap.name, ap.avatar);
-            profileNameTv.setText(kids ? (ap.name + " · KIDS") : ap.name);
-            profileNameTv.setTextColor(Color.parseColor(kids ? "#7DD3FC" : "#F8FAFC"));
+            profileNameTv.setText(kidsMode ? (ap.name + " · Kids") : ap.name);
+            profileNameTv.setTextColor(profileRow.hasFocus() ? C_WHITE : (kidsMode ? C_KIDS_ACCENT : C_TEXT_IDLE));
             profileRow.setVisibility(View.VISIBLE);
         } else {
             profileRow.setVisibility(View.GONE);
@@ -269,29 +321,20 @@ public class ProSidebarView extends FrameLayout {
         for (int i = 0; i < itemKeys.size() && i < navItems.size(); i++) {
             String k = itemKeys.get(i);
             if ("live".equals(k) || "sports".equals(k)) {
-                navItems.get(i).setVisibility(kids ? View.GONE : View.VISIBLE);
+                navItems.get(i).setVisibility(kidsMode ? View.GONE : View.VISIBLE);
             }
         }
+        setActiveKey(activeKey);
     }
 
-    private void addNavItem(Context ctx, final String key, int iconRes, String label) {
-        final FrameLayout wrap = new FrameLayout(ctx);
-        wrap.setFocusable(true);
-        wrap.setClickable(true);
-        if (Build.VERSION.SDK_INT >= 26) wrap.setDefaultFocusHighlightEnabled(false);
-
-        View bar = new View(ctx);
-        GradientDrawable barBg = new GradientDrawable();
-        barBg.setColor(Color.parseColor("#E8BC66"));
-        barBg.setCornerRadius(dp(4));
-        bar.setBackground(barBg);
-        bar.setVisibility(View.INVISIBLE);
-        wrap.addView(bar, new LayoutParams(dp(3), dp(20), Gravity.START | Gravity.CENTER_VERTICAL));
-
-        LinearLayout inner = new LinearLayout(ctx);
-        inner.setOrientation(LinearLayout.HORIZONTAL);
-        inner.setGravity(Gravity.CENTER_VERTICAL);
-        inner.setPadding(dp(11), 0, dp(8), 0);
+    private void addNavItem(Context ctx, LinearLayout parent, final String key, int iconRes, String label, int topGapPx, int heightPx) {
+        final LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setBackground(null);
+        if (Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
 
         final View ic;
         if (iconRes == 0) {
@@ -303,50 +346,91 @@ public class ProSidebarView extends FrameLayout {
         } else {
             ImageView iv = new ImageView(ctx);
             iv.setImageResource(iconRes);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             ic = iv;
         }
-        ic.setAlpha(0.86f);
-        inner.addView(ic, new LinearLayout.LayoutParams(dp(17), dp(17)));
+        row.addView(wrapInIconSlot(ctx, ic, dp(19)), new LinearLayout.LayoutParams(dp(24), dp(24)));
 
-        TextView tv = new TextView(ctx);
+        // Assinatura minimalista estilo Max: filete vertical fino "|" no eixo exato entre ícone e texto
+        final View bar = new View(ctx);
+        bar.setBackgroundColor(C_WHITE);
+        bar.setVisibility(View.INVISIBLE);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(2), dp(15));
+        blp.leftMargin = dp(12);
+        blp.rightMargin = dp(12);
+        row.addView(bar, blp);
+
+        final TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextColor(Color.parseColor("#DCE3F0"));
-        tv.setTextSize(13f);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        tv.setPadding(dp(12), 0, 0, 0);
+        tv.setTextColor(C_TEXT_IDLE);
+        tv.setTextSize(14f);
+        tv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setAlpha(0f);
-        inner.addView(tv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         labelViews.add(tv);
 
-        wrap.addView(inner, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        wrap.setOnFocusChangeListener((v, has) -> {
-            styleRowFocus(v, has, key.equals(activeKey));
-            ic.setAlpha(has || key.equals(activeKey) ? 1.0f : 0.72f);
-            tv.setTextColor(Color.parseColor(has ? "#FFFFFF" : (key.equals(activeKey) ? "#E8BC66" : "#CBD5E1")));
+        final int idx = navItems.size();
+        row.setOnFocusChangeListener((v, has) -> {
+            applyNavVisual(idx, has);
             checkExpandState();
         });
-        wrap.setOnKeyListener(this::handleSideKey);
-        wrap.setOnClickListener(v -> {
+        row.setOnKeyListener(this::handleSideKey);
+        row.setOnClickListener(v -> {
             if (listener != null) listener.onNavSelected(key);
         });
 
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32));
-        lp.topMargin = dp(2);
-        railCol.addView(wrap, lp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heightPx);
+        lp.topMargin = topGapPx;
+        parent.addView(row, lp);
 
-        navItems.add(wrap);
-        activeBars.add(bar);
+        navItems.add(row);
+        navIcons.add(ic);
+        navLabels.add(tv);
+        focusBars.add(bar);
         itemKeys.add(key);
+    }
+
+    private void applyNavVisual(int idx, boolean hasFocus) {
+        if (idx < 0 || idx >= navItems.size()) return;
+        View ic = navIcons.get(idx);
+        TextView tv = navLabels.get(idx);
+        View bar = focusBars.get(idx);
+        boolean isAct = itemKeys.get(idx).equals(this.activeKey);
+
+        if (hasFocus) {
+            bar.setBackgroundColor(kidsMode ? C_KIDS_ACCENT : C_WHITE);
+            bar.setVisibility(View.VISIBLE);
+            tv.setTextColor(C_WHITE);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            tintIcon(ic, C_WHITE, 1.0f, true);
+        } else if (isAct) {
+            bar.setVisibility(View.INVISIBLE);
+            tv.setTextColor(C_WHITE);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tintIcon(ic, C_WHITE, 0.96f, true);
+        } else {
+            bar.setVisibility(View.INVISIBLE);
+            tv.setTextColor(C_TEXT_IDLE);
+            tv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            tintIcon(ic, C_ICON_IDLE, 0.56f, false);
+        }
+    }
+
+    private static void tintIcon(View ic, int color, float alpha, boolean filled) {
+        ic.setAlpha(alpha);
+        if (ic instanceof TintableIcon) {
+            ((TintableIcon) ic).setIconColor(color, filled);
+        } else if (ic instanceof ImageView) {
+            ((ImageView) ic).setColorFilter(color, PorterDuff.Mode.SRC_IN);
+        }
     }
 
     public void setActiveKey(String key) {
         this.activeKey = key != null ? key : "home";
         for (int i = 0; i < navItems.size(); i++) {
-            boolean isAct = itemKeys.get(i).equals(this.activeKey);
-            activeBars.get(i).setVisibility(isAct ? View.VISIBLE : View.INVISIBLE);
-            styleRowFocus(navItems.get(i), navItems.get(i).hasFocus(), isAct);
+            applyNavVisual(i, navItems.get(i).hasFocus());
         }
     }
 
@@ -384,29 +468,13 @@ public class ProSidebarView extends FrameLayout {
             if (idx < 0) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 if (idx > 0) ordered.get(idx - 1).requestFocus();
-                return true; // 100% determinístico — nunca escapa para o teclado ou conteúdo!
+                return true;
             } else {
                 if (idx < ordered.size() - 1) ordered.get(idx + 1).requestFocus();
-                return true; // 100% determinístico — nunca escapa para o teclado ou conteúdo!
+                return true;
             }
         }
         return false;
-    }
-
-    private void styleRowFocus(View v, boolean hasFocus, boolean isActive) {
-        if (hasFocus) {
-            GradientDrawable gd = new GradientDrawable();
-            gd.setColor(Color.parseColor("#26FFFFFF"));
-            gd.setCornerRadius(dp(10));
-            v.setBackground(gd);
-        } else if (isActive) {
-            GradientDrawable gd = new GradientDrawable();
-            gd.setColor(Color.parseColor("#10FFFFFF"));
-            gd.setCornerRadius(dp(10));
-            v.setBackground(gd);
-        } else {
-            v.setBackground(null);
-        }
     }
 
     private void checkExpandState() {
@@ -419,35 +487,47 @@ public class ProSidebarView extends FrameLayout {
     public void setExpanded(boolean exp) {
         if (this.expanded == exp) return;
         this.expanded = exp;
-        int from = getLayoutParams() != null && getLayoutParams().width > 0 ? getLayoutParams().width : collapsedPx;
-        int to = exp ? expandedPx : collapsedPx;
-        if (widthAnim != null) widthAnim.cancel();
-        widthAnim = ValueAnimator.ofInt(from, to);
-        widthAnim.setDuration(180L);
-        widthAnim.setInterpolator(new DecelerateInterpolator());
-        widthAnim.addUpdateListener(a -> {
-            ViewGroup.LayoutParams lp = getLayoutParams();
-            if (lp != null) {
-                lp.width = (int) a.getAnimatedValue();
-                setLayoutParams(lp);
-            }
-        });
-        widthAnim.start();
 
-        setBackground(makeDockBg(exp));
-
-        float targetAlpha = exp ? 1f : 0f;
-        for (TextView tv : labelViews) {
-            tv.animate().alpha(targetAlpha).setDuration(exp ? 180L : 110L).start();
+        ViewGroup.LayoutParams lp = getLayoutParams();
+        if (lp != null) {
+            lp.width = exp ? totalExpandedPx : collapsedPx;
+            setLayoutParams(lp);
         }
-    }
+        ViewGroup.LayoutParams rlp = railCol.getLayoutParams();
+        if (rlp != null) {
+            rlp.width = exp ? railExpandedPx : collapsedPx;
+            railCol.setLayoutParams(rlp);
+        }
 
-    private GradientDrawable makeDockBg(boolean exp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(exp ? 16 : 14));
-        g.setColor(Color.parseColor(exp ? "#F0060911" : "#8C060911"));
-        g.setStroke(dp(1), Color.parseColor(exp ? "#1AFFFFFF" : "#0EFFFFFF"));
-        return g;
+        scrimBg.setBackground(exp ? bgExpandedScrim : null);
+
+        if (exp) {
+            topZone.animate().cancel();
+            topZone.setVisibility(View.VISIBLE);
+            topZone.animate().alpha(1f).setDuration(150L).start();
+
+            bottomZone.animate().cancel();
+            bottomZone.setVisibility(View.VISIBLE);
+            bottomZone.animate().alpha(1f).setDuration(150L).start();
+
+            for (TextView tv : labelViews) {
+                tv.animate().cancel();
+                tv.animate().alpha(1f).setDuration(150L).start();
+            }
+        } else {
+            topZone.animate().cancel();
+            topZone.setAlpha(0f);
+            topZone.setVisibility(View.INVISIBLE);
+
+            bottomZone.animate().cancel();
+            bottomZone.setAlpha(0f);
+            bottomZone.setVisibility(View.INVISIBLE);
+
+            for (TextView tv : labelViews) {
+                tv.animate().cancel();
+                tv.setAlpha(0f);
+            }
+        }
     }
 
     private int dp(int v) {

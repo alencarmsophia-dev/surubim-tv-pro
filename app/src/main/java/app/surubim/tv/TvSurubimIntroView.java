@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -74,6 +75,17 @@ public class TvSurubimIntroView extends View {
     private float cachedWordW = -1f;
     private SweepGradient cachedSpinShader;
     private float cachedSpinCx = -1f, cachedSpinCy = -1f;
+    private final Matrix shaderMatrix = new Matrix();
+    private final LinearGradient unitLineGrad = new LinearGradient(
+            0f, 0f, 1f, 0f,
+            new int[]{ 0x00E8BC66, 0xFFE8BC66, 0xFFF6DA93, 0x00E8BC66 },
+            new float[]{ 0f, 0.2f, 0.8f, 1f },
+            Shader.TileMode.CLAMP);
+    private final LinearGradient unitSGrad = new LinearGradient(
+            0f, 0f, 1f, 1f,
+            new int[]{ 0xFFFFF4D2, 0xFFD9A441, 0xFFAA7720, 0xFFF2CF7E },
+            new float[]{ 0f, 0.38f, 0.72f, 1f },
+            Shader.TileMode.CLAMP);
     private LinearGradient cachedVignetteShader;
     private int cachedVigH = -1;
 
@@ -293,12 +305,11 @@ public class TvSurubimIntroView extends View {
         if (lineAlpha > 0.01f) {
             float lw = wordW * (1f - lineRetract);
             float ly = baseline + 14f * dp;
-            linePaint.setShader(new LinearGradient(
-                    wordX, ly, wordX + Math.max(4f, lw), ly,
-                    new int[]{ 0x00E8BC66, 0xFFE8BC66, 0xFFF6DA93, 0x00E8BC66 },
-                    new float[]{ 0f, 0.2f, 0.8f, 1f },
-                    Shader.TileMode.CLAMP
-            ));
+            shaderMatrix.reset();
+            shaderMatrix.setScale(Math.max(4f, lw), 1f);
+            shaderMatrix.postTranslate(wordX, ly);
+            unitLineGrad.setLocalMatrix(shaderMatrix);
+            linePaint.setShader(unitLineGrad);
             linePaint.setAlpha(Math.round(lineAlpha * 230f));
             canvas.drawRect(wordX, ly, wordX + lw, ly + 1.8f * dp, linePaint);
         }
@@ -327,12 +338,11 @@ public class TvSurubimIntroView extends View {
         if (sAlpha > 0.01f) {
             logoRect.set(curLeft, curTop, curLeft + curLogoW, curTop + curLogoH);
             buildSVectorPath(logoRect);
-            sPaint.setShader(new LinearGradient(
-                    logoRect.left, logoRect.top, logoRect.right, logoRect.bottom,
-                    new int[]{ 0xFFFFF4D2, 0xFFD9A441, 0xFFAA7720, 0xFFF2CF7E },
-                    new float[]{ 0f, 0.38f, 0.72f, 1f },
-                    Shader.TileMode.CLAMP
-            ));
+            shaderMatrix.reset();
+            shaderMatrix.setScale(Math.max(1f, logoRect.width()), Math.max(1f, logoRect.height()));
+            shaderMatrix.postTranslate(logoRect.left, logoRect.top);
+            unitSGrad.setLocalMatrix(shaderMatrix);
+            sPaint.setShader(unitSGrad);
             sPaint.setAlpha(Math.round(sAlpha * 255f));
             canvas.drawPath(sVectorPath, sPaint);
         }

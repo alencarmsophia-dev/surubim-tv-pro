@@ -224,7 +224,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         TextView sagaEyebrow = new TextView(this);
         sagaEyebrow.setText("ORDEM DA SAGA");
         sagaEyebrow.setTextColor(Color.parseColor("#E5B85C"));
-        sagaEyebrow.setTextSize(10f);
+        sagaEyebrow.setTextSize(11f);
         sagaEyebrow.setLetterSpacing(0.16f);
         sagaEyebrow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         sagaEyebrow.setPadding(dp(2), 0, 0, dp(2));
@@ -239,6 +239,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         sagaSection.addView(tvSagaHdr);
 
         HorizontalScrollView sagaScroll = new HorizontalScrollView(this);
+        sagaScroll.setFocusable(false);
         sagaScroll.setHorizontalScrollBarEnabled(false);
         sagaScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         sagaScroll.setClipChildren(false);
@@ -268,6 +269,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         similarSection.addView(simHdr);
 
         HorizontalScrollView simScroll = new HorizontalScrollView(this);
+        simScroll.setFocusable(false);
         simScroll.setHorizontalScrollBarEnabled(false);
         simScroll.setClipChildren(false);
         simScroll.setClipToPadding(false);
@@ -281,6 +283,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         col.addView(similarSection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView detailScroll = new ScrollView(this);
+        detailScroll.setFocusable(false);
         detailScrollRef = detailScroll;
         detailScroll.setVerticalScrollBarEnabled(false);
         detailScroll.setClipChildren(false);
@@ -509,6 +512,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
+            tv.animate().cancel();
             tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
                     .setDuration(190L).setInterpolator(smoothInterp).start();
             if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 10f : 1f);
@@ -627,7 +631,7 @@ public class MovieDetailActivity extends AppCompatActivity {
                         String bText = "#" + part.order + (part.year != null && !part.year.isEmpty() ? (" · " + part.year) : "");
                         badge.setText(bText);
                         badge.setTextColor(Color.parseColor(isCurrent ? "#05070C" : "#F6D98E"));
-                        badge.setTextSize(10.5f);
+                        badge.setTextSize(11f);
                         badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                         badge.setPadding(dp(8), dp(3), dp(8), dp(3));
                         GradientDrawable bBg = new GradientDrawable();
@@ -645,7 +649,7 @@ public class MovieDetailActivity extends AppCompatActivity {
                             TextView curPill = new TextView(this);
                             curPill.setText("VOCÊ ESTÁ AQUI");
                             curPill.setTextColor(Color.parseColor("#05070C"));
-                            curPill.setTextSize(9f);
+                            curPill.setTextSize(11f);
                             curPill.setLetterSpacing(0.08f);
                             curPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                             curPill.setPadding(dp(8), dp(3), dp(8), dp(3));
@@ -671,7 +675,8 @@ public class MovieDetailActivity extends AppCompatActivity {
                         paint.run();
                         card.setOnFocusChangeListener((v, has) -> {
                             paint.run();
-                            v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f)
+                            v.animate().cancel();
+            v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f)
                                     .setDuration(200L).setInterpolator(smoothInterp).start();
                         });
                         if (isLast) {
@@ -751,7 +756,8 @@ public class MovieDetailActivity extends AppCompatActivity {
                     paint.run();
                     card.setOnFocusChangeListener((v, has) -> {
                         paint.run();
-                        v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
+                        v.animate().cancel();
+            v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
                     });
                     if (isLast) {
                         card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
