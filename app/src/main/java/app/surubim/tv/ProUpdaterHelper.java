@@ -208,9 +208,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-            { "Perfil Kids 100% preciso (até 10 anos)", "Corrigido o filtro de categorias para exibir todas as prateleiras de Animação infantil, mantendo o bloqueio rígido de filmes de ação, animes e conteúdos acima de 10 anos." },
-            { "Logos oficiais em Português do Brasil", "Priorização inteligente de logos pt-BR na TMDB, evitando títulos de Portugal (pt-PT) na capa e no destaque." },
-            { "Builds mais enxutos e rápidos", "Otimização na retenção automática de arquivos de compilação para manter o ecossistema sempre leve e estável." }
+            { "QR Code de login redesenhado", "Removida a caixa branca quadrada: agora o QR Code aparece maior, mais preenchido e com cantos arredondados." },
+            { "Perfil Kids 100% preciso (até 10 anos)", "Corrigido o filtro de categorias para exibir todas as prateleiras de Animação infantil, mantendo o bloqueio rígido acima de 10 anos." },
+            { "Logos oficiais em Português do Brasil", "Priorização inteligente de logos pt-BR na TMDB, evitando títulos de Portugal (pt-PT) na capa e no destaque." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -228,7 +228,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.6");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.7");
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no Surubim TV Pro", CURRENT_WHATS_NEW, null);
     }
 

@@ -65,7 +65,7 @@ public class LoginActivity extends AppCompatActivity {
         left.setOrientation(LinearLayout.VERTICAL);
         left.setGravity(Gravity.CENTER_HORIZONTAL);
         left.setBackgroundResource(R.drawable.bg_home_tile);
-        left.setPadding(dp(28), dp(24), dp(28), dp(24));
+        left.setPadding(dp(26), dp(20), dp(26), dp(20));
 
         TextView kicker = new TextView(this);
         kicker.setText("ENTRAR COM O CELULAR");
@@ -80,16 +80,16 @@ public class LoginActivity extends AppCompatActivity {
         qrSub.setTextColor(Color.parseColor("#8A94A6"));
         qrSub.setTextSize(12);
         qrSub.setGravity(Gravity.CENTER);
-        qrSub.setPadding(0, dp(6), 0, dp(14));
+        qrSub.setPadding(0, dp(4), 0, dp(10));
         left.addView(qrSub);
 
+        QrBitmapHelper.init(this);
         LinearLayout qrFrame = new LinearLayout(this);
-        qrFrame.setBackgroundColor(Color.WHITE);
-        qrFrame.setPadding(dp(8), dp(8), dp(8), dp(8));
+        qrFrame.setBackgroundColor(Color.TRANSPARENT);
         qrFrame.setGravity(Gravity.CENTER);
         ivQr = new ImageView(this);
         ivQr.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        qrFrame.addView(ivQr, new LinearLayout.LayoutParams(dp(168), dp(168)));
+        qrFrame.addView(ivQr, new LinearLayout.LayoutParams(dp(216), dp(216)));
         left.addView(qrFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         tvQrCode = new TextView(this);
@@ -98,7 +98,7 @@ public class LoginActivity extends AppCompatActivity {
         tvQrCode.setTextSize(26);
         tvQrCode.setLetterSpacing(0.18f);
         tvQrCode.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvQrCode.setPadding(0, dp(14), 0, dp(4));
+        tvQrCode.setPadding(0, dp(10), 0, dp(2));
         left.addView(tvQrCode);
 
         tvQrHint = new TextView(this);
@@ -225,7 +225,7 @@ public class LoginActivity extends AppCompatActivity {
             String secret = res.json.optString("secret", "");
             String url = res.json.optString("url", "");
             if (code.length() != 6 || secret.isEmpty() || url.isEmpty()) return;
-            Bitmap bmp = QrCode.renderBitmap(url, dp(180));
+            Bitmap bmp = QrCode.renderBitmap(url, Math.max(440, dp(240)));
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 qrCode = code;
