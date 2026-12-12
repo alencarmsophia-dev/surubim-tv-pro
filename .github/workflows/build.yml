@@ -67,7 +67,6 @@ jobs:
         with:
           name: ${{ steps.ver.outputs.artifact_name }}
           path: ${{ steps.ver.outputs.apk_name }}
-
           retention-days: 1
 
       - name: Verificar token de publicacao
