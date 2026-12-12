@@ -207,11 +207,10 @@ public class ProUpdaterHelper {
 
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
-    private static final String[][] CURRENT_WHATS_NEW = new String[][]{
-            {"Títulos e logos em Português do Brasil", "Corrigida a exibição de logos em português de Portugal (como Vaiana e O Panda do Kung Fu)."},
-            {"Perfil Kids até 10 anos", "Catálogo e Top 10 exclusivos de desenhos infantis com filtro reforçado."},
-            {"Troca mais rápida entre Filmes e Séries", "Transição leve entre abas e pré-carregamento otimizado."},
-            {"Mais estabilidade no Player e 1º acesso", "Correção no carregamento do player e controle destravado logo na primeira entrada."}
+    private static final String[][] CURRENT_WHATS_NEW = new String[][] {
+            { "Perfil Kids 100% preciso (até 10 anos)", "Corrigido o filtro de categorias para exibir todas as prateleiras de Animação infantil, mantendo o bloqueio rígido de filmes de ação, animes e conteúdos acima de 10 anos." },
+            { "Logos oficiais em Português do Brasil", "Priorização inteligente de logos pt-BR na TMDB, evitando títulos de Portugal (pt-PT) na capa e no destaque." },
+            { "Builds mais enxutos e rápidos", "Otimização na retenção automática de arquivos de compilação para manter o ecossistema sempre leve e estável." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -229,7 +228,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.3");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.6");
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no Surubim TV Pro", CURRENT_WHATS_NEW, null);
     }
 

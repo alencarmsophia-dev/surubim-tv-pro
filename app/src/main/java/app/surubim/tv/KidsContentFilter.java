@@ -21,7 +21,7 @@ public final class KidsContentFilter {
                     + "xxx|adult|erotic|porn|hentai|ecchi|yuri|yaoi|seinen|shonen|shounen|anime|animes|manga|tokusatsu|dorama|k[\\-\\s]?drama|j[\\-\\s]?drama|c[\\-\\s]?drama|"
                     + "live[\\-\\s]?action|infanto|juvenil|teen|adolesc|familia|family|comedia\\s*romantica|romance|drama|novela|novelas|reality|stand[\\-\\s]?up|talk\\s*show|show\\s*ao\\s*vivo|"
                     + "terror|horror|suspense|thriller|misterio|mystery|crime|policial|true\\s*crime|guerra|\\bwar\\b|violencia|slasher|gore|zumbi|zombie|demon|sobrenatural|supernatural|ocultismo|bruxaria|vampiro|vampire|"
-                    + "acao|action|luta|ufc|mma|boxe|faroeste|western|ficcao\\s*cientifica|sci[\\-\\s]?fi|marvel|star\\s*wars|\\bdc\\b|dc\\s*comics|herois\\s*live|documentario|biografia|historico|religioso|gospel|musical\\s*adulto|"
+                    + "\\bacao\\b|\\baction\\b|\\bluta\\b|ufc|mma|boxe|faroeste|western|ficcao\\s*cientifica|sci[\\-\\s]?fi|marvel|star\\s*wars|\\bdc\\b|dc\\s*comics|herois\\s*live|documentario|biografia|historico|religioso|gospel|musical\\s*adulto|"
                     + "legendad[oa]s?|\\[\\s*leg\\s*\\]|\\(\\s*leg\\s*\\)|\\bleg\\b|\\bsubbed\\b|subtitulad[oa]s?|fansub|\\braw\\b|dual\\s*leg|"
                     + "japones|japanese|coreano|korean|chines|chinese|russo|russian|turco|turkish|indiano|hindi|bollywood|arabe|arabic|frances|french|alemao|german|italiano|italian|espanhol|spanish|latino|english|ingles|portugal)"
     );

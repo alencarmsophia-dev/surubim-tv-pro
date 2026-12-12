@@ -68,6 +68,8 @@ jobs:
           name: ${{ steps.ver.outputs.artifact_name }}
           path: ${{ steps.ver.outputs.apk_name }}
 
+          retention-days: 1
+
       - name: Verificar token de publicacao
         env:
           PUB_TOKEN: ${{ secrets.ONLINE_PUSH_TOKEN || secrets.DOWNLOADS_TOKEN }}
