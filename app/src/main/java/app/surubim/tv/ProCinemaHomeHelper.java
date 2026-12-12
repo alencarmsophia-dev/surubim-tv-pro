@@ -1136,7 +1136,7 @@ public class ProCinemaHomeHelper {
     private void setHeroImgClipFullBleed(boolean fullBleed) {
         if (heroImgClip == null || !(heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
         final boolean isStreamingShowcase = fullBleed && stageCompact;
-        final int streamStageH = Math.round(screenHeightPx * 0.65f);
+        final int streamStageH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.65f);
 
         if (heroStage != null && heroStage.getLayoutParams() instanceof FrameLayout.LayoutParams) {
             FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) heroStage.getLayoutParams();
