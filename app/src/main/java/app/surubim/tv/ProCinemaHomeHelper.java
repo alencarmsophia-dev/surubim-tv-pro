@@ -934,7 +934,10 @@ public class ProCinemaHomeHelper {
             velvetScrollV(0);
             if (!heroItems.isEmpty()) {
                 CatalogDb.Item hIt = heroItems.get(heroIdx % heroItems.size());
-                if (activeStagePreviewItem != hIt) bindHeroItem(hIt, true, null);
+                if (activeStagePreviewItem != hIt) {
+                    clearStaleStageBackdropImmediate();
+                    bindHeroItem(hIt, false, null);
+                }
                 handler.removeCallbacks(autoCarouselTick);
                 handler.postDelayed(autoCarouselTick, 11000L);
             }
@@ -1201,6 +1204,25 @@ public class ProCinemaHomeHelper {
             ivHeroBgB.animate().cancel();
             ivHeroBgB.animate().alpha(0f).setDuration(90L).start();
         }
+    }
+
+    private void clearStaleStageBackdropImmediate() {
+        stageSwapSeq++;
+        if (ivHeroBg != null) {
+            ivHeroBg.animate().cancel();
+            ivHeroBg.setAlpha(0f);
+        }
+        if (ivHeroBgB != null) {
+            ivHeroBgB.animate().cancel();
+            ivHeroBgB.setAlpha(0f);
+        }
+        if (ivHeroLogo != null) {
+            ivHeroLogo.animate().cancel();
+            ivHeroLogo.setVisibility(View.GONE);
+        }
+        if (tvHeroTitle != null) tvHeroTitle.setText("");
+        if (tvHeroMeta != null) tvHeroMeta.setText("");
+        if (tvHeroOverview != null) tvHeroOverview.setText("");
     }
 
     private void previewStreamingOnStage(final int heroResId, final int brandColor) {
@@ -4198,6 +4220,8 @@ public class ProCinemaHomeHelper {
         // Se acabou de sair do Hero principal (ou de um hub de streaming) para um item diferente, limpa o banner antigo na hora para não ficar "preso" por frações de segundo
         if (stageCompact && (wasBrand || (prevItem != null && prevItem != it && prevItem == activeHeroItem))) {
             fadeOutStaleStageBackdrop();
+        } else if (!stageCompact && (wasBrand || (prevItem != null && prevItem != it))) {
+            clearStaleStageBackdropImmediate();
         }
         final String cleanTitle = CatalogDb.stripYear2000(
                 it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);

@@ -1329,102 +1329,11 @@ public class ProfilePickerHelper {
     }
 
 
-    private static class MiniGoldSView extends View {
-        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Path path = new android.graphics.Path();
-        private final int accentColor;
-        private final int lightColor;
-
-        MiniGoldSView(Context ctx, String colorKey) {
-            super(ctx);
-            this.accentColor = ProfileManager.primaryColor(colorKey);
-            this.lightColor = ProfileManager.accentLightColor(colorKey);
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas c) {
-            int w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float s = Math.min(w, h) / 100f;
-            float ox = (w - 100f * s) / 2f;
-            float oy = (h - 100f * s) / 2f;
-            c.save();
-            c.translate(ox, oy);
-            c.scale(s, s);
-            paint.setStyle(android.graphics.Paint.Style.FILL);
-            paint.setShader(new android.graphics.LinearGradient(
-                    15f, 8f, 85f, 92f, lightColor, accentColor, android.graphics.Shader.TileMode.CLAMP));
-            path.reset();
-            // Stylized geometric Surubim S mark (3 sleek diagonal ribbons)
-            path.moveTo(22f, 20f); path.lineTo(78f, 20f); path.lineTo(68f, 34f); path.lineTo(12f, 34f); path.close();
-            path.moveTo(20f, 43f); path.lineTo(80f, 43f); path.lineTo(70f, 57f); path.lineTo(10f, 57f); path.close();
-            path.moveTo(22f, 66f); path.lineTo(78f, 66f); path.lineTo(68f, 80f); path.lineTo(12f, 80f); path.close();
-            c.drawPath(path, paint);
-            paint.setShader(null);
-            c.restore();
-        }
-    }
-
     private static void showSwitchOverlayAndRun(final Activity act, final ProfileManager.Profile target, final Runnable onSelected, final boolean forceOverlay) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) {
-            ProfileManager.switchToProfile(act, target.id, onSelected);
-            return;
-        }
-        String curPid = ProfileManager.getActiveProfileId(act);
-        if (!forceOverlay && curPid != null && curPid.equals(target.id)) {
-            ProfileManager.switchToProfile(act, target.id, onSelected);
-            return;
-        }
-        final Dialog overlay = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        overlay.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        overlay.setCancelable(false);
-
-        FrameLayout bg = new FrameLayout(act);
-        bg.setBackgroundColor(Color.parseColor("#F206080D"));
-
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-
-        MiniGoldSView sView = new MiniGoldSView(act, target.color);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(act, 84), dp(act, 84));
-        box.addView(sView, slp);
-
-        bg.addView(box, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        overlay.setContentView(bg);
-        if (overlay.getWindow() != null) {
-            overlay.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            overlay.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        }
-        try { overlay.show(); } catch (Exception ignored) {}
-
-        bg.setAlpha(0f);
-        bg.animate().alpha(1f).setDuration(140).start();
-        sView.setAlpha(0.75f);
-        sView.setScaleX(0.92f);
-        sView.setScaleY(0.92f);
-        sView.animate().alpha(1f).scaleX(1.12f).scaleY(1.12f).setDuration(290)
-                .withEndAction(() -> sView.animate().alpha(0.88f).scaleX(1.0f).scaleY(1.0f).setDuration(270).start())
-                .start();
-
-        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
-        h.postDelayed(() -> {
-            if (!act.isFinishing() && !act.isDestroyed()) {
-                ProfileManager.switchToProfile(act, target.id, onSelected);
-            }
-        }, 140L);
-        h.postDelayed(() -> {
-            try {
-                if (overlay.isShowing()) {
-                    bg.animate().alpha(0f).setDuration(160).withEndAction(() -> {
-                        try { if (overlay.isShowing()) overlay.dismiss(); } catch (Exception ignored) {}
-                    }).start();
-                }
-            } catch (Exception ignored) {}
-        }, 620L);
+        // Transição direta e limpa sem overlay duplicado de 3 listras:
+        // a própria Home já exibe o carregamento oficial único ("Preparando seu cinema...").
+        ProfileManager.switchToProfile(act, target.id, onSelected);
     }
-
 
     /**
      * Aura luminosa radial multicamada na cor do perfil (substitui a borda branca com acabamento cinema).
