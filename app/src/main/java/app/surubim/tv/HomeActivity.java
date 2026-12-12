@@ -101,6 +101,9 @@ public class HomeActivity extends AppCompatActivity {
         }
         refreshHeader();
         refreshProfileBadge();
+        if (ProCinemaHomeHelper.hasPendingAutoCatalogUpdate()) {
+            ProCinemaHomeHelper.scheduleAutoSilentCatalogUpdate(this, 12000L);
+        }
         String curProfSig = ProfileManager.getActiveProfileId(this) + ":" + ProfileManager.isKidsMode(this);
         boolean profChanged = !lastResumedProfileSig.isEmpty() && !lastResumedProfileSig.equals(curProfSig);
         lastResumedProfileSig = curProfSig;
@@ -642,8 +645,8 @@ public class HomeActivity extends AppCompatActivity {
                         tvNotice.setText("Aviso  ·  " + notice);
                         tvNotice.setVisibility(View.VISIBLE);
                     } else if (remoteVer > localVer) {
-                        tvNotice.setText("Atualização de catálogo disponível (v" + remoteVer + ")  ·  Abra Configurações para atualizar.");
-                        tvNotice.setVisibility(View.VISIBLE);
+                        // Atualização automática 100% silenciosa em segundo plano (pausa imediata ao abrir o Player)
+                        ProCinemaHomeHelper.scheduleAutoSilentCatalogUpdate(HomeActivity.this, 12000L);
                     }
                 });
             }

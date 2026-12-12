@@ -1457,37 +1457,69 @@ public class ProCinemaHomeHelper {
         });
     }
 
+    private static volatile boolean pendingAutoCatalogUpdate = false;
+    private static final Handler AUTO_CAT_HANDLER = new Handler(Looper.getMainLooper());
+    private static Runnable pendingAutoCatTask = null;
+
+    public static boolean hasPendingAutoCatalogUpdate() {
+        return pendingAutoCatalogUpdate;
+    }
+
+    public static void scheduleAutoSilentCatalogUpdate(final Activity act, long delayMs) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        pendingAutoCatalogUpdate = true;
+        if (silentShadowRunning || CatalogDb.isPlaybackActive()) return;
+        if (pendingAutoCatTask != null) AUTO_CAT_HANDLER.removeCallbacks(pendingAutoCatTask);
+        final java.lang.ref.WeakReference<Activity> ref = new java.lang.ref.WeakReference<>(act);
+        pendingAutoCatTask = () -> {
+            Activity a = ref.get();
+            if (a == null || a.isFinishing() || a.isDestroyed()) return;
+            if (CatalogDb.isPlaybackActive() || silentShadowRunning) return;
+            if (!SurubimTvApp.isActivityInForeground(a)) return;
+            startSilentCatalogUpdate(a, false);
+        };
+        AUTO_CAT_HANDLER.postDelayed(pendingAutoCatTask, Math.max(2000L, delayMs));
+    }
+
     public static void startSilentCatalogUpdate(final Activity act, final boolean manual) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (!manual && CatalogDb.isPlaybackActive()) {
+            pendingAutoCatalogUpdate = true;
+            return;
+        }
         if (silentShadowRunning) {
             if (manual) Toast.makeText(act, "Atualização do catálogo já está rodando em segundo plano.", Toast.LENGTH_SHORT).show();
             return;
         }
         final SharedPreferences sp = ApiClient.prefs(act);
         long now = System.currentTimeMillis();
-        if (!manual && (now - sp.getLong("cat_silent_chk", 0L)) < 30L * 60L * 1000L) return;
+        if (!manual && !pendingAutoCatalogUpdate && (now - sp.getLong("cat_silent_chk", 0L)) < 30L * 60L * 1000L) return;
 
         final String tok = sp.getString("token", "");
         if (tok == null || tok.isEmpty()) return;
 
         silentShadowRunning = true;
         if (manual) {
-            Toast.makeText(act, "Atualizando catálogo em segundo plano — pode continuar assistindo!", Toast.LENGTH_LONG).show();
+            Toast.makeText(act, "Atualizando catálogo em segundo plano — pode continuar navegando!", Toast.LENGTH_LONG).show();
         }
         final Handler mainH = new Handler(Looper.getMainLooper());
         Thread t = new Thread(() -> {
             try {
+                if (!manual && CatalogDb.isPlaybackActive()) {
+                    pendingAutoCatalogUpdate = true;
+                    return;
+                }
                 ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
                 if (res.code != 200 || res.json == null) {
                     if (manual) mainH.post(() -> Toast.makeText(act, "Não foi possível verificar o catálogo agora.", Toast.LENGTH_SHORT).show());
                     return;
                 }
-                sp.edit().putLong("cat_silent_chk", System.currentTimeMillis()).apply();
                 String remotePkgId = res.json.optString("package_id", "").trim();
                 String localPkgId = sp.getString("package_id", "").trim();
                 if (!remotePkgId.isEmpty() && !"null".equals(remotePkgId)) {
                     if (!localPkgId.isEmpty() && !remotePkgId.equals(localPkgId)) {
                         sp.edit().putString("package_id", remotePkgId).apply();
+                        pendingAutoCatalogUpdate = false;
                         mainH.post(() -> forceFullCatalogReload(act, "Nova lista detectada — atualizando catálogo completo…"));
                         return;
                     }
@@ -1498,25 +1530,39 @@ public class ProCinemaHomeHelper {
                 int remoteVer = res.json.optInt("version", 0);
                 int localVer = sp.getInt("version", 0);
                 if (!manual && remoteVer > 0 && remoteVer <= localVer) {
+                    pendingAutoCatalogUpdate = false;
+                    sp.edit().putLong("cat_silent_chk", System.currentTimeMillis()).apply();
                     return; // Já está na última versão do catálogo!
+                }
+                if (!manual && CatalogDb.isPlaybackActive()) {
+                    pendingAutoCatalogUpdate = true;
+                    return;
                 }
                 JSONObject cat = res.json.getJSONObject("catalog");
                 String url = cat.getString("url");
                 long sz = cat.optLong("size", 0L);
 
                 CatalogDb.get(act).importAllInBackgroundShadow(url, sz, null);
+                pendingAutoCatalogUpdate = false;
                 sp.edit()
                         .putBoolean("loaded_0", true)
                         .putBoolean("loaded_1", true)
                         .putBoolean("loaded_2", true)
+                        .putLong("cat_silent_chk", System.currentTimeMillis())
                         .putInt("version", remoteVer > 0 ? remoteVer : (localVer + 1))
                         .apply();
-                mainH.post(() -> {
-                    if (!act.isFinishing() && !act.isDestroyed()) {
-                        Toast.makeText(act, "Catálogo atualizado em segundo plano!", Toast.LENGTH_LONG).show();
-                    }
-                });
+                if (manual) {
+                    mainH.post(() -> {
+                        if (!act.isFinishing() && !act.isDestroyed()) {
+                            Toast.makeText(act, "Catálogo atualizado em segundo plano!", Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            } catch (CatalogDb.PlaybackPauseException paused) {
+                // Pausado imediatamente porque o usuário abriu o Player — retoma automaticamente ao voltar para a Home
+                pendingAutoCatalogUpdate = true;
             } catch (Exception e) {
+                sp.edit().putLong("cat_silent_chk", System.currentTimeMillis()).apply();
                 if (manual) {
                     mainH.post(() -> {
                         if (!act.isFinishing() && !act.isDestroyed()) {
@@ -1528,7 +1574,7 @@ public class ProCinemaHomeHelper {
                 silentShadowRunning = false;
             }
         }, "SurubimShadowSync");
-        t.setPriority(Thread.MIN_PRIORITY + 1);
+        t.setPriority(Thread.MIN_PRIORITY);
         t.setDaemon(true);
         t.start();
     }

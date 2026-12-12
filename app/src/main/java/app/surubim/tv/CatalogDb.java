@@ -26,6 +26,27 @@ import java.util.Map;
 import java.util.zip.GZIPInputStream;
 
 public class CatalogDb extends SQLiteOpenHelper {
+
+    public static class PlaybackPauseException extends Exception {
+        public PlaybackPauseException() { super("Atualizacao pausada pelo player"); }
+    }
+
+    private static volatile boolean sPlaybackActive = false;
+    private static volatile HttpURLConnection sActiveShadowConn = null;
+
+    public static boolean isPlaybackActive() {
+        return sPlaybackActive;
+    }
+
+    public static void setPlaybackActive(boolean active) {
+        sPlaybackActive = active;
+        if (active) {
+            final HttpURLConnection c = sActiveShadowConn;
+            if (c != null) {
+                AppExecutors.io(() -> { try { c.disconnect(); } catch (Throwable ignored) {} });
+            }
+        }
+    }
     private static final String DB_NAME = "surubim_tv.db";
     private static final int DB_VER = 5;
     private static CatalogDb instance;
@@ -217,6 +238,7 @@ public class CatalogDb extends SQLiteOpenHelper {
         InputStream raw = new BufferedInputStream(conn.getInputStream(), 65536) {
             @Override
             public int read(byte[] b, int off, int len) throws java.io.IOException {
+                if (sPlaybackActive) throw new java.io.IOException("PLAYBACK_PAUSED");
                 int r = super.read(b, off, len);
                 if (r > 0) bytesRead[0] += r;
                 return r;
@@ -231,6 +253,7 @@ public class CatalogDb extends SQLiteOpenHelper {
                 new InputStreamReader(new GZIPInputStream(raw, 65536), StandardCharsets.UTF_8), 65536)) {
             String line;
             while ((line = br.readLine()) != null) {
+                if (sPlaybackActive) throw new PlaybackPauseException();
                 int len = line.length();
                 if (len < 6 || line.charAt(0) != '[') continue;
                 scanned++;
@@ -845,10 +868,12 @@ public class CatalogDb extends SQLiteOpenHelper {
      * Atualização silenciosa em tabelas sombra (shadowMode) com deduplicação e índices parciais.
      */
     private int[] importShadowDeduplicated(String catalogUrl, long expectedBytes, SinglePassProgress cb) throws Exception {
+        if (sPlaybackActive) throw new PlaybackPauseException();
         SQLiteDatabase db = getWritableDatabase();
         if (cb != null) cb.onProgress(0, 0, 0, 4, "Conectando ao servidor do catálogo...");
 
         HttpURLConnection conn = (HttpURLConnection) new URL(catalogUrl).openConnection();
+        sActiveShadowConn = conn;
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(90000);
         conn.setInstanceFollowRedirects(true);
@@ -988,23 +1013,44 @@ public class CatalogDb extends SQLiteOpenHelper {
             }
             db.setTransactionSuccessful();
             completed = true;
+        } catch (java.io.IOException ioe) {
+            if (sPlaybackActive || "PLAYBACK_PAUSED".equals(ioe.getMessage())) {
+                throw new PlaybackPauseException();
+            }
+            throw ioe;
         } finally {
             if (db.inTransaction()) db.endTransaction();
             stmt.close();
+            sActiveShadowConn = null;
             conn.disconnect();
+            if (!completed) {
+                try { db.execSQL("DROP TABLE IF EXISTS items_next"); } catch (Exception ignored) {}
+                try { db.execSQL("DROP TABLE IF EXISTS series_index_next"); } catch (Exception ignored) {}
+            }
         }
 
-        if (!completed) {
+        if (!completed || sPlaybackActive) {
             try { db.execSQL("DROP TABLE IF EXISTS items_next"); } catch (Exception ignored) {}
             try { db.execSQL("DROP TABLE IF EXISTS series_index_next"); } catch (Exception ignored) {}
+            if (sPlaybackActive) throw new PlaybackPauseException();
             throw new Exception("Download interrompido antes de concluir");
+        }
+        if (totalCnt < 50) {
+            try { db.execSQL("DROP TABLE IF EXISTS items_next"); } catch (Exception ignored) {}
+            try { db.execSQL("DROP TABLE IF EXISTS series_index_next"); } catch (Exception ignored) {}
+            throw new Exception("Catálogo recebido incompleto (" + totalCnt + " itens)");
         }
 
         SQLiteStatement sStmt = db.compileStatement(
                 "INSERT OR REPLACE INTO series_index_next(series_name,grp,logo,sample_url) VALUES(?,?,?,?)");
-        db.beginTransaction();
+        boolean sIdxDone = false;
+        db.beginTransactionNonExclusive();
         try {
+            int sCnt = 0;
             for (Map.Entry<String, String[]> me : seriesIndexMem.entrySet()) {
+                if ((++sCnt & 0x3F) == 0 && sPlaybackActive) {
+                    throw new PlaybackPauseException();
+                }
                 String[] v = me.getValue();
                 sStmt.clearBindings();
                 sStmt.bindString(1, me.getKey());
@@ -1014,9 +1060,14 @@ public class CatalogDb extends SQLiteOpenHelper {
                 sStmt.executeInsert();
             }
             db.setTransactionSuccessful();
+            sIdxDone = true;
         } finally {
             if (db.inTransaction()) db.endTransaction();
             sStmt.close();
+            if (!sIdxDone) {
+                try { db.execSQL("DROP TABLE IF EXISTS items_next"); } catch (Exception ignored) {}
+                try { db.execSQL("DROP TABLE IF EXISTS series_index_next"); } catch (Exception ignored) {}
+            }
         }
 
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_type_grp ON items_next(type, grp) WHERE type IN (0, 1)");
@@ -1025,6 +1076,11 @@ public class CatalogDb extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_sidx_grp ON series_index_next(grp)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_sidx_name ON series_index_next(series_name COLLATE NOCASE)");
 
+        if (sPlaybackActive) {
+            try { db.execSQL("DROP TABLE IF EXISTS items_next"); } catch (Exception ignored) {}
+            try { db.execSQL("DROP TABLE IF EXISTS series_index_next"); } catch (Exception ignored) {}
+            throw new PlaybackPauseException();
+        }
         db.beginTransaction();
         try {
             db.execSQL("DROP TABLE IF EXISTS items_old");

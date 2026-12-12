@@ -208,10 +208,10 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-            { "Destaques renovados a cada 3 dias", "A vitrine principal agora troca os banners automaticamente a cada 3 dias com grandes filmes e séries em alta definição (inclusive no Perfil Kids)." },
+            { "Catálogo sempre atualizado automaticamente", "Novos filmes e séries agora sincronizam em segundo plano sem avisos na tela, pausando na hora se você abrir o player." },
+            { "Destaques renovados a cada 3 dias", "A vitrine principal troca os banners automaticamente a cada 3 dias com grandes títulos em alta definição (inclusive no Perfil Kids)." },
             { "QR Code de login redesenhado", "Removida a caixa branca quadrada: agora o QR Code aparece maior, mais preenchido e com cantos arredondados." },
-            { "Perfil Kids 100% preciso (até 10 anos)", "Corrigido o filtro de categorias para exibir todas as prateleiras de Animação infantil, mantendo o bloqueio rígido acima de 10 anos." },
-            { "Logos oficiais em Português do Brasil", "Priorização inteligente de logos pt-BR na TMDB, evitando títulos de Portugal (pt-PT) na capa e no destaque." }
+            { "Perfil Kids 100% preciso (até 10 anos)", "Todas as categorias de Animação infantil liberadas, mantendo o bloqueio rígido acima de 10 anos." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -229,7 +229,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.8");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.9");
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no Surubim TV Pro", CURRENT_WHATS_NEW, null);
     }
 
