@@ -208,10 +208,10 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-            { "Artes exclusivas para cada Streaming", "Netflix, Prime Video, Disney+, HBO Max, Apple TV+, Paramount+, Globoplay e Crunchyroll agora exibem artes panorâmicas completas com seus principais destaques." },
-            { "Transição instantânea do Hero principal", "Corrigido o atraso ao descer do banner principal para as fileiras: a troca do destaque agora acontece na hora e sem piscar o banner anterior." },
-            { "Catálogo atualizado em segundo plano", "Novos filmes e séries sincronizam automaticamente sem avisos na tela e pausam na hora ao abrir o player." },
-            { "Destaques renovados a cada 3 dias", "A vitrine principal troca os banners automaticamente a cada 3 dias em alta definição (inclusive no Perfil Kids)." }
+            { "Logos maiores e melhor posicionados", "O título transparente dos filmes e séries nas fileiras agora aparece maior, mais alto, centralizado e bem espaçado da sinopse." },
+            { "Pré-carregamento TMDB turbinado", "Os logos e banners dos próximos títulos já são pré-aquecidos antes de você chegar neles, deixando a navegação lateral instantânea." },
+            { "Artes exclusivas para cada Streaming", "Netflix, Prime Video, Disney+, HBO Max, Apple TV+, Paramount+, Globoplay e Crunchyroll com artes panorâmicas completas e destaques." },
+            { "Catálogo automático em segundo plano", "Sincronização silenciosa sem avisos na tela e pausa imediata ao abrir o player." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -229,7 +229,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.10");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.11");
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no Surubim TV Pro", CURRENT_WHATS_NEW, null);
     }
 

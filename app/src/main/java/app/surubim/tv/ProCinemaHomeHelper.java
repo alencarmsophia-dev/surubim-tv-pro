@@ -423,8 +423,9 @@ public class ProCinemaHomeHelper {
 
         ivHeroLogo.setAdjustViewBounds(true);
         ivHeroLogo.setVisibility(View.GONE);
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(300), dp(72));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(316), dp(78));
         logoLp.gravity = Gravity.START;
+        logoLp.bottomMargin = dp(10);
         heroInfo.addView(ivHeroLogo, logoLp);
 
         tvHeroTitle = new TextView(act);
@@ -435,7 +436,9 @@ public class ProCinemaHomeHelper {
         tvHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
         tvHeroTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvHeroTitle.setShadowLayer(10f, 0f, 2f, Color.parseColor("#B0000000"));
-        heroInfo.addView(tvHeroTitle, new LinearLayout.LayoutParams(dp(380), ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(dp(380), ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.bottomMargin = dp(4);
+        heroInfo.addView(tvHeroTitle, titleLp);
 
         tvHeroMeta = new TextView(act);
         tvHeroMeta.setText("");
@@ -443,7 +446,7 @@ public class ProCinemaHomeHelper {
         tvHeroMeta.setTextSize(12f);
         tvHeroMeta.setLetterSpacing(0.02f);
         tvHeroMeta.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        tvHeroMeta.setPadding(0, dp(6), 0, dp(4));
+        tvHeroMeta.setPadding(0, dp(4), 0, dp(6));
         heroInfo.addView(tvHeroMeta);
 
         tvHeroOverview = new TextView(act);
@@ -867,15 +870,24 @@ public class ProCinemaHomeHelper {
             if (heroInfoBox != null && heroInfoBox.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams ilp = (FrameLayout.LayoutParams) heroInfoBox.getLayoutParams();
                 ilp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-                ilp.gravity = Gravity.BOTTOM;
+                ilp.gravity = Gravity.CENTER_VERTICAL;
                 heroInfoBox.setLayoutParams(ilp);
-                heroInfoBox.setGravity(Gravity.BOTTOM);
-                heroInfoBox.setPadding(dp(82), dp(14), dp(36), dp(14));
+                heroInfoBox.setGravity(Gravity.CENTER_VERTICAL);
+                heroInfoBox.setPadding(dp(82), dp(8), dp(36), dp(24));
             }
-            if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
-                ivHeroLogo.getLayoutParams().width = dp(236);
-                ivHeroLogo.getLayoutParams().height = dp(54);
-                ivHeroLogo.requestLayout();
+            if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) ivHeroLogo.getLayoutParams();
+                llp.width = dp(312);
+                llp.height = dp(80);
+                llp.bottomMargin = dp(14);
+                ivHeroLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                ivHeroLogo.setLayoutParams(llp);
+            }
+            if (tvHeroTitle != null && tvHeroTitle.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams tlp = (LinearLayout.LayoutParams) tvHeroTitle.getLayoutParams();
+                tlp.bottomMargin = dp(8);
+                tvHeroTitle.setTextSize(28f);
+                tvHeroTitle.setLayoutParams(tlp);
             }
         } else {
             justLeftHero = false;
@@ -896,10 +908,19 @@ public class ProCinemaHomeHelper {
                 heroInfoBox.setGravity(Gravity.BOTTOM);
                 heroInfoBox.setPadding(dp(82), dp(20), dp(36), dp(22));
             }
-            if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() != null) {
-                ivHeroLogo.getLayoutParams().width = dp(300);
-                ivHeroLogo.getLayoutParams().height = dp(72);
-                ivHeroLogo.requestLayout();
+            if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) ivHeroLogo.getLayoutParams();
+                llp.width = dp(316);
+                llp.height = dp(78);
+                llp.bottomMargin = dp(10);
+                ivHeroLogo.setScaleType(ImageView.ScaleType.FIT_START);
+                ivHeroLogo.setLayoutParams(llp);
+            }
+            if (tvHeroTitle != null && tvHeroTitle.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams tlp = (LinearLayout.LayoutParams) tvHeroTitle.getLayoutParams();
+                tlp.bottomMargin = dp(4);
+                tvHeroTitle.setTextSize(26f);
+                tvHeroTitle.setLayoutParams(tlp);
             }
             velvetScrollV(0);
             if (!heroItems.isEmpty()) {
@@ -1079,22 +1100,27 @@ public class ProCinemaHomeHelper {
         setStageCompact(true);
         justLeftHero = false;
         if (it == null || it.type == 0) return;
+        // Pré-aquecimento imediato (fora do debounce!): aquece o item atual + próximos 3-4 à frente e 1 atrás na TMDB
+        prefetchStageForItem(it);
+        if (rowItems != null) {
+            int ahead = AppExecutors.isLowMemoryDevice() ? 3 : 4;
+            for (int k = 1; k <= ahead; k++) {
+                if (idx + k < rowItems.size()) prefetchStageForItem(rowItems.get(idx + k));
+            }
+            if (idx - 1 >= 0 && idx - 1 < rowItems.size()) {
+                prefetchStageForItem(rowItems.get(idx - 1));
+            }
+        }
         if (pendingStagePreview != null) handler.removeCallbacks(pendingStagePreview);
         pendingStagePreview = () -> {
             if (act.isFinishing() || act.isDestroyed()) return;
             bindStageVisual(it, true, null);
-            if (rowItems != null) {
-                int ahead = AppExecutors.isLowMemoryDevice() ? 1 : 2;
-                for (int k = 1; k <= ahead; k++) {
-                    if (idx + k < rowItems.size()) prefetchStageForItem(rowItems.get(idx + k));
-                }
-            }
         };
         if (leavingHero) {
             // Troca imediata (0ms) ao sair do Hero principal para a primeira fileira — elimina o flash do banner antigo
             pendingStagePreview.run();
         } else {
-            handler.postDelayed(pendingStagePreview, 140L);
+            handler.postDelayed(pendingStagePreview, 110L);
         }
     }
 
@@ -1206,7 +1232,7 @@ public class ProCinemaHomeHelper {
     }
 
     private void prefetchStageForItem(final CatalogDb.Item it) {
-        if (it == null || it.type == 0 || act.isFinishing() || act.isDestroyed()) return;
+        if (it == null || it.type == 0 || act.isFinishing() || act.isDestroyed() || CatalogDb.isPlaybackActive()) return;
         final String cn = CatalogDb.stripYear2000(
                 it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
         TmdbClient.prefetchTitleLogoAsync(act, it.type, cn, it.grp);
@@ -2044,16 +2070,16 @@ public class ProCinemaHomeHelper {
         // aquece Hero em HD (w1280) + logos transparentes sem competir com as fileiras abaixo!
         final List<CatalogDb.Item> queue = new ArrayList<>();
         final LinkedHashSet<String> seen = new LinkedHashSet<>();
-        addPreloadSlice(queue, seen, featured, 4);
-        addPreloadSlice(queue, seen, cw, 2);
-        addPreloadSlice(queue, seen, movies, 4);
-        addPreloadSlice(queue, seen, series, 4);
+        addPreloadSlice(queue, seen, featured, 8);
+        addPreloadSlice(queue, seen, cw, 5);
+        addPreloadSlice(queue, seen, movies, 8);
+        addPreloadSlice(queue, seen, series, 8);
         if (queue.isEmpty()) return;
         for (int i = 0; i < queue.size(); i++) {
             final CatalogDb.Item it = queue.get(i);
-            final long delayMs = 280L * i;
+            final long delayMs = 110L * i;
             handler.postDelayed(() -> {
-                if (loadEpoch != myEpoch || act.isFinishing() || act.isDestroyed()) return;
+                if (loadEpoch != myEpoch || act.isFinishing() || act.isDestroyed() || CatalogDb.isPlaybackActive()) return;
                 prefetchStageForItem(it);
             }, delayMs);
         }
