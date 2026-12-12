@@ -2502,12 +2502,6 @@ public class ProCinemaHomeHelper {
                 || n.contains("cronicas de natal");
     }
 
-    /**
-     * Sincroniza selo natalino e neve da Hero sem colisão:
-     * - Em modo compacto (usuário nas fileiras): pausa neve (100% GPU pro Spotlight) e oculta selo.
-     * - No Perfil Kids: funde o texto no próprio tvKidsBadge (zero empilhamento vertical).
-     * - Na Hero normal: mostra selo somente quando o slide atual é natalino; neve suave ativa na Hero.
-     */
     private void updateChristmasHeroUi() {
         final boolean xmas = isChristmasSeason();
         final boolean kids = ProfileManager.isKidsMode(act);
@@ -2909,7 +2903,6 @@ public class ProCinemaHomeHelper {
         final long movieSeed = cycle * 1000003L + modeSnap * 97L + (kidsMode ? 7919L : 17L);
         final long seriesSeed = cycle * 1000033L + modeSnap * 131L + (kidsMode ? 8831L : 37L);
 
-        // 0) SEMANA DE NATAL: recheia a Hero com sucessos de Natal (Filmes, Séries e Kids) mantendo 2 vagas para lançamentos atuais
         if (xmas) {
             if (modeSnap == MODE_SERIES) {
                 int xSeriesQuota = 4;
@@ -2958,7 +2951,6 @@ public class ProCinemaHomeHelper {
         final int seriesQuota = (modeSnap == MODE_MOVIES) ? 0
                 : (modeSnap == MODE_SERIES ? remaining : Math.max(0, remaining - movieQuota));
 
-        // 1) Blockbusters atuais (2022–2026) no catálogo real (Filmes) — rejeita filmes antigos
         if (movieQuota > 0 && picked.size() < totalQuota) {
             int addedM = 0;
             if (!xmas && !kidsMode && isInitialCycle) {
@@ -2983,7 +2975,6 @@ public class ProCinemaHomeHelper {
             }
         }
 
-        // 2) Séries atuais de sucesso (2022–2026)
         if (seriesQuota > 0 && picked.size() < totalQuota) {
             List<String[]> pool = shuffledHeroPool(kidsMode ? HERO_KIDS_SERIES_BLOCKBUSTERS : HERO_SERIES_BLOCKBUSTERS, seriesSeed);
             int addedS = 0;
@@ -3001,7 +2992,6 @@ public class ProCinemaHomeHelper {
             }
         }
 
-        // 3) Se ainda faltarem slots, completa com lançamentos recentes modernos
         if (picked.size() < totalQuota && modeSnap != MODE_SERIES) {
             addRecentReleaseHeroCandidates(db, 1, totalQuota, kidsMode, hideAdult, usedHero, picked);
         }
@@ -3009,7 +2999,6 @@ public class ProCinemaHomeHelper {
             addRecentReleaseHeroCandidates(db, 2, totalQuota, kidsMode, hideAdult, usedHero, picked);
         }
 
-        // 4) Fallback final seguro (prefere títulos modernos)
         List<CatalogDb.Item> fbAll = new ArrayList<>();
         if (modeSnap != MODE_SERIES && fallbackMovies != null) fbAll.addAll(fallbackMovies);
         if (modeSnap != MODE_MOVIES && fallbackSeries != null) fbAll.addAll(fallbackSeries);
@@ -3493,13 +3482,6 @@ public class ProCinemaHomeHelper {
 
         final int[] slotClosedX = new int[items.size()];
         int accX = 0;
-        String xmasRealGrp = null;
-        if (section == christmasSection) {
-            for (CatalogDb.Item xit : items) {
-                if (xit != null && isChristmasGroup(xit.grp)) { xmasRealGrp = xit.grp; break; }
-            }
-        }
-        final boolean showMoreCard = (section != christmasSection) || (xmasRealGrp != null);
         for (int i = 0; i < items.size(); i++) {
             slotClosedX[i] = accX;
             int numW = (i == 9) ? dp(58) : dp(46);
@@ -3574,28 +3556,6 @@ public class ProCinemaHomeHelper {
             allFallbacks[i] = tvFallback;
 
             setSpotlightLogoState(ivLogo, tvFallback, isFirst);
-
-            // Ornamento natalino compacto (encaixa limpo em 146dp fechado e 378dp aberto — Filmes e Séries igualmente)
-            if (isChristmasSeason() && (section == christmasSection || isChristmasItem(it))) {
-                TextView tvXmasTag = new TextView(act);
-                tvXmasTag.setText("❄ NATAL");
-                tvXmasTag.setTextColor(Color.parseColor("#FEF3C7"));
-                tvXmasTag.setTextSize(7.5f);
-                tvXmasTag.setLetterSpacing(0.10f);
-                tvXmasTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                tvXmasTag.setPadding(dp(6), dp(2), dp(6), dp(2));
-                GradientDrawable xtBg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                        new int[]{ Color.parseColor("#D9881337"), Color.parseColor("#D9B45309") });
-                xtBg.setCornerRadius(dp(99));
-                xtBg.setStroke(dp(1), Color.parseColor("#99F6D98E"));
-                tvXmasTag.setBackground(xtBg);
-                FrameLayout.LayoutParams xtLp = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                        Gravity.TOP | Gravity.END);
-                xtLp.topMargin = dp(7);
-                xtLp.rightMargin = dp(7);
-                card.addView(tvXmasTag, xtLp);
-            }
 
             final String uid = itemUid(it);
             final boolean[] mediaLoaded = { false };
@@ -4280,6 +4240,13 @@ public class ProCinemaHomeHelper {
         final TextView[] allFallbacks = new TextView[items.size()];
         final int[] activeIdxRef = { 0 }; // Card #0 já nasce aberto em 16:9!
 
+        String xmasRealGrp = null;
+        if (section == christmasSection) {
+            for (CatalogDb.Item xit : items) {
+                if (xit != null && isChristmasGroup(xit.grp)) { xmasRealGrp = xit.grp; break; }
+            }
+        }
+        final boolean showMoreCard = (section != christmasSection) || (xmasRealGrp != null);
         for (int i = 0; i < items.size(); i++) {
             final CatalogDb.Item it = items.get(i);
             final boolean isFirst = (i == 0);
@@ -4320,6 +4287,28 @@ public class ProCinemaHomeHelper {
             allFallbacks[i] = tvFallback;
 
             setSpotlightLogoState(ivLogo, tvFallback, isFirst);
+
+            // Ornamento natalino compacto (encaixa limpo em 146dp fechado e 378dp aberto — Filmes e Séries igualmente)
+            if (isChristmasSeason() && (section == christmasSection || isChristmasItem(it))) {
+                TextView tvXmasTag = new TextView(act);
+                tvXmasTag.setText("❄ NATAL");
+                tvXmasTag.setTextColor(Color.parseColor("#FEF3C7"));
+                tvXmasTag.setTextSize(7.5f);
+                tvXmasTag.setLetterSpacing(0.10f);
+                tvXmasTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                tvXmasTag.setPadding(dp(6), dp(2), dp(6), dp(2));
+                GradientDrawable xtBg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{ Color.parseColor("#D9881337"), Color.parseColor("#D9B45309") });
+                xtBg.setCornerRadius(dp(99));
+                xtBg.setStroke(dp(1), Color.parseColor("#99F6D98E"));
+                tvXmasTag.setBackground(xtBg);
+                FrameLayout.LayoutParams xtLp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP | Gravity.END);
+                xtLp.topMargin = dp(7);
+                xtLp.rightMargin = dp(7);
+                card.addView(tvXmasTag, xtLp);
+            }
 
             final boolean[] mediaLoaded = { false };
             final Runnable loadCardMedia = () -> {
