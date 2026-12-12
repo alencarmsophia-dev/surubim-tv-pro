@@ -208,10 +208,10 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-            { "Sinopse, logo e banner instantâneos", "Fila prioritária exclusiva na TMDB para o item selecionado + pré-aquecimento de todas as fileiras abaixo, eliminando atrasos ao navegar." },
-            { "Logo mais alto e bem separado da sinopse", "O título transparente dos conteúdos ficou maior, centralizado e com respiro amplo acima da sinopse, que permanece firme na base." },
-            { "Artes Full HD 1080p com logos oficiais nos Streamings", "Todos os 8 serviços de streaming refeitos em Full HD com logos oficiais centralizados e fusão suave que desce até a fileira dos cards." },
-            { "Catálogo automático em segundo plano", "Sincronização silenciosa sem avisos na tela e pausa imediata ao abrir o player." }
+            { "Metade da RAM nas artes de Streaming em TVs de 1 GB", "Otimização na decodificação dos 8 banners Full HD mantendo nitidez 1080p com navegação ainda mais leve." },
+            { "Transição limpa ao sair dos Serviços de Streaming", "Restauração imediata do palco principal ao trocar de fileira ou voltar para canais ao vivo." },
+            { "Navegação rápida sem trabalho duplicado", "Deduplicação em voo no carregamento dos banners ao deslizar rápido pelo controle remoto." },
+            { "Sinopse, logo e banner instantâneos", "Fila prioritária na TMDB e catálogo automático silencioso em segundo plano." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -229,7 +229,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.14");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.15");
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no Surubim TV Pro", CURRENT_WHATS_NEW, null);
     }
 

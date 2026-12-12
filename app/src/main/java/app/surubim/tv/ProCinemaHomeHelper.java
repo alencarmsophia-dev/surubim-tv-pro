@@ -1108,7 +1108,14 @@ public class ProCinemaHomeHelper {
         final boolean leavingHero = !stageCompact || justLeftHero;
         setStageCompact(true);
         justLeftHero = false;
-        if (it == null || it.type == 0) return;
+        if (it == null || it.type == 0) {
+            if (stageShowingStreamingBrand) {
+                stageShowingStreamingBrand = false;
+                activeStreamingBrandKey = null;
+                setHeroImgClipFullBleed(false);
+            }
+            return;
+        }
         // Pré-aquecimento imediato (fora do debounce!): aquece o item atual + próximos 3-4 à frente e 1 atrás na TMDB
         prefetchStageForItem(it);
         if (rowItems != null) {
@@ -1196,7 +1203,7 @@ public class ProCinemaHomeHelper {
         }
     }
 
-    private void previewStreamingOnStage(final String label, final int heroResId, final int brandColor, final String highlights) {
+    private void previewStreamingOnStage(final int heroResId, final int brandColor) {
         if (act.isFinishing() || act.isDestroyed()) return;
         if (pendingStagePreview != null) {
             handler.removeCallbacks(pendingStagePreview);
@@ -1248,16 +1255,22 @@ public class ProCinemaHomeHelper {
             applyBrandBmp.run();
             return;
         }
+        if (!HD_IN_FLIGHT.add(brandKey)) return;
         AppExecutors.io(() -> {
             try {
                 BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                opts.inPreferredConfig = AppExecutors.isLowMemoryDevice()
+                        ? Bitmap.Config.RGB_565
+                        : Bitmap.Config.ARGB_8888;
                 opts.inScaled = false;
                 Bitmap bmp = BitmapFactory.decodeResource(act.getResources(), heroResId, opts);
                 if (bmp != null) {
                     HD_CACHE.put(brandKey, bmp);
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {
+            } finally {
+                HD_IN_FLIGHT.remove(brandKey);
+            }
             MAIN_H.post(applyBrandBmp);
         });
     }
@@ -2194,16 +2207,6 @@ public class ProCinemaHomeHelper {
             Color.parseColor("#E50914"), Color.parseColor("#00A8E1"), Color.parseColor("#0063E5"), Color.parseColor("#7B2CBF"),
             Color.parseColor("#CBD5E1"), Color.parseColor("#0064FF"), Color.parseColor("#FB0234"), Color.parseColor("#F47521")
         };
-        final String[] brandHighlights = {
-            "Stranger Things · Round 6 · Wandinha · La Casa de Papel · Bridgerton e originais em destaque.",
-            "The Boys · Os Anéis de Poder · Fallout · Reacher · Invencível e sucessos exclusivos.",
-            "Marvel · Star Wars · Pixar · Avatar · Clássicos Disney e National Geographic.",
-            "A Casa do Dragão · The Last of Us · Game of Thrones · Euphoria · Universo DC e cinema.",
-            "Ruptura · Ted Lasso · Fundação · Silo · The Morning Show e originais premiados.",
-            "Top Gun: Maverick · Yellowstone · Missão: Impossível · Star Trek · Sonic e grandes franquias.",
-            "Originais Globoplay · Novelas · Séries Brasileiras · Filmes Nacionais e Esportes.",
-            "Solo Leveling · Demon Slayer · Jujutsu Kaisen · One Piece · Animes legendados e dublados."
-        };
         final String[] keysArr = {
             "netflix", "prime|amazon", "disney", "max|hbo",
             "apple", "paramount", "globoplay|globo", "crunchyroll|anime"
@@ -2215,7 +2218,6 @@ public class ProCinemaHomeHelper {
             final String label = labels[i];
             final int heroResId = heroDrawables[i];
             final int brandColor = brandColors[i];
-            final String highlights = brandHighlights[i];
             final String[] keys = keysArr[i].split("\\|");
             final boolean isFirst = (i == 0);
             final boolean isLast = (i == labels.length - 1);
@@ -2231,7 +2233,7 @@ public class ProCinemaHomeHelper {
                 applyCardFocus(card, has, radius);
                 if (has) {
                     smoothCenterInRow(v);
-                    previewStreamingOnStage(label, heroResId, brandColor, highlights);
+                    previewStreamingOnStage(heroResId, brandColor);
                 }
             });
             card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
