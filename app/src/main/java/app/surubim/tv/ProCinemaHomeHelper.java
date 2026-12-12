@@ -136,6 +136,9 @@ public class ProCinemaHomeHelper {
     private final ArgbEvaluator argbEval = new ArgbEvaluator();
 
     private Runnable pendingStagePreview;
+    private boolean justLeftHero = false;
+    private boolean stageShowingStreamingBrand = false;
+    private String activeStreamingBrandKey = null;
     private CatalogDb.Item activeStagePreviewItem;
     private View lastFocusedContentView = null;
 
@@ -854,7 +857,10 @@ public class ProCinemaHomeHelper {
         }
 
         if (compact) {
+            justLeftHero = true;
             handler.removeCallbacks(autoCarouselTick);
+            if (ivHeroBg != null) { ivHeroBg.animate().cancel(); ivHeroBg.setScaleX(1.0f); ivHeroBg.setScaleY(1.0f); }
+            if (ivHeroBgB != null) { ivHeroBgB.animate().cancel(); ivHeroBgB.setScaleX(1.0f); ivHeroBgB.setScaleY(1.0f); }
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.GONE);
             if (dotsRow != null) dotsRow.setVisibility(View.GONE);
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
@@ -872,6 +878,13 @@ public class ProCinemaHomeHelper {
                 ivHeroLogo.requestLayout();
             }
         } else {
+            justLeftHero = false;
+            stageShowingStreamingBrand = false;
+            activeStreamingBrandKey = null;
+            if (pendingStagePreview != null) {
+                handler.removeCallbacks(pendingStagePreview);
+                pendingStagePreview = null;
+            }
             if (heroBtnsBox != null) heroBtnsBox.setVisibility(View.VISIBLE);
             if (dotsRow != null) dotsRow.setVisibility(View.VISIBLE);
             if (tvHeroOverview != null) tvHeroOverview.setMaxLines(2);
@@ -1062,7 +1075,9 @@ public class ProCinemaHomeHelper {
     }
 
     private void previewItemOnStage(final CatalogDb.Item it, final List<CatalogDb.Item> rowItems, final int idx) {
+        final boolean leavingHero = !stageCompact || justLeftHero;
         setStageCompact(true);
+        justLeftHero = false;
         if (it == null || it.type == 0) return;
         if (pendingStagePreview != null) handler.removeCallbacks(pendingStagePreview);
         pendingStagePreview = () -> {
@@ -1075,7 +1090,119 @@ public class ProCinemaHomeHelper {
                 }
             }
         };
-        handler.postDelayed(pendingStagePreview, 220L);
+        if (leavingHero) {
+            // Troca imediata (0ms) ao sair do Hero principal para a primeira fileira — elimina o flash do banner antigo
+            pendingStagePreview.run();
+        } else {
+            handler.postDelayed(pendingStagePreview, 140L);
+        }
+    }
+
+    private void setHeroImgClipFullBleed(boolean fullBleed) {
+        if (heroImgClip == null || !(heroImgClip.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) heroImgClip.getLayoutParams();
+        if (fullBleed || !stageCompact) {
+            clp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            clp.height = stageCompact ? heroCompactH : ViewGroup.LayoutParams.MATCH_PARENT;
+            clp.gravity = Gravity.TOP | Gravity.END;
+            if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.GONE);
+        } else {
+            int spotW = Math.min(Math.round(screenWidthPx * 0.72f), Math.round(heroCompactH * 16f / 9f));
+            clp.width = spotW;
+            clp.height = heroCompactH;
+            clp.gravity = Gravity.TOP | Gravity.END;
+            if (spotlightLeftFeather != null) spotlightLeftFeather.setVisibility(View.VISIBLE);
+        }
+        heroImgClip.setLayoutParams(clp);
+    }
+
+    private void fadeOutStaleStageBackdrop() {
+        if (ivHeroBg != null && ivHeroBg.getAlpha() > 0.02f) {
+            ivHeroBg.animate().cancel();
+            ivHeroBg.animate().alpha(0f).setDuration(90L).start();
+        }
+        if (ivHeroBgB != null && ivHeroBgB.getAlpha() > 0.02f) {
+            ivHeroBgB.animate().cancel();
+            ivHeroBgB.animate().alpha(0f).setDuration(90L).start();
+        }
+    }
+
+    private void previewStreamingOnStage(final String label, final int heroResId, final int brandColor, final String highlights) {
+        if (act.isFinishing() || act.isDestroyed()) return;
+        if (pendingStagePreview != null) {
+            handler.removeCallbacks(pendingStagePreview);
+            pendingStagePreview = null;
+        }
+        setStageCompact(true);
+        justLeftHero = false;
+        activeStagePreviewItem = null;
+        stageShowingStreamingBrand = true;
+        final String brandKey = "brand_hero_" + heroResId;
+        if (brandKey.equals(activeStreamingBrandKey)) return;
+        activeStreamingBrandKey = brandKey;
+
+        // Preenche 100% da área superior com a arte cinematográfica exclusiva do streaming
+        setHeroImgClipFullBleed(true);
+
+        if (ivHeroLogo != null) ivHeroLogo.setVisibility(View.GONE);
+        if (tvHeroTitle != null) {
+            tvHeroTitle.setText(label);
+            tvHeroTitle.setVisibility(View.VISIBLE);
+        }
+        if (tvHeroMeta != null) {
+            tvHeroMeta.setText("Streaming Oficial  ·  Catálogo Completo  ·  Clique para explorar");
+        }
+        if (tvHeroOverview != null) {
+            tvHeroOverview.setText("Destaques: " + highlights);
+        }
+        animateAmbientGlowTo(brandColor);
+
+        final int mySeq = ++stageSwapSeq;
+        final Runnable applyBrandBmp = () -> {
+            if (mySeq != stageSwapSeq || act.isFinishing() || act.isDestroyed()) return;
+            Bitmap bmp = HD_CACHE.get(brandKey);
+            if (bmp == null || bmp.isRecycled()) return;
+            final ImageView incoming = heroBgUseB ? ivHeroBgB : ivHeroBg;
+            final ImageView outgoing = heroBgUseB ? ivHeroBg : ivHeroBgB;
+            heroBgUseB = !heroBgUseB;
+
+            incoming.animate().cancel();
+            incoming.setImageBitmap(bmp);
+            incoming.setScaleX(1.0f);
+            incoming.setScaleY(1.0f);
+            incoming.setAlpha(0f);
+            incoming.bringToFront();
+
+            ObjectAnimator hFade = ObjectAnimator.ofFloat(incoming, "alpha", 0f, 0.98f);
+            hFade.setDuration(240L);
+            hFade.setInterpolator(smoothInterp);
+            hFade.start();
+            if (outgoing != null && outgoing != incoming) {
+                outgoing.animate().cancel();
+                ObjectAnimator oFade = ObjectAnimator.ofFloat(outgoing, "alpha", outgoing.getAlpha(), 0f);
+                oFade.setDuration(200L);
+                oFade.setInterpolator(smoothInterp);
+                oFade.start();
+            }
+        };
+
+        Bitmap cached = HD_CACHE.get(brandKey);
+        if (cached != null && !cached.isRecycled()) {
+            applyBrandBmp.run();
+            return;
+        }
+        AppExecutors.io(() -> {
+            try {
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inPreferredConfig = AppExecutors.isLowMemoryDevice() ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+                opts.inScaled = false;
+                Bitmap bmp = BitmapFactory.decodeResource(act.getResources(), heroResId, opts);
+                if (bmp != null) {
+                    HD_CACHE.put(brandKey, bmp);
+                }
+            } catch (Throwable ignored) {}
+            MAIN_H.post(applyBrandBmp);
+        });
     }
 
     private void prefetchStageForItem(final CatalogDb.Item it) {
@@ -1121,14 +1248,16 @@ public class ProCinemaHomeHelper {
 
             if (animate) {
                 // Efeito Cinema 100% GPU: crossfade sedoso + acomodação sutil de lente (1.045 -> 1.00) sem pesar na RAM
+                long inDur = stageCompact ? 240L : 540L;
+                long outDur = stageCompact ? 200L : 500L;
                 ObjectAnimator hFade = ObjectAnimator.ofFloat(incoming, "alpha", 0f, 0.96f);
-                hFade.setDuration(540L);
+                hFade.setDuration(inDur);
                 hFade.setInterpolator(smoothInterp);
                 hFade.start();
                 if (outgoing != null && outgoing != incoming) {
                     outgoing.animate().cancel();
                     ObjectAnimator oFade = ObjectAnimator.ofFloat(outgoing, "alpha", outgoing.getAlpha(), 0f);
-                    oFade.setDuration(500L);
+                    oFade.setDuration(outDur);
                     oFade.setInterpolator(smoothInterp);
                     oFade.start();
                 }
@@ -1995,6 +2124,24 @@ public class ProCinemaHomeHelper {
             R.drawable.brand_netflix, R.drawable.brand_prime, R.drawable.brand_disney, R.drawable.brand_hbomax,
             R.drawable.brand_appletv, R.drawable.brand_paramount, R.drawable.brand_globoplay, R.drawable.brand_crunchyroll
         };
+        final int[] heroDrawables = {
+            R.drawable.hero_brand_netflix, R.drawable.hero_brand_prime, R.drawable.hero_brand_disney, R.drawable.hero_brand_hbomax,
+            R.drawable.hero_brand_appletv, R.drawable.hero_brand_paramount, R.drawable.hero_brand_globoplay, R.drawable.hero_brand_crunchyroll
+        };
+        final int[] brandColors = {
+            Color.parseColor("#E50914"), Color.parseColor("#00A8E1"), Color.parseColor("#0063E5"), Color.parseColor("#7B2CBF"),
+            Color.parseColor("#CBD5E1"), Color.parseColor("#0064FF"), Color.parseColor("#FB0234"), Color.parseColor("#F47521")
+        };
+        final String[] brandHighlights = {
+            "Stranger Things · Round 6 · Wandinha · La Casa de Papel · Bridgerton e originais em destaque.",
+            "The Boys · Os Anéis de Poder · Fallout · Reacher · Invencível e sucessos exclusivos.",
+            "Marvel · Star Wars · Pixar · Avatar · Clássicos Disney e National Geographic.",
+            "A Casa do Dragão · The Last of Us · Game of Thrones · Euphoria · Universo DC e cinema.",
+            "Ruptura · Ted Lasso · Fundação · Silo · The Morning Show e originais premiados.",
+            "Top Gun: Maverick · Yellowstone · Missão: Impossível · Star Trek · Sonic e grandes franquias.",
+            "Originais Globoplay · Novelas · Séries Brasileiras · Filmes Nacionais e Esportes.",
+            "Solo Leveling · Demon Slayer · Jujutsu Kaisen · One Piece · Animes legendados e dublados."
+        };
         final String[] keysArr = {
             "netflix", "prime|amazon", "disney", "max|hbo",
             "apple", "paramount", "globoplay|globo", "crunchyroll|anime"
@@ -2004,6 +2151,9 @@ public class ProCinemaHomeHelper {
         final int radius = dp(12);
         for (int i = 0; i < labels.length; i++) {
             final String label = labels[i];
+            final int heroResId = heroDrawables[i];
+            final int brandColor = brandColors[i];
+            final String highlights = brandHighlights[i];
             final String[] keys = keysArr[i].split("\\|");
             final boolean isFirst = (i == 0);
             final boolean isLast = (i == labels.length - 1);
@@ -2017,7 +2167,10 @@ public class ProCinemaHomeHelper {
 
             card.setOnFocusChangeListener((v, has) -> {
                 applyCardFocus(card, has, radius);
-                if (has) smoothCenterInRow(v);
+                if (has) {
+                    smoothCenterInRow(v);
+                    previewStreamingOnStage(label, heroResId, brandColor, highlights);
+                }
             });
             card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
             card.setOnClickListener(v -> openStreamingService(label, keys));
@@ -3970,7 +4123,18 @@ public class ProCinemaHomeHelper {
             if (onReady != null) onReady.run();
             return;
         }
+        final CatalogDb.Item prevItem = activeStagePreviewItem;
+        final boolean wasBrand = stageShowingStreamingBrand;
+        activeStreamingBrandKey = null;
+        if (stageShowingStreamingBrand) {
+            stageShowingStreamingBrand = false;
+            setHeroImgClipFullBleed(false);
+        }
         activeStagePreviewItem = it;
+        // Se acabou de sair do Hero principal (ou de um hub de streaming) para um item diferente, limpa o banner antigo na hora para não ficar "preso" por frações de segundo
+        if (stageCompact && (wasBrand || (prevItem != null && prevItem != it && prevItem == activeHeroItem))) {
+            fadeOutStaleStageBackdrop();
+        }
         final String cleanTitle = CatalogDb.stripYear2000(
                 it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
         final String typeLabel = it.type == 2 ? "Série" : (it.type == 1 ? "Filme" : "Ao Vivo");
