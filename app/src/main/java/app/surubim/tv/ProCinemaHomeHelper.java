@@ -872,22 +872,22 @@ public class ProCinemaHomeHelper {
             if (heroInfoBox != null && heroInfoBox.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams ilp = (FrameLayout.LayoutParams) heroInfoBox.getLayoutParams();
                 ilp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-                ilp.gravity = Gravity.CENTER_VERTICAL;
+                ilp.gravity = Gravity.BOTTOM;
                 heroInfoBox.setLayoutParams(ilp);
-                heroInfoBox.setGravity(Gravity.CENTER_VERTICAL);
-                heroInfoBox.setPadding(dp(82), dp(8), dp(36), dp(24));
+                heroInfoBox.setGravity(Gravity.BOTTOM);
+                heroInfoBox.setPadding(dp(82), dp(8), dp(36), dp(12));
             }
             if (ivHeroLogo != null && ivHeroLogo.getLayoutParams() instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) ivHeroLogo.getLayoutParams();
-                llp.width = dp(312);
-                llp.height = dp(80);
-                llp.bottomMargin = dp(14);
+                llp.width = dp(324);
+                llp.height = dp(84);
+                llp.bottomMargin = dp(24);
                 ivHeroLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 ivHeroLogo.setLayoutParams(llp);
             }
             if (tvHeroTitle != null && tvHeroTitle.getLayoutParams() instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams tlp = (LinearLayout.LayoutParams) tvHeroTitle.getLayoutParams();
-                tlp.bottomMargin = dp(8);
+                tlp.bottomMargin = dp(14);
                 tvHeroTitle.setTextSize(28f);
                 tvHeroTitle.setLayoutParams(tlp);
             }
@@ -2080,19 +2080,24 @@ public class ProCinemaHomeHelper {
                                           final List<CatalogDb.Item> cw,
                                           final List<CatalogDb.Item> movies,
                                           final List<CatalogDb.Item> series,
+                                          final List<List<CatalogDb.Item>> extraRows,
                                           final int myEpoch) {
-        // Fila enxuta e cadenciada (~350ms entre itens) durante a abertura de 10s:
-        // aquece Hero em HD (w1280) + logos transparentes sem competir com as fileiras abaixo!
+        // Pré-aquecimento completo: aquece Hero, Continuar, Filmes, Séries E os primeiros 4 cards de CADA fileira abaixo!
         final List<CatalogDb.Item> queue = new ArrayList<>();
         final LinkedHashSet<String> seen = new LinkedHashSet<>();
         addPreloadSlice(queue, seen, featured, 8);
         addPreloadSlice(queue, seen, cw, 5);
         addPreloadSlice(queue, seen, movies, 8);
         addPreloadSlice(queue, seen, series, 8);
+        if (extraRows != null) {
+            for (List<CatalogDb.Item> er : extraRows) {
+                addPreloadSlice(queue, seen, er, 4);
+            }
+        }
         if (queue.isEmpty()) return;
         for (int i = 0; i < queue.size(); i++) {
             final CatalogDb.Item it = queue.get(i);
-            final long delayMs = 110L * i;
+            final long delayMs = 90L * i;
             handler.postDelayed(() -> {
                 if (loadEpoch != myEpoch || act.isFinishing() || act.isDestroyed() || CatalogDb.isPlaybackActive()) return;
                 prefetchStageForItem(it);
@@ -2860,7 +2865,7 @@ public class ProCinemaHomeHelper {
                     revealInitialStageSmooth();
                 }
                 // Pré-carregamento inteligente em background (Hero + Continuar + primeiros Filmes/Séries) já durante a entrada!
-                warmPreloadSectionsAsync(featured, cw, movies, series, myEpoch);
+                warmPreloadSectionsAsync(featured, cw, movies, series, extraItems, myEpoch);
             });
         });
     }
@@ -4190,30 +4195,45 @@ public class ProCinemaHomeHelper {
             tvHeroTitle.setVisibility(View.VISIBLE);
             ivHeroLogo.setVisibility(View.GONE);
         }
-        tvHeroMeta.setText(typeLabel + (it.grp != null && !it.grp.isEmpty() ? ("  ·  " + it.grp) : ""));
-        tvHeroOverview.setText("");
-
-        TmdbClient.fetchDetails(act, it.type, cleanTitle, it.grp, entry -> {
-            if (activeStagePreviewItem != it || act.isFinishing() || act.isDestroyed()) return;
-            if (entry != null) {
-                StringBuilder meta = new StringBuilder(typeLabel);
-                if (it.grp != null && !it.grp.isEmpty()) meta.append("  ·  ").append(it.grp);
-                if (entry.year != null && !entry.year.isEmpty()) meta.append("  ·  ").append(entry.year);
-                if (entry.rating != null && !entry.rating.isEmpty()) meta.append("  ·  ★ ").append(entry.rating);
-                tvHeroMeta.setText(meta.toString());
-                if (entry.overview != null && !entry.overview.isEmpty()) {
-                    tvHeroOverview.setText(entry.overview);
-                }
-                if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
-                    crossfadeHeroBackdrop(entry.backdrop, animate, onReady);
-                    return;
-                }
+        CatalogDb.TmdbEntry cachedEntry = TmdbClient.getCachedDetails(it.type, cleanTitle, it.grp);
+        if (cachedEntry != null) {
+            // Hit síncrono em memória (0 ms): sinopse, nota, ano e banner aparecem no mesmo frame!
+            StringBuilder meta = new StringBuilder(typeLabel);
+            if (it.grp != null && !it.grp.isEmpty()) meta.append("  ·  ").append(it.grp);
+            if (cachedEntry.year != null && !cachedEntry.year.isEmpty()) meta.append("  ·  ").append(cachedEntry.year);
+            if (cachedEntry.rating != null && !cachedEntry.rating.isEmpty()) meta.append("  ·  ★ ").append(cachedEntry.rating);
+            tvHeroMeta.setText(meta.toString());
+            tvHeroOverview.setText(cachedEntry.overview != null ? cachedEntry.overview : "");
+            if (cachedEntry.backdrop != null && !cachedEntry.backdrop.isEmpty()) {
+                crossfadeHeroBackdrop(cachedEntry.backdrop, animate, onReady);
+            } else if (onReady != null) {
+                onReady.run();
             }
-            if (onReady != null) onReady.run();
-        });
+        } else {
+            tvHeroMeta.setText(typeLabel + (it.grp != null && !it.grp.isEmpty() ? ("  ·  " + it.grp) : ""));
+            tvHeroOverview.setText("");
+            TmdbClient.fetchDetailsPriority(act, it.type, cleanTitle, it.grp, entry -> {
+                if (activeStagePreviewItem != it || act.isFinishing() || act.isDestroyed()) return;
+                if (entry != null) {
+                    StringBuilder meta = new StringBuilder(typeLabel);
+                    if (it.grp != null && !it.grp.isEmpty()) meta.append("  ·  ").append(it.grp);
+                    if (entry.year != null && !entry.year.isEmpty()) meta.append("  ·  ").append(entry.year);
+                    if (entry.rating != null && !entry.rating.isEmpty()) meta.append("  ·  ★ ").append(entry.rating);
+                    tvHeroMeta.setText(meta.toString());
+                    if (entry.overview != null && !entry.overview.isEmpty()) {
+                        tvHeroOverview.setText(entry.overview);
+                    }
+                    if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                        crossfadeHeroBackdrop(entry.backdrop, animate, onReady);
+                        return;
+                    }
+                }
+                if (onReady != null) onReady.run();
+            });
+        }
 
         if (cachedLogo == null) {
-            TmdbClient.fetchTitleLogoAsync(act, it.type, cleanTitle, it.grp, bmp -> {
+            TmdbClient.fetchTitleLogoPriority(act, it.type, cleanTitle, it.grp, bmp -> {
                 if (activeStagePreviewItem != it || act.isFinishing() || act.isDestroyed()) return;
                 if (bmp != null && !bmp.isRecycled()) {
                     ivHeroLogo.setImageBitmap(bmp);
