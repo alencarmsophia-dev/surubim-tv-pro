@@ -1,0 +1,34 @@
+name: Agente Pre-Flight Android (surubim-tv-pro)
+
+on:
+  push:
+    branches: [ main, master, beta ]
+
+jobs:
+  auditoria:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Pre-flight estatico Java e regras
+        run: node .github/scripts/auditor-android.js
+      - name: Notificar Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then exit 0; fi
+          node -e '
+            const msg = "❌ PRE-FLIGHT FALHOU — surubim-tv-pro (" + process.env.BRANCH + ")\nLog: " + process.env.RUN_URL;
+            fetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+              method: "POST",
+              headers: {"Content-Type":"application/json"},
+              body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, text: msg, disable_web_page_preview: true })
+            });
+          '

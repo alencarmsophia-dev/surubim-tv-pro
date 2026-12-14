@@ -1,0 +1,37 @@
+name: Agente Vigia de Build (surubim-tv-pro)
+
+on:
+  workflow_run:
+    workflows:
+      - "Build Surubim TV Pro APK"
+    types: [completed]
+
+jobs:
+  vigia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Alertar resultado do build no Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WF_NAME: ${{ github.event.workflow_run.name }}
+          WF_CONC: ${{ github.event.workflow_run.conclusion }}
+          WF_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WF_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then exit 0; fi
+          if [ "$WF_CONC" = "failure" ] || [ "$WF_CONC" = "timed_out" ]; then
+            MSG="❌ BUILD FALHOU — surubim-tv-pro ($WF_BRANCH)\nWorkflow: $WF_NAME\nStatus: $WF_CONC\nLog: $WF_URL"
+          elif [ "$WF_CONC" = "success" ]; then
+            MSG="✅ BUILD CONCLUÍDO — surubim-tv-pro ($WF_BRANCH)\nWorkflow: $WF_NAME\nDetalhes: $WF_URL"
+          else
+            exit 0
+          fi
+          node -e '
+            fetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+              method: "POST",
+              headers: {"Content-Type":"application/json"},
+              body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, text: process.env.MSG, disable_web_page_preview: true })
+            });
+          '
