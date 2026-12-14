@@ -249,10 +249,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-            { "Metade da RAM nas artes de Streaming em TVs de 1 GB", "Otimização na decodificação dos 8 banners Full HD mantendo nitidez 1080p com navegação ainda mais leve." },
-            { "Transição limpa ao sair dos Serviços de Streaming", "Restauração imediata do palco principal ao trocar de fileira ou voltar para canais ao vivo." },
-            { "Navegação rápida sem trabalho duplicado", "Deduplicação em voo no carregamento dos banners ao deslizar rápido pelo controle remoto." },
-            { "Sinopse, logo e banner instantâneos", "Fila prioritária na TMDB e catálogo automático silencioso em segundo plano." }
+            { "Top 10 com animação horizontal lisa em 60 fps", "Corrigido o travamento dos cartazes ao deslizar para a esquerda e direita no Top 10 e nas fileiras." },
+            { "Hero principal sem tela preta", "Cancelamento seguro das transições e crossfade contínuo sem apagar o banner ao navegar." },
+            { "Pré-aquecimento TMDB completo em todas as abas", "Hero, Top 10, Filmes e Séries carregam sem fila travada já no primeiro acesso e na troca de abas." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -270,7 +269,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.16");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.10.18");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }
