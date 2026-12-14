@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const GEMINI_API_KEY = String(process.env.GEMINI_API_KEY || '').trim();
-const GEMINI_MODEL = String(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
+const GEMINI_MODEL = String(process.env.GEMINI_MODEL || '').trim();
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SERVICE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const BOT_TOKEN = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
@@ -99,11 +99,15 @@ function sanitizeText(raw) {
   return s;
 }
 
-async function askGeminiJson(systemInstruction, userPrompt) {
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY não configurada nos Secrets do GitHub.');
-  }
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+function getModelChain() {
+  const base = MODE === 'ops'
+    ? ['gemini-pro-latest', 'gemini-flash-latest', 'gemini-3.5-flash-lite']
+    : ['gemini-flash-latest', 'gemini-3.5-flash-lite'];
+  return GEMINI_MODEL ? [GEMINI_MODEL, ...base.filter(m => m !== GEMINI_MODEL)] : base;
+}
+
+async function askGeminiSingle(modelName, systemInstruction, userPrompt) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
   const body = {
     system_instruction: { parts: [{ text: systemInstruction }] },
     contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
@@ -161,10 +165,28 @@ async function askGeminiJson(systemInstruction, userPrompt) {
       title: String(t.title || 'Observação').slice(0, 90),
       detail: String(t.detail || '').slice(0, 260)
     }));
+    console.log('Modelo IA utilizado:', modelName);
     return { status, summary, tips };
   } finally {
     clearTimeout(tm);
   }
+}
+
+async function askGeminiJson(systemInstruction, userPrompt) {
+  if (!GEMINI_API_KEY) {
+    throw new Error('GEMINI_API_KEY não configurada nos Secrets do GitHub.');
+  }
+  const chain = getModelChain();
+  let lastErr = null;
+  for (const modelName of chain) {
+    try {
+      return await askGeminiSingle(modelName, systemInstruction, userPrompt);
+    } catch (e) {
+      lastErr = e;
+      console.log(`Fallback IA (${modelName} falhou):`, String(e && e.message ? e.message : e).slice(0, 140));
+    }
+  }
+  throw lastErr || new Error('Todos os modelos IA falharam.');
 }
 
 function formatTelegramReport(title, result) {
