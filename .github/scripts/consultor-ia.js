@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const GEMINI_API_KEY = String(process.env.GEMINI_API_KEY || '').trim();
-const GEMINI_MODEL = String(process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+const GEMINI_MODEL = String(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SERVICE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const BOT_TOKEN = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
@@ -110,7 +110,6 @@ async function askGeminiJson(systemInstruction, userPrompt) {
     generationConfig: {
       temperature: 0.2,
       maxOutputTokens: 2500,
-      thinkingConfig: { thinkingBudget: 512 },
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'OBJECT',
