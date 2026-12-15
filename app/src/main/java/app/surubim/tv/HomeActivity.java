@@ -1,5 +1,6 @@
 package app.surubim.tv;
 
+import android.app.AlertDialog;
 import android.view.WindowManager;
 import android.view.Window;
 import android.graphics.drawable.GradientDrawable;
@@ -51,21 +52,21 @@ public class HomeActivity extends AppCompatActivity {
     private boolean introFinished = false;
     private boolean syncLocked = false;
     private boolean updateCheckScheduled = false;
-    public static boolean requestOpenPairOnResume = false;
-    private String lastResumedProfileSig = "";
     private LinearLayout homeRootView;
     private FrameLayout introOverlayView;
     public static void markIntroShown() { introShown = true; }
     public static void resetSessionFlags() { introShown = false; profilePickedThisSession = false; expiryRemindedThisSession = false; }
+    private FrameLayout btnProfileTop;
+    private ProfilePickerHelper.AvatarCrestView topAvatarView;
     private ProSidebarView proSidebar;
     private ProCinemaHomeHelper proHome;
     private ProSearchDialog.EmbeddedController proSearchCtrl;
     private FrameLayout proSearchHost;
     private String lastNonSearchTab = "home";
-    private TextView tvClock, tvNotice;
+    private TextView tvClock, tvNotice, tvActionHint;
     private View firstTile;
+    private LinearLayout continueSection, continueRow;
     private long lastBackMs = 0;
-    private volatile boolean isResumedForeground = false;
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
         @Override
@@ -91,7 +92,6 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        isResumedForeground = true;
         if (ApiClient.prefs(this).getString("token", "").isEmpty()) {
             Intent i = new Intent(this, LoginActivity.class);
             i.putExtra("force_login", true);
@@ -101,66 +101,17 @@ public class HomeActivity extends AppCompatActivity {
         }
         refreshHeader();
         refreshProfileBadge();
-        if (ProCinemaHomeHelper.hasPendingAutoCatalogUpdate()) {
-            ProCinemaHomeHelper.scheduleAutoSilentCatalogUpdate(this, 12000L);
-        }
-        String curProfSig = ProfileManager.getActiveProfileId(this) + ":" + ProfileManager.isKidsMode(this);
-        boolean profChanged = !lastResumedProfileSig.isEmpty() && !lastResumedProfileSig.equals(curProfSig);
-        lastResumedProfileSig = curProfSig;
-        if (profChanged) {
-            if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE) {
-                closeEmbeddedSearch();
-                if (proSidebar != null) proSidebar.setActiveKey("home");
-            }
-            if (proSearchCtrl != null) proSearchCtrl.refresh();
-            if (proHome != null) proHome.loadRowsAsync();
-            else refreshContinueWatching();
-        } else {
-            refreshContinueWatching();
-        }
-        if (requestOpenPairOnResume) {
-            requestOpenPairOnResume = false;
-            clockHandler.postDelayed(this::showPairCodeModal, 220L);
-        }
+        refreshContinueWatching();
         if (homeRootView == null || homeRootView.getVisibility() == View.VISIBLE) maybeShowExpiryReminder();
-        if (proHome != null && (proSearchHost == null || proSearchHost.getVisibility() != View.VISIBLE)) proHome.resumeBackgroundWork();
         clockHandler.removeCallbacks(clockTick);
+        if (proHome != null) proHome.pauseBackgroundWork();
         clockHandler.post(clockTick);
     }
 
     @Override
     protected void onPause() {
-        isResumedForeground = false;
         super.onPause();
-        if (proHome != null) proHome.pauseBackgroundWork();
-        clockHandler.removeCallbacksAndMessages(null);
-    }
-
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && proHome != null && (proSearchHost == null || proSearchHost.getVisibility() != View.VISIBLE)
-                && (proSidebar == null || !proSidebar.hasFocus())) {
-            proHome.ensureHeroFocusIfAtTop();
-        }
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
-        if (event != null && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-            int kc = event.getKeyCode();
-            if (kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT || kc == android.view.KeyEvent.KEYCODE_DPAD_LEFT
-                    || kc == android.view.KeyEvent.KEYCODE_DPAD_DOWN || kc == android.view.KeyEvent.KEYCODE_DPAD_UP) {
-                boolean searchOpen = (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE);
-                boolean sidebarFocused = (proSidebar != null && proSidebar.hasFocus());
-                boolean introOpen = (introOverlayView != null && introOverlayView.getVisibility() == View.VISIBLE);
-                if (!searchOpen && !sidebarFocused && !introOpen && proHome != null
-                        && !proHome.isStageCompact() && !proHome.isHeroFocused() && !proHome.isRowsFocused()) {
-                    if (proHome.handleHeroKeyWhenFocusLost(kc)) return true;
-                }
-            }
-        }
-        return super.dispatchKeyEvent(event);
+        clockHandler.removeCallbacks(clockTick);
     }
 
     @Override
@@ -187,7 +138,20 @@ public class HomeActivity extends AppCompatActivity {
             return;
         }
         if (proSidebar != null && proSidebar.hasFocus()) {
-            showExitConfirmDialog();
+            ProCinemaDialog.showConfirm(
+                    this,
+                    "SURUBIM TV PRO",
+                    "Sair do aplicativo?",
+                    "Deseja encerrar o Surubim TV Pro agora?",
+                    "Continuar assistindo",
+                    null,
+                    "Sair",
+                    () -> {
+                        resetSessionFlags();
+                        finishAffinity();
+                        android.os.Process.killProcess(android.os.Process.myPid());
+                    }
+            );
             return;
         }
         if (proHome != null && proHome.getMode() != ProCinemaHomeHelper.MODE_HOME) {
@@ -201,28 +165,18 @@ public class HomeActivity extends AppCompatActivity {
             proSidebar.focusActiveItem();
             return;
         }
-        showExitConfirmDialog();
-    }
-
-    private void showExitConfirmDialog() {
-        boolean updating = ProCinemaHomeHelper.isCatalogUpdateRunning();
         ProCinemaDialog.showConfirm(
                 this,
-                updating ? "ATUALIZAÇÃO EM ANDAMENTO" : "SURUBIM TV PRO",
-                updating ? "Sair durante a atualização?" : "Sair do aplicativo?",
-                updating
-                        ? "O catálogo ainda está sendo atualizado em segundo plano. Se você sair agora, a atualização será interrompida.\n\nDeseja aguardar ou sair mesmo assim?"
-                        : "Deseja encerrar o Surubim TV Pro agora?",
-                updating ? "Aguardar" : "Continuar assistindo",
+                "SURUBIM TV PRO",
+                "Sair do aplicativo?",
+                "Deseja encerrar o Surubim TV Pro agora?",
+                "Continuar assistindo",
                 null,
-                updating ? "Sair mesmo assim" : "Sair",
+                "Sair",
                 () -> {
-                    isResumedForeground = false;
                     resetSessionFlags();
-                    clockHandler.removeCallbacksAndMessages(null);
-                    try { LocalRemoteServer.get(HomeActivity.this).stop(); } catch (Exception ignored) {}
-                    if (Build.VERSION.SDK_INT >= 21) finishAndRemoveTask();
-                    else finishAffinity();
+                    finishAffinity();
+                    android.os.Process.killProcess(android.os.Process.myPid());
                 }
         );
     }
@@ -275,17 +229,16 @@ public class HomeActivity extends AppCompatActivity {
                     if (proSidebar != null) { proSidebar.setActiveKey("series"); proSidebar.setExpanded(false); }
                     if (firstTile != null) firstTile.requestFocus();
                 } else if ("mylist".equals(key)) {
+                    if (proSidebar != null) proSidebar.setExpanded(false);
                     AppExecutors.io(() -> {
                         final java.util.List<CatalogDb.Item> rawFavs = CatalogDb.get(HomeActivity.this).getFavorites();
-                        final java.util.List<CatalogDb.Item> kidsOk = KidsContentFilter.filterList(HomeActivity.this, rawFavs);
-                        final java.util.List<CatalogDb.Item> favs = AdultContentFilter.filterList(HomeActivity.this, kidsOk);
+                        final java.util.List<CatalogDb.Item> favs = KidsContentFilter.filterList(HomeActivity.this, rawFavs);
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
                             if (favs == null || favs.isEmpty()) {
                                 Toast.makeText(HomeActivity.this, "Sua lista ainda está vazia. Salve filmes ou séries nos detalhes.", Toast.LENGTH_LONG).show();
                                 return;
                             }
-                            if (proSidebar != null) proSidebar.setExpanded(false);
                             ProCategoryGridDialog.showList(HomeActivity.this, "Minha Lista", favs, it -> {
                                 if (it.type == 0) openContinueItem(it);
                                 else openContentDetails(it);
@@ -300,15 +253,9 @@ public class HomeActivity extends AppCompatActivity {
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
                 } else if ("profile".equals(key)) {
                     ProfilePickerHelper.showPickerDialog(HomeActivity.this, () -> {
-                        lastResumedProfileSig = ProfileManager.getActiveProfileId(HomeActivity.this) + ":" + ProfileManager.isKidsMode(HomeActivity.this);
-                        if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE) {
-                            closeEmbeddedSearch();
-                            if (proSidebar != null) proSidebar.setActiveKey("home");
-                        }
-                        if (proSearchCtrl != null) proSearchCtrl.refresh();
                         refreshProfileBadge();
                         refreshContinueWatching();
-                        if (proHome != null) proHome.enterFromProfileWithWarmup(2200L);
+                        if (proHome != null) proHome.loadRowsAsync();
                     });
                 }
             }
@@ -333,7 +280,8 @@ public class HomeActivity extends AppCompatActivity {
         wrapper.addView(proSearchHost, shLp);
 
         FrameLayout.LayoutParams sbLp = new FrameLayout.LayoutParams(
-                proSidebar.getCollapsedWidthPx(), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
+                proSidebar.getCollapsedWidthPx(), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
+        sbLp.leftMargin = dp(8);
         wrapper.addView(proSidebar, sbLp);
 
         // Etapa 2: Dashboard Cinematográfico SURUBIM TV Pro (Hero Full-Bleed + Hubs + Fileiras Poster)
@@ -353,16 +301,13 @@ public class HomeActivity extends AppCompatActivity {
             @Override public void onSyncLockChanged(boolean locked) {
                 syncLocked = locked;
                 if (proSidebar != null) {
-                    if (locked || !introFinished || homeRootView == null || homeRootView.getVisibility() != View.VISIBLE) {
+                    if (locked) {
                         proSidebar.setExpanded(false);
-                        proSidebar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
                         proSidebar.setVisibility(View.GONE);
                     } else if (proSidebar.getVisibility() != View.VISIBLE) {
-                        proSidebar.setExpanded(false);
-                        proSidebar.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
                         proSidebar.setAlpha(0f);
                         proSidebar.setVisibility(View.VISIBLE);
-                        proSidebar.animate().alpha(1f).setDuration(260L).start();
+                        proSidebar.animate().alpha(1f).setDuration(320L).start();
                     }
                 }
                 if (tvClock != null) tvClock.setVisibility(locked ? View.GONE : View.VISIBLE);
@@ -411,9 +356,7 @@ public class HomeActivity extends AppCompatActivity {
             root.setAlpha(0f);
             root.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             if (proSidebar != null) {
-                proSidebar.setExpanded(false);
-                proSidebar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-                proSidebar.setVisibility(View.GONE);
+                proSidebar.setVisibility(View.INVISIBLE);
                 proSidebar.setAlpha(0f);
             }
 
@@ -452,7 +395,7 @@ public class HomeActivity extends AppCompatActivity {
                                     refreshHeader();
                                     refreshProfileBadge();
                                     refreshContinueWatching();
-                                    if (proHome != null) proHome.enterFromProfileWithWarmup(1200L);
+                                    if (proHome != null) proHome.loadRowsAsync();
                                     revealHomeSmooth();
                                 },
                                 () -> { refreshProfileBadge(); revealHomeSmooth(); }
@@ -470,7 +413,7 @@ public class HomeActivity extends AppCompatActivity {
                 });
             };
 
-            // Janela organizada de ~10s na vinheta do S para aquecer API TMDB, banners, logos transparentes e sinopses ANTES do seletor de perfis
+            // Tempo ideal (~7.3s no S centralizado + arco dourado) para pre-carregar TMDB, banners e logos da Home sem sobrecarga
             clockHandler.postDelayed(() -> {
                 minBeatDone[0] = true;
                 maybeLaunchFinale.run();
@@ -505,7 +448,12 @@ public class HomeActivity extends AppCompatActivity {
         ic.setImageResource(iconRes);
         btn.addView(ic, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
 
-
+        btn.setOnFocusChangeListener((v, has) -> {
+            if (tvActionHint != null) {
+                if (has) tvActionHint.setText(label);
+                else if (label.equals(tvActionHint.getText().toString())) tvActionHint.setText("");
+            }
+        });
         btn.setOnClickListener(v -> action.run());
         return btn;
     }
@@ -593,7 +541,6 @@ public class HomeActivity extends AppCompatActivity {
                     Toast.makeText(this, r.error != null ? r.error : "Sessão expirada.", Toast.LENGTH_LONG).show();
                     ApiClient.prefs(this).edit()
                             .remove("token")
-                            .remove("package_id")
                             .remove("dual_profiles_json")
                             .remove("active_profile_id")
                             .remove("prof_snap_p1")
@@ -601,7 +548,7 @@ public class HomeActivity extends AppCompatActivity {
                             .apply();
                     resetSessionFlags();
                     CatalogDb.get(this).clearAllAsync(() -> {
-                        if (!isResumedForeground || isFinishing() || isDestroyed()) return;
+                        if (isFinishing() || isDestroyed()) return;
                         Intent i = new Intent(this, LoginActivity.class);
                         i.putExtra("force_login", true);
                         startActivity(i);
@@ -616,13 +563,8 @@ public class HomeActivity extends AppCompatActivity {
                 String exp = r.json.optString("expires_at", "").trim();
                 int remoteVer = r.json.optInt("version", 0);
                 int localVer = sp.getInt("version", 0);
-                String remotePkgId = r.json.optString("package_id", "").trim();
-                String localPkgId = sp.getString("package_id", "").trim();
-                boolean listTransferred = !remotePkgId.isEmpty() && !"null".equals(remotePkgId)
-                        && !localPkgId.isEmpty() && !remotePkgId.equals(localPkgId);
 
                 SharedPreferences.Editor ed = sp.edit();
-                if (!remotePkgId.isEmpty() && !"null".equals(remotePkgId)) ed.putString("package_id", remotePkgId);
                 if (!"null".equals(note) && !note.isEmpty()) ed.putString("user_note", note);
                 if (!"null".equals(exp)) ed.putString("expires_at", exp);
                 org.json.JSONArray tk = r.json.optJSONArray("tmdb_keys");
@@ -631,22 +573,14 @@ public class HomeActivity extends AppCompatActivity {
                 if (ok != null && ok.length() > 0) ed.putString("omdb_keys", ok.toString());
                 ed.apply();
 
-                if (listTransferred) {
-                    runOnUiThread(() -> {
-                        if (!isResumedForeground || isFinishing() || isDestroyed()) return;
-                        ProCinemaHomeHelper.forceFullCatalogReload(this, "Nova lista detectada — atualizando catálogo completo…");
-                    });
-                    return;
-                }
-
                 runOnUiThread(() -> {
                     refreshHeader();
                     if (!notice.isEmpty() && !"null".equals(notice)) {
                         tvNotice.setText("Aviso  ·  " + notice);
                         tvNotice.setVisibility(View.VISIBLE);
                     } else if (remoteVer > localVer) {
-                        // Atualização automática 100% silenciosa em segundo plano (pausa imediata ao abrir o Player)
-                        ProCinemaHomeHelper.scheduleAutoSilentCatalogUpdate(HomeActivity.this, 12000L);
+                        tvNotice.setText("Atualização de catálogo disponível (v" + remoteVer + ")  ·  Abra Configurações para atualizar.");
+                        tvNotice.setVisibility(View.VISIBLE);
                     }
                 });
             }
@@ -661,10 +595,10 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void scheduleTvAppUpdateCheck() {
-        if (updateCheckScheduled || syncLocked || !isResumedForeground || isFinishing() || isDestroyed()) return;
+        if (updateCheckScheduled || syncLocked || isFinishing() || isDestroyed()) return;
         updateCheckScheduled = true;
         clockHandler.postDelayed(() -> {
-            if (!isResumedForeground || isFinishing() || isDestroyed() || syncLocked) return;
+            if (isFinishing() || isDestroyed() || syncLocked) return;
             if (homeRootView != null && homeRootView.getVisibility() != View.VISIBLE) return;
             if (introOverlayView != null && introOverlayView.getVisibility() == View.VISIBLE) return;
             checkTvAppUpdateAsync();
@@ -672,18 +606,120 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void checkTvAppUpdateAsync() {
-        if (!ProUpdaterHelper.maybeShowWhatsNew(this)) {
-            ProUpdaterHelper.checkAuto(this);
-        }
+        ProUpdaterHelper.checkAuto(this);
     }
 
+    private void showTvUpdateDialog(final long code, String name, final String url) {
+        if (isFinishing() || isDestroyed()) return;
+        Runnable snooze = () -> ApiClient.prefs(this).edit()
+                .putLong("tv_upd_skip", code)
+                .putLong("tv_upd_until", System.currentTimeMillis() + 24L * 3600L * 1000L).apply();
+        ProCinemaDialog.showConfirm(
+                this,
+                "ATUALIZAÇÃO",
+                "Atualização disponível",
+                "Nova versão do Surubim TV Pro" + (name.isEmpty() ? "" : " (" + name + ")") + " pronta para instalar direto pelo app.",
+                "Baixar e instalar",
+                () -> {
+                    snooze.run();
+                    AppUpdater.downloadAndInstall(this, url, name);
+                },
+                "Depois",
+                snooze
+        );
+    }
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
     private void refreshContinueWatching() {
-        if (proHome != null) proHome.refreshContinueOnlyAsync();
+        if (proHome != null) { proHome.refreshContinueOnlyAsync(); return; }
+        if (continueSection == null || continueRow == null) return;
+        AppExecutors.io(() -> {
+            List<CatalogDb.Item> rawCw = CatalogDb.get(this).getContinueWatching(10);
+            final List<CatalogDb.Item> items = new ArrayList<>();
+            boolean hideAd = AdultContentFilter.isEnabled(this);
+            for (CatalogDb.Item ci : rawCw) {
+                if (!hideAd || !AdultContentFilter.isAdultItem(ci)) items.add(ci);
+            }
+            final long[] times = new long[items.size()];
+            for (int i = 0; i < items.size(); i++) {
+                times[i] = CatalogDb.get(this).getProgress(items.get(i).url);
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || continueSection == null || continueRow == null) return;
+                continueRow.removeAllViews();
+                if (items.isEmpty()) {
+                    continueSection.setVisibility(View.GONE);
+                    return;
+                }
+                continueSection.setVisibility(View.VISIBLE);
+                for (int i = 0; i < items.size(); i++) {
+                    final CatalogDb.Item it = items.get(i);
+                    final long posMs = times[i];
+                    LinearLayout card = new LinearLayout(this);
+                    card.setOrientation(LinearLayout.VERTICAL);
+                    card.setPadding(dp(16), dp(12), dp(16), dp(12));
+                    card.setFocusable(true);
+                    card.setClickable(true);
+                    card.setLongClickable(true);
+                    card.setBackground(makeContinueCardBg());
+                    if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
+
+                    TextView tag = new TextView(this);
+                    tag.setText(it.type == 2 ? "SÉRIE" : (it.type == 0 ? "AO VIVO" : "FILME"));
+                    tag.setTextColor(Color.parseColor("#C9A253"));
+                    tag.setTextSize(9.5f);
+                    tag.setLetterSpacing(0.14f);
+                    tag.setTypeface(Typeface.DEFAULT_BOLD);
+                    card.addView(tag);
+
+                    TextView nm = new TextView(this);
+                    nm.setText(it.name != null ? it.name : "Vídeo");
+                    nm.setTextColor(Color.parseColor("#F4F6FA"));
+                    nm.setTextSize(13.5f);
+                    nm.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                    nm.setMaxLines(1);
+                    nm.setEllipsize(TextUtils.TruncateAt.END);
+                    nm.setPadding(0, dp(2), 0, dp(3));
+                    card.addView(nm);
+
+                    TextView sub = new TextView(this);
+                    sub.setText(posMs > 0 ? ("Retomar em " + fmtShortTime(posMs)) : "Continuar agora");
+                    sub.setTextColor(Color.parseColor("#8A94A6"));
+                    sub.setTextSize(11.5f);
+                    card.addView(sub);
+
+                    card.setOnClickListener(v -> openContinueItem(it));
+                    card.setOnLongClickListener(v -> {
+                        showContinueOptionsDialog(it);
+                        return true;
+                    });
+
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(228), ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (i > 0) clp.leftMargin = dp(12);
+                    continueRow.addView(card, clp);
+                }
+            });
+        });
+    }
+
+    private StateListDrawable makeContinueCardBg() {
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(Color.parseColor("#1C1A15"));
+        focused.setCornerRadius(dp(14));
+        focused.setStroke(dp(2), Color.parseColor("#D9A441"));
+
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(Color.parseColor("#0E121B"));
+        normal.setCornerRadius(dp(14));
+        normal.setStroke(dp(2), Color.parseColor("#171D2B"));
+
+        StateListDrawable sld = new StateListDrawable();
+        sld.addState(new int[]{ android.R.attr.state_focused }, focused);
+        sld.addState(new int[]{}, normal);
+        return sld;
     }
 
     private void openContinueItem(CatalogDb.Item it) {
@@ -692,7 +728,11 @@ public class HomeActivity extends AppCompatActivity {
             TmdbClient.prefetchTitleLogoAsync(this, it.type, prefTitle, it.grp != null ? it.grp : "");
         }
         Intent intent = new Intent(this, PlayerActivity.class);
-        intent.putExtra("title", it.name);
+        String playTitle = it.name != null ? it.name : "";
+        if (it.type == 2 && it.season > 0 && it.episode > 0 && !playTitle.matches("(?i)^T\\d+.*")) {
+            playTitle = String.format(Locale.US, "T%02d · E%02d — %s", it.season, it.episode, playTitle);
+        }
+        intent.putExtra("title", playTitle);
         intent.putExtra("url", it.url);
         intent.putExtra("type", it.type);
         intent.putExtra("group", it.grp != null ? it.grp : "");
@@ -700,6 +740,8 @@ public class HomeActivity extends AppCompatActivity {
         if (it.seriesName != null && !it.seriesName.isEmpty()) {
             intent.putExtra("series_name", it.seriesName);
         }
+        if (it.season > 0) intent.putExtra("season", it.season);
+        if (it.episode > 0) intent.putExtra("episode", it.episode);
         startActivity(intent);
     }
 
@@ -769,7 +811,6 @@ public class HomeActivity extends AppCompatActivity {
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
-            tv.animate().cancel();
             tv.animate().scaleX(has ? 1.03f : 1f).scaleY(has ? 1.03f : 1f)
                     .setDuration(160L).setInterpolator(interp).start();
         });
@@ -805,7 +846,7 @@ public class HomeActivity extends AppCompatActivity {
         TextView tvEye = new TextView(this);
         tvEye.setText("OPÇÕES DO TÍTULO");
         tvEye.setTextColor(Color.parseColor("#E5B85C"));
-        tvEye.setTextSize(11f);
+        tvEye.setTextSize(10f);
         tvEye.setLetterSpacing(0.18f);
         tvEye.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         box.addView(tvEye);
@@ -890,11 +931,34 @@ public class HomeActivity extends AppCompatActivity {
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
-        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         btnResume.requestFocus();
     }
 
+    private Button makeDialogOptionBtn(String text, String textColorHex) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(Color.parseColor(textColorHex));
+        b.setTextSize(14f);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(16), 0, dp(16), 0);
+        b.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
+        GradientDrawable foc = new GradientDrawable();
+        foc.setColor(Color.parseColor("#1B263C"));
+        foc.setCornerRadius(dp(12));
+        foc.setStroke(dp(2), Color.parseColor("#D9A441"));
+        GradientDrawable norm = new GradientDrawable();
+        norm.setColor(Color.parseColor("#131B2C"));
+        norm.setCornerRadius(dp(12));
+        norm.setStroke(dp(2), Color.parseColor("#222E44"));
+        StateListDrawable sld = new StateListDrawable();
+        sld.addState(new int[]{ android.R.attr.state_focused }, foc);
+        sld.addState(new int[]{}, norm);
+        b.setBackground(sld);
+        return b;
+    }
 
     private String fmtShortTime(long ms) {
         long sec = Math.max(0L, ms / 1000L);
@@ -1042,7 +1106,6 @@ public class HomeActivity extends AppCompatActivity {
             dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
             dlg.getWindow().setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT);
         }
-        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         btnClose.requestFocus();
 
@@ -1078,38 +1141,21 @@ public class HomeActivity extends AppCompatActivity {
 
 
     private void revealHomeSmooth() {
+        if (homeRootView != null) homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (proSidebar != null) {
+            proSidebar.setVisibility(View.VISIBLE);
+            proSidebar.animate().alpha(1f).setDuration(280L).start();
+        }
         if (isFinishing() || isDestroyed()) return;
-        if (homeRootView != null) {
-            homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-            if (homeRootView.getVisibility() != View.VISIBLE) {
-                homeRootView.setVisibility(View.VISIBLE);
-                homeRootView.animate().alpha(1f).setDuration(240L).start();
-            }
+        if (homeRootView != null && homeRootView.getVisibility() != View.VISIBLE) {
+            homeRootView.setVisibility(View.VISIBLE);
+            homeRootView.animate().alpha(1f).setDuration(260).start();
         }
         if (introOverlayView != null && introOverlayView.getVisibility() == View.VISIBLE) {
             final FrameLayout ov = introOverlayView;
-            ov.animate().alpha(0f).setDuration(240L).withEndAction(() -> ov.setVisibility(View.GONE)).start();
+            ov.animate().alpha(0f).setDuration(260).withEndAction(() -> ov.setVisibility(View.GONE)).start();
         }
-        if (firstTile != null) {
-            firstTile.requestFocus();
-            firstTile.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                firstTile.requestFocus();
-                if (proSidebar != null && !syncLocked) {
-                    proSidebar.setExpanded(false);
-                    proSidebar.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-                    proSidebar.setAlpha(0f);
-                    proSidebar.setVisibility(View.VISIBLE);
-                    proSidebar.animate().alpha(1f).setDuration(240L).start();
-                }
-            });
-        } else if (proSidebar != null && !syncLocked) {
-            proSidebar.setExpanded(false);
-            proSidebar.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-            proSidebar.setAlpha(0f);
-            proSidebar.setVisibility(View.VISIBLE);
-            proSidebar.animate().alpha(1f).setDuration(240L).start();
-        }
+        if (firstTile != null) firstTile.post(() -> firstTile.requestFocus());
         maybeShowExpiryReminder();
         scheduleTvAppUpdateCheck();
     }
@@ -1123,6 +1169,16 @@ public class HomeActivity extends AppCompatActivity {
     private void refreshProfileBadge() {
         ProfileManager.Profile apPro = ProfileManager.getActiveDisplayProfile(this);
         if (proSidebar != null) proSidebar.updateProfile(apPro);
+        if (btnProfileTop == null || topAvatarView == null) return;
+        ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(this);
+        if (ap != null) {
+            topAvatarView.update(ap.color, ap.name, ap.avatar);
+            if (proSidebar != null) proSidebar.updateProfile(ap);
+            btnProfileTop.setVisibility(View.VISIBLE);
+        } else {
+            btnProfileTop.setVisibility(View.GONE);
+            if (proSidebar != null) proSidebar.updateProfile(null);
+        }
     }
 
     private void maybeShowProfilePicker() {
@@ -1135,7 +1191,7 @@ public class HomeActivity extends AppCompatActivity {
                     refreshHeader();
                     refreshProfileBadge();
                     refreshContinueWatching();
-                    if (proHome != null) proHome.enterFromProfileWithWarmup(3000L);
+                    if (proHome != null) proHome.loadRowsAsync();
                     revealHomeSmooth();
                 },
                 () -> { refreshProfileBadge(); revealHomeSmooth(); }
@@ -1202,7 +1258,6 @@ public class HomeActivity extends AppCompatActivity {
 
     private void openEmbeddedSearch() {
         if (proSearchHost == null) return;
-        if (proHome != null) proHome.pauseBackgroundWork();
         if (proSearchCtrl == null) {
             proSearchCtrl = ProSearchDialog.createEmbedded(
                     this,
@@ -1242,7 +1297,6 @@ public class HomeActivity extends AppCompatActivity {
             homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             homeRootView.setVisibility(View.VISIBLE);
         }
-        if (proHome != null) proHome.resumeBackgroundWork();
     }
 
 

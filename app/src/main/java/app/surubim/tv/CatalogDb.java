@@ -1586,6 +1586,73 @@ public class CatalogDb extends SQLiteOpenHelper {
         return pe.posMs >= 5000L ? pe.posMs : 0L;
     }
 
+    public ProgressEntry getProgressEntryForItem(Item it) {
+        if (it == null) return null;
+        ProgressEntry pe = getProgressEntry(it.url);
+        if (pe != null) return pe;
+        SQLiteDatabase db = getReadableDatabase();
+        if (it.type == 2 && it.seriesName != null && !it.seriesName.trim().isEmpty() && it.season > 0 && it.episode > 0) {
+            try (Cursor c = db.rawQuery(
+                    "SELECT url, pos_ms, dur_ms, COALESCE(completed, 0), updated_at, season, episode FROM progress " +
+                    "WHERE series_name=? COLLATE NOCASE AND season=? AND episode=? ORDER BY updated_at DESC LIMIT 1",
+                    new String[]{it.seriesName.trim(), String.valueOf(it.season), String.valueOf(it.episode)})) {
+                if (c.moveToFirst()) {
+                    ProgressEntry res = new ProgressEntry();
+                    res.url = c.getString(0);
+                    res.posMs = c.getLong(1);
+                    res.durMs = c.getLong(2);
+                    res.completed = c.getInt(3) == 1 || isCompletedProgress(res.posMs, res.durMs);
+                    res.updatedAt = c.getLong(4);
+                    res.season = c.getInt(5);
+                    res.episode = c.getInt(6);
+                    return res;
+                }
+            } catch (Exception ignored) {}
+        } else if (it.type == 1 && it.name != null && !it.name.trim().isEmpty()) {
+            return getMovieProgressEntryByTitle(it.name);
+        }
+        return null;
+    }
+
+    private ProgressEntry getMovieProgressEntryByTitle(String title) {
+        if (title == null || title.trim().isEmpty()) return null;
+        String clean = stripYear2000(title).trim();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT url, pos_ms, dur_ms, COALESCE(completed, 0), updated_at FROM progress " +
+                "WHERE item_type=1 AND (title=? COLLATE NOCASE OR title LIKE ? COLLATE NOCASE) ORDER BY updated_at DESC LIMIT 1",
+                new String[]{title.trim(), clean + "%"})) {
+            if (c.moveToFirst()) {
+                ProgressEntry res = new ProgressEntry();
+                res.url = c.getString(0);
+                res.posMs = c.getLong(1);
+                res.durMs = c.getLong(2);
+                res.completed = c.getInt(3) == 1 || isCompletedProgress(res.posMs, res.durMs);
+                res.updatedAt = c.getLong(4);
+                return res;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    public long getProgressByUrlOrTitle(String url, String title) {
+        long p = getProgress(url);
+        if (p >= 5000L) return p;
+        ProgressEntry pe = getMovieProgressEntryByTitle(title);
+        if (pe == null || pe.completed) return 0L;
+        return pe.posMs >= 5000L ? pe.posMs : 0L;
+    }
+
+    public void clearProgressByUrlOrTitle(String url, String title) {
+        clearProgress(url);
+        if (title == null || title.trim().isEmpty()) return;
+        try {
+            String clean = stripYear2000(title).trim();
+            getWritableDatabase().delete("progress",
+                    "item_type=1 AND (title=? COLLATE NOCASE OR title LIKE ? COLLATE NOCASE)",
+                    new String[]{title.trim(), clean + "%"});
+        } catch (Exception ignored) {}
+    }
+
     public void clearAll() {
         invalidateGroupsCache();
         SQLiteDatabase db = getWritableDatabase();

@@ -2588,7 +2588,7 @@ public class ProCinemaHomeHelper {
             final List<CatalogDb.Item> cw = ProfileManager.isKidsMode(act)
                     ? KidsContentFilter.filterList(act, cwRaw)
                     : AdultContentFilter.filterList(act, cwRaw);
-            final Map<String, Long> cwProgress = loadProgressMap(db, cw);
+            final Map<String, CatalogDb.ProgressEntry> cwProgress = loadProgressEntryMap(db, cw);
             handler.post(() -> {
                 if (act == null || act.isFinishing() || act.isDestroyed() || currentMode != modeSnap) return;
                 renderContinueRow(cw, cwProgress);
@@ -2966,7 +2966,7 @@ public class ProCinemaHomeHelper {
                     : (modeSnap == MODE_SERIES) ? db.getContinueByType(2, 10)
                     : db.getContinueWatching(10);
             final List<CatalogDb.Item> cw = kidsMode ? KidsContentFilter.filterList(act, cwRaw) : AdultContentFilter.filterList(act, cwRaw);
-            final Map<String, Long> cwProgress = loadProgressMap(db, cw);
+            final Map<String, CatalogDb.ProgressEntry> cwProgress = loadProgressEntryMap(db, cw);
 
             final List<CatalogDb.Item> movies = (modeSnap == MODE_SERIES) ? new ArrayList<>() : pickCuratedItems(db, 1, 14, globalUsed);
             final List<CatalogDb.Item> series = (modeSnap == MODE_MOVIES) ? new ArrayList<>() : pickCuratedItems(db, 2, 14, globalUsed);
@@ -4082,18 +4082,19 @@ public class ProCinemaHomeHelper {
         }
     }
 
-    private static Map<String, Long> loadProgressMap(CatalogDb db, List<CatalogDb.Item> items) {
-        Map<String, Long> map = new java.util.HashMap<>();
+    private static Map<String, CatalogDb.ProgressEntry> loadProgressEntryMap(CatalogDb db, List<CatalogDb.Item> items) {
+        Map<String, CatalogDb.ProgressEntry> map = new java.util.HashMap<>();
         if (db == null || items == null || items.isEmpty()) return map;
         for (CatalogDb.Item it : items) {
             if (it != null && it.url != null && !it.url.isEmpty() && !map.containsKey(it.url)) {
-                map.put(it.url, db.getProgress(it.url));
+                CatalogDb.ProgressEntry pe = db.getProgressEntryForItem(it);
+                if (pe != null) map.put(it.url, pe);
             }
         }
         return map;
     }
 
-    private void renderContinueRow(List<CatalogDb.Item> items, Map<String, Long> progressMap) {
+    private void renderContinueRow(List<CatalogDb.Item> items, Map<String, CatalogDb.ProgressEntry> progressMap) {
         boolean cwHadFocus = (cwRow != null && cwRow.hasFocus());
         cwRow.removeAllViews();
         if (items == null || items.isEmpty()) {
@@ -4151,9 +4152,16 @@ public class ProCinemaHomeHelper {
             llp.bottomMargin = dp(12);
             card.addView(lbl, llp);
 
+            CatalogDb.ProgressEntry peCw = (progressMap != null && it.url != null) ? progressMap.get(it.url) : null;
+            long savedMs = (peCw != null && !peCw.completed) ? peCw.posMs : 0L;
+            long durMs = (peCw != null && peCw.durMs > 0L) ? peCw.durMs : (it.type == 2 ? 2700000L : 5400000L);
+
             if (it.type == 2 && it.season > 0 && it.episode > 0) {
                 TextView epTag = new TextView(act);
-                epTag.setText(String.format(Locale.US, "T%02d · E%02d", it.season, it.episode));
+                String tagTxt = (savedMs < 5000L)
+                        ? String.format(Locale.US, "PRÓXIMO · T%02d · E%02d", it.season, it.episode)
+                        : String.format(Locale.US, "T%02d · E%02d", it.season, it.episode);
+                epTag.setText(tagTxt);
                 epTag.setTextColor(Color.parseColor("#F4D58D"));
                 epTag.setTextSize(10f);
                 epTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -4169,20 +4177,16 @@ public class ProCinemaHomeHelper {
                 card.addView(epTag, elp);
             }
 
-            View barBg = new View(act);
-            barBg.setBackgroundColor(Color.parseColor("#44FFFFFF"));
-            card.addView(barBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
+            if (savedMs >= 5000L) {
+                View barBg = new View(act);
+                barBg.setBackgroundColor(Color.parseColor("#44FFFFFF"));
+                card.addView(barBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
 
-            View barFill = new View(act);
-            barFill.setBackgroundColor(Color.parseColor("#E8BC66"));
-            CatalogDb.ProgressEntry peCw = (it.url != null && !it.url.isEmpty()) ? CatalogDb.get(act).getProgressEntry(it.url) : null;
-            Long savedObj = (progressMap != null && it.url != null) ? progressMap.get(it.url) : null;
-            long savedMs = (peCw != null && !peCw.completed) ? peCw.posMs : (savedObj != null ? savedObj : 0L);
-            long durMs = (peCw != null && peCw.durMs > 0L) ? peCw.durMs : (it.type == 2 ? 2700000L : 5400000L);
-            int barW = savedMs >= 5000L
-                    ? Math.max(dp(22), Math.min(dp(238), (int) (dp(248) * Math.min(0.95f, Math.max(0.08f, ((float) savedMs / (float) durMs))))))
-                    : dp(18);
-            card.addView(barFill, new FrameLayout.LayoutParams(barW, dp(3), Gravity.BOTTOM | Gravity.START));
+                View barFill = new View(act);
+                barFill.setBackgroundColor(Color.parseColor("#E8BC66"));
+                int barW = Math.max(dp(22), Math.min(dp(238), (int) (dp(248) * Math.min(0.95f, Math.max(0.08f, ((float) savedMs / (float) durMs))))));
+                card.addView(barFill, new FrameLayout.LayoutParams(barW, dp(3), Gravity.BOTTOM | Gravity.START));
+            }
 
             final int cwIdx = i;
             

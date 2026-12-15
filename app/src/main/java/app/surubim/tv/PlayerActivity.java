@@ -131,6 +131,8 @@ public class PlayerActivity extends AppCompatActivity {
     private String currentUrl, currentTitle, currentGroup, currentLogo, seriesName;
     private String prevLiveUrl, prevLiveTitle, prevLiveLogo, prevLiveGroup;
     private int currentType;
+    private int currentSeason = 0;
+    private int currentEpisode = 0;
     private int resizeModeIndex = 0; // 0=Ajustar, 1=Preencher, 2=Zoom
     private List<CatalogDb.Item> liveChannels;
     private int liveIndex = -1;
@@ -196,6 +198,8 @@ public class PlayerActivity extends AppCompatActivity {
         currentGroup = getIntent().getStringExtra("group");
         currentLogo = getIntent().getStringExtra("logo");
         seriesName = getIntent().getStringExtra("series_name");
+        currentSeason = getIntent().getIntExtra("season", 0);
+        currentEpisode = getIntent().getIntExtra("episode", 0);
 
         if (currentType == 0) {
             SharedPreferences sp = ApiClient.prefs(this);
@@ -1174,7 +1178,7 @@ public class PlayerActivity extends AppCompatActivity {
                         ? seriesEpisodes.get(epIndex) : null;
                 CatalogDb.get(this).saveProgressMeta(currentUrl, target, Math.max(0L, player.getDuration()), currentType, currentTitle,
                         (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEpSc != null ? curEpSc.seriesName : ""),
-                        curEpSc != null ? curEpSc.season : 0, curEpSc != null ? curEpSc.episode : 0, currentLogo, currentGroup);
+                        curEpSc != null ? curEpSc.season : currentSeason, curEpSc != null ? curEpSc.episode : currentEpisode, currentLogo, currentGroup);
             }
         }
         handler.postDelayed(() -> userSeeking = false, 450);
@@ -1297,6 +1301,8 @@ public class PlayerActivity extends AppCompatActivity {
         savePos();
         epIndex++;
         CatalogDb.Item next = seriesEpisodes.get(epIndex);
+        currentSeason = next.season;
+        currentEpisode = next.episode;
         String prefix = (next.season > 0 && next.episode > 0)
                 ? String.format("T%02d · E%02d  —  ", next.season, next.episode) : "";
         Toast.makeText(this, "Próximo: " + formatCleanPlayerTitle(prefix + next.name), Toast.LENGTH_SHORT).show();
@@ -1378,8 +1384,8 @@ public class PlayerActivity extends AppCompatActivity {
                         if (currentType == 2) {
                             CatalogDb.Item curEp = (seriesEpisodes != null && epIndex >= 0 && epIndex < seriesEpisodes.size())
                                     ? seriesEpisodes.get(epIndex) : null;
-                            int sNum = curEp != null ? curEp.season : 0;
-                            int eNum = curEp != null ? curEp.episode : 0;
+                            int sNum = curEp != null ? curEp.season : currentSeason;
+                            int eNum = curEp != null ? curEp.episode : currentEpisode;
                             String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEp != null ? curEp.seriesName : "");
                             CatalogDb.get(PlayerActivity.this).markEpisodeCompleted(
                                     currentUrl, endDur, currentTitle, sn, sNum, eNum, currentLogo, currentGroup);
@@ -1525,7 +1531,7 @@ public class PlayerActivity extends AppCompatActivity {
                 startPosMs = forcedStart;
                 getIntent().removeExtra("start_ms");
             } else {
-                long savedPos = CatalogDb.get(this).getProgress(url);
+                long savedPos = (currentType == 1) ? CatalogDb.get(this).getProgressByUrlOrTitle(url, title) : CatalogDb.get(this).getProgress(url);
                 if (savedPos >= 5000L) startPosMs = savedPos;
             }
             pendingResumeMs = startPosMs;
@@ -1824,8 +1830,8 @@ public class PlayerActivity extends AppCompatActivity {
             if (pos >= 5000L) {
                 CatalogDb.Item curEp = (currentType == 2 && seriesEpisodes != null && epIndex >= 0 && epIndex < seriesEpisodes.size())
                         ? seriesEpisodes.get(epIndex) : null;
-                int sNum = curEp != null ? curEp.season : 0;
-                int eNum = curEp != null ? curEp.episode : 0;
+                int sNum = curEp != null ? curEp.season : currentSeason;
+                int eNum = curEp != null ? curEp.episode : currentEpisode;
                 String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEp != null ? curEp.seriesName : "");
                 CatalogDb.get(this).saveProgressMeta(
                         currentUrl, pos, dur, currentType, currentTitle, sn, sNum, eNum, currentLogo, currentGroup);

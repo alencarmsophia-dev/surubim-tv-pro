@@ -55,12 +55,8 @@ public class MovieDetailActivity extends AppCompatActivity {
     private TextView btnPlay;
     private TextView btnFav;
     private TextView btnClearProg;
-    private LinearLayout sagaSection;
-    private TextView tvSagaHdr;
-    private LinearLayout sagaRow;
     private LinearLayout similarSection;
     private LinearLayout similarRow;
-    private ScrollView detailScrollRef;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -199,7 +195,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         btnClearProg.setOnClickListener(v -> {
             final String targetUrl = movieUrl;
             AppExecutors.io(() -> {
-                CatalogDb.get(this).clearProgress(targetUrl);
+                CatalogDb.get(this).clearProgressByUrlOrTitle(targetUrl, movieTitle);
                 CloudSyncHelper.pushAsync(this);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
@@ -212,46 +208,6 @@ public class MovieDetailActivity extends AppCompatActivity {
         LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(dp(256), dp(44));
         b3Lp.topMargin = dp(10);
         col.addView(btnClearProg, b3Lp);
-
-        // Ordem da Saga / Coleções Automáticas (exibida acima de Semelhantes quando >= 2 filmes da saga existem no catálogo)
-        sagaSection = new LinearLayout(this);
-        sagaSection.setOrientation(LinearLayout.VERTICAL);
-        sagaSection.setPadding(0, dp(34), 0, dp(8));
-        sagaSection.setVisibility(View.GONE);
-        sagaSection.setClipChildren(false);
-        sagaSection.setClipToPadding(false);
-
-        TextView sagaEyebrow = new TextView(this);
-        sagaEyebrow.setText("ORDEM DA SAGA");
-        sagaEyebrow.setTextColor(Color.parseColor("#E5B85C"));
-        sagaEyebrow.setTextSize(11f);
-        sagaEyebrow.setLetterSpacing(0.16f);
-        sagaEyebrow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        sagaEyebrow.setPadding(dp(2), 0, 0, dp(2));
-        sagaSection.addView(sagaEyebrow);
-
-        tvSagaHdr = new TextView(this);
-        tvSagaHdr.setText("Coleção Completa");
-        tvSagaHdr.setTextColor(Color.parseColor("#F8FAFC"));
-        tvSagaHdr.setTextSize(17f);
-        tvSagaHdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvSagaHdr.setPadding(dp(2), 0, 0, dp(12));
-        sagaSection.addView(tvSagaHdr);
-
-        HorizontalScrollView sagaScroll = new HorizontalScrollView(this);
-        sagaScroll.setFocusable(false);
-        sagaScroll.setHorizontalScrollBarEnabled(false);
-        sagaScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        sagaScroll.setClipChildren(false);
-        sagaScroll.setClipToPadding(false);
-        sagaRow = new LinearLayout(this);
-        sagaRow.setOrientation(LinearLayout.HORIZONTAL);
-        sagaRow.setClipChildren(false);
-        sagaRow.setClipToPadding(false);
-        sagaRow.setPadding(dp(2), dp(8), dp(40), dp(12));
-        sagaScroll.addView(sagaRow);
-        sagaSection.addView(sagaScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        col.addView(sagaSection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         similarSection = new LinearLayout(this);
         similarSection.setOrientation(LinearLayout.VERTICAL);
@@ -269,7 +225,6 @@ public class MovieDetailActivity extends AppCompatActivity {
         similarSection.addView(simHdr);
 
         HorizontalScrollView simScroll = new HorizontalScrollView(this);
-        simScroll.setFocusable(false);
         simScroll.setHorizontalScrollBarEnabled(false);
         simScroll.setClipChildren(false);
         simScroll.setClipToPadding(false);
@@ -283,8 +238,6 @@ public class MovieDetailActivity extends AppCompatActivity {
         col.addView(similarSection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView detailScroll = new ScrollView(this);
-        detailScroll.setFocusable(false);
-        detailScrollRef = detailScroll;
         detailScroll.setVerticalScrollBarEnabled(false);
         detailScroll.setClipChildren(false);
         detailScroll.setClipToPadding(false);
@@ -377,7 +330,6 @@ public class MovieDetailActivity extends AppCompatActivity {
         // Trava paciente máxima de 3,0 segundos para nunca travar em redes lentas
         handler.postDelayed(this::revealSmooth, 1800L);
 
-        loadMovieSagaAsync();
         loadSimilarMoviesAsync();
         TmdbClient.fetchDetails(this, 1, movieTitle, movieGroup, entry -> {
             if (isFinishing() || isDestroyed()) return;
@@ -388,18 +340,11 @@ public class MovieDetailActivity extends AppCompatActivity {
                     tvCast.setText("Elenco: " + entry.castText);
                     tvCast.setVisibility(View.VISIBLE);
                 }
-                String artUrl = (entry.backdrop != null && !entry.backdrop.isEmpty()) ? entry.backdrop
-                        : ((entry.poster != null && !entry.poster.isEmpty()) ? entry.poster : movieLogo);
-                if (artUrl != null && !artUrl.isEmpty()) {
-                    ProCinemaHomeHelper.loadHdBackdropStatic(this, artUrl, ivBackdrop, false, () ->
+                if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                    ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () ->
                             handler.postDelayed(this::revealSmooth, 60L));
                     return;
                 }
-            }
-            if (movieLogo != null && !movieLogo.isEmpty()) {
-                ProCinemaHomeHelper.loadHdBackdropStatic(this, movieLogo, ivBackdrop, false, () ->
-                        handler.postDelayed(this::revealSmooth, 60L));
-                return;
             }
             handler.postDelayed(this::revealSmooth, 80L);
         });
@@ -415,25 +360,18 @@ public class MovieDetailActivity extends AppCompatActivity {
     }
 
     private void refreshButtons() {
-        final android.content.Context appCtx = getApplicationContext();
-        final String u = movieUrl;
-        final CatalogDb.Item tmp = buildItem();
-        AppExecutors.io(() -> {
-            CatalogDb db = CatalogDb.get(appCtx);
-            final long saved = db.getProgress(u);
-            final boolean fav = db.isFavorite(tmp);
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (saved > 15000L) {
-                    btnPlay.setText("▶  Continuar  " + fmtTime(saved));
-                    btnClearProg.setVisibility(View.VISIBLE);
-                } else {
-                    btnPlay.setText("▶  Assistir");
-                    btnClearProg.setVisibility(View.GONE);
-                }
-                btnFav.setText(fav ? "★  Na Minha Lista" : "+  Minha Lista");
-            });
-        });
+        CatalogDb db = CatalogDb.get(this);
+        long saved = db.getProgressByUrlOrTitle(movieUrl, movieTitle);
+        if (saved >= 5000L) {
+            btnPlay.setText("▶  Continuar  " + fmtTime(saved));
+            btnClearProg.setVisibility(View.VISIBLE);
+        } else {
+            btnPlay.setText("▶  Assistir");
+            btnClearProg.setVisibility(View.GONE);
+        }
+        CatalogDb.Item tmp = buildItem();
+        boolean fav = db.isFavorite(tmp);
+        btnFav.setText(fav ? "★  Na Minha Lista" : "+  Minha Lista");
     }
 
     private CatalogDb.Item buildItem() {
@@ -512,7 +450,6 @@ public class MovieDetailActivity extends AppCompatActivity {
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
-            tv.animate().cancel();
             tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
                     .setDuration(190L).setInterpolator(smoothInterp).start();
             if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 10f : 1f);
@@ -526,185 +463,6 @@ public class MovieDetailActivity extends AppCompatActivity {
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
-    private static String normSagaKey(String s) {
-        if (s == null) return "";
-        String clean = CatalogDb.stripYear2000(s);
-        String n = java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
-                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
-                .toLowerCase(java.util.Locale.ROOT)
-                .replaceAll("[^a-z0-9 ]", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
-        return n;
-    }
-
-    private void loadMovieSagaAsync() {
-        TmdbClient.fetchMovieCollectionAsync(this, movieTitle, movieGroup, res -> {
-            if (isFinishing() || isDestroyed() || res == null || res.parts == null || res.parts.size() < 2) return;
-            AppExecutors.io(() -> {
-                CatalogDb db = CatalogDb.get(this);
-                boolean kids = ProfileManager.isKidsMode(this);
-                boolean hideAdult = !kids && AdultContentFilter.isEnabled(this);
-                final List<CatalogDb.Item> matchedItems = new ArrayList<>();
-                final List<TmdbClient.CollectionPart> matchedParts = new ArrayList<>();
-                final java.util.LinkedHashSet<String> usedUrls = new java.util.LinkedHashSet<>();
-
-                for (TmdbClient.CollectionPart part : res.parts) {
-                    CatalogDb.Item best = null;
-                    String pNorm = normSagaKey(part.title);
-                    String oNorm = normSagaKey(part.originalTitle);
-                    String[] queries = (!part.originalTitle.isEmpty() && !part.originalTitle.equalsIgnoreCase(part.title))
-                            ? new String[]{ part.title, part.originalTitle }
-                            : new String[]{ part.title };
-                    for (String q : queries) {
-                        if (q == null || q.trim().length() < 2) continue;
-                        List<CatalogDb.Item> hits = db.searchByType(1, q.trim(), 12);
-                        if (hits == null) continue;
-                        for (CatalogDb.Item cand : hits) {
-                            if (cand == null || cand.url == null || usedUrls.contains(cand.url)) continue;
-                            if (kids && !KidsContentFilter.isAllowed(cand)) continue;
-                            if (hideAdult && AdultContentFilter.isAdultItem(cand)) continue;
-                            String cNorm = normSagaKey(cand.name);
-                            if (cNorm.equals(pNorm) || (!oNorm.isEmpty() && cNorm.equals(oNorm))
-                                    || (pNorm.length() >= 5 && (cNorm.startsWith(pNorm + " ") || cNorm.contains(pNorm)))) {
-                                best = cand;
-                                break;
-                            }
-                        }
-                        if (best != null) break;
-                    }
-                    if (best != null) {
-                        usedUrls.add(best.url);
-                        matchedItems.add(best);
-                        matchedParts.add(part);
-                    }
-                }
-
-                if (matchedItems.size() < 2) return;
-                final String curNorm = normSagaKey(movieTitle);
-                handler.post(() -> {
-                    if (isFinishing() || isDestroyed() || sagaRow == null || sagaSection == null) return;
-                    sagaRow.removeAllViews();
-                    if (tvSagaHdr != null) {
-                        tvSagaHdr.setText(res.name != null && !res.name.isEmpty() ? res.name : "Coleção Completa");
-                    }
-                    sagaSection.setVisibility(View.VISIBLE);
-
-                    for (int i = 0; i < matchedItems.size(); i++) {
-                        final CatalogDb.Item it = matchedItems.get(i);
-                        final TmdbClient.CollectionPart part = matchedParts.get(i);
-                        final boolean isLast = (i == matchedItems.size() - 1);
-                        final boolean isCurrent = normSagaKey(it.name).equals(curNorm)
-                                || (movieUrl != null && movieUrl.equals(it.url));
-
-                        final FrameLayout card = new FrameLayout(this);
-                        card.setFocusable(true);
-                        card.setClickable(true);
-                        card.setBackgroundColor(Color.parseColor("#111726"));
-                        if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
-                        if (Build.VERSION.SDK_INT >= 21) {
-                            card.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                                @Override public void getOutline(View v, android.graphics.Outline o) {
-                                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(10));
-                                }
-                            });
-                            card.setClipToOutline(true);
-                        }
-
-                        ImageView iv = new ImageView(this);
-                        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        card.addView(iv, new FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                        TmdbClient.loadProPoster(this, 1, it.name, it.grp, it.logo, iv);
-
-                        // Gradiente sutil no topo e base para leitura dos selos cronológicos
-                        View scrim = new View(this);
-                        scrim.setBackground(new GradientDrawable(
-                                GradientDrawable.Orientation.BOTTOM_TOP,
-                                new int[]{ Color.parseColor("#DD05070C"), Color.parseColor("#0005070C") }
-                        ));
-                        card.addView(scrim, new FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT, dp(64), Gravity.BOTTOM));
-
-                        // Selo cronológico (#1 · 2001)
-                        TextView badge = new TextView(this);
-                        String bText = "#" + part.order + (part.year != null && !part.year.isEmpty() ? (" · " + part.year) : "");
-                        badge.setText(bText);
-                        badge.setTextColor(Color.parseColor(isCurrent ? "#05070C" : "#F6D98E"));
-                        badge.setTextSize(11f);
-                        badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                        badge.setPadding(dp(8), dp(3), dp(8), dp(3));
-                        GradientDrawable bBg = new GradientDrawable();
-                        bBg.setColor(Color.parseColor(isCurrent ? "#E5B85C" : "#CC05070C"));
-                        bBg.setCornerRadius(dp(99));
-                        bBg.setStroke(dp(1), Color.parseColor("#66E5B85C"));
-                        badge.setBackground(bBg);
-                        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-                        blp.leftMargin = dp(8);
-                        blp.topMargin = dp(8);
-                        card.addView(badge, blp);
-
-                        if (isCurrent) {
-                            TextView curPill = new TextView(this);
-                            curPill.setText("VOCÊ ESTÁ AQUI");
-                            curPill.setTextColor(Color.parseColor("#05070C"));
-                            curPill.setTextSize(11f);
-                            curPill.setLetterSpacing(0.08f);
-                            curPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                            curPill.setPadding(dp(8), dp(3), dp(8), dp(3));
-                            GradientDrawable cBg = new GradientDrawable();
-                            cBg.setColor(Color.parseColor("#F6D98E"));
-                            cBg.setCornerRadius(dp(99));
-                            curPill.setBackground(cBg);
-                            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-                            clp.bottomMargin = dp(10);
-                            card.addView(curPill, clp);
-                        }
-
-                        final Runnable paint = () -> {
-                            boolean f = card.hasFocus();
-                            GradientDrawable g = new GradientDrawable();
-                            g.setColor(Color.TRANSPARENT);
-                            g.setCornerRadius(dp(10));
-                            g.setStroke(dp(f ? 3 : (isCurrent ? 2 : 1)),
-                                    Color.parseColor(f ? "#F6D98E" : (isCurrent ? "#AAEBBC66" : "#1EFFFFFF")));
-                            if (Build.VERSION.SDK_INT >= 23) card.setForeground(g);
-                        };
-                        paint.run();
-                        card.setOnFocusChangeListener((v, has) -> {
-                            paint.run();
-                            v.animate().cancel();
-            v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f)
-                                    .setDuration(200L).setInterpolator(smoothInterp).start();
-                        });
-                        if (isLast) {
-                            card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
-                        }
-                        card.setOnClickListener(v -> {
-                            if (isCurrent) {
-                                if (detailScrollRef != null) detailScrollRef.smoothScrollTo(0, 0);
-                                return;
-                            }
-                            Intent ni = new Intent(this, MovieDetailActivity.class);
-                            ni.putExtra("title", it.name);
-                            ni.putExtra("url", it.url);
-                            ni.putExtra("logo", it.logo);
-                            ni.putExtra("group", it.grp);
-                            startActivity(ni);
-                            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
-                        });
-
-                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(142), dp(210));
-                        if (i > 0) lp.leftMargin = dp(14);
-                        sagaRow.addView(card, lp);
-                    }
-                });
-            });
-        });
-    }
-
     private void loadSimilarMoviesAsync() {
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(this);
@@ -715,7 +473,6 @@ public class MovieDetailActivity extends AppCompatActivity {
                     if (it == null || it.name == null) continue;
                     if (CatalogDb.stripYear2000(it.name).equalsIgnoreCase(movieTitle)) continue;
                     if (ProfileManager.isKidsMode(this) && !KidsContentFilter.isAllowed(it)) continue;
-                    if (AdultContentFilter.isEnabled(this) && AdultContentFilter.isAdultItem(it)) continue;
                     sim.add(it);
                     if (sim.size() >= 10) break;
                 }
@@ -756,8 +513,7 @@ public class MovieDetailActivity extends AppCompatActivity {
                     paint.run();
                     card.setOnFocusChangeListener((v, has) -> {
                         paint.run();
-                        v.animate().cancel();
-            v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
+                        v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
                     });
                     if (isLast) {
                         card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);

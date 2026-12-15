@@ -361,7 +361,16 @@ public class SeriesActivity extends AppCompatActivity {
                     String tag = (chosen.season > 0 && chosen.episode > 0)
                             ? String.format(Locale.US, "T%d E%d", chosen.season, chosen.episode)
                             : "EP. 1";
-                    btnResume.setText((fHasProg ? "▶   Continuar " : "▶   Assistir ") + tag);
+                    CatalogDb.ProgressEntry cPe = progInfo != null ? progInfo.get(chosen.url) : null;
+                    if (cPe == null && progInfo != null && chosen.season > 0 && chosen.episode > 0) {
+                        cPe = progInfo.get("S" + chosen.season + "E" + chosen.episode);
+                    }
+                    String verb;
+                    if (cPe != null && !cPe.completed && cPe.posMs >= 5000L) verb = "▶   Continuar ";
+                    else if (cPe != null && cPe.completed) verb = "▶   Assistir novamente ";
+                    else if (fHasProg) verb = "▶   Próximo ";
+                    else verb = "▶   Assistir ";
+                    btnResume.setText(verb + tag);
                 }
                 btnClear.setVisibility(fHasProg ? View.VISIBLE : View.GONE);
                 btnFav.setText(isFav ? "★   Na Minha Lista" : "+   Minha Lista");
@@ -868,6 +877,8 @@ public class SeriesActivity extends AppCompatActivity {
         i.putExtra("group", ep.grp != null ? ep.grp : "");
         i.putExtra("logo", (ep.logo != null && !ep.logo.isEmpty()) ? ep.logo : seriesLogo);
         i.putExtra("series_name", seriesName);
+        if (ep.season > 0) i.putExtra("season", ep.season);
+        if (ep.episode > 0) i.putExtra("episode", ep.episode);
         CatalogDb.ProgressEntry pePlay = null;
         if (progressInfoMap != null) {
             pePlay = progressInfoMap.get(ep.url);
