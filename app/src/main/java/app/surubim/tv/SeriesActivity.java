@@ -367,7 +367,7 @@ public class SeriesActivity extends AppCompatActivity {
                     }
                     String verb;
                     if (cPe != null && !cPe.completed && cPe.posMs >= 5000L) verb = "▶   Continuar ";
-                    else if (cPe != null && cPe.completed) verb = "▶   Assistir novamente ";
+                    else if (cPe != null && cPe.completed) verb = "▶   Rever ";
                     else if (fHasProg) verb = "▶   Próximo ";
                     else verb = "▶   Assistir ";
                     btnResume.setText(verb + tag);

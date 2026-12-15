@@ -4164,15 +4164,17 @@ public class ProCinemaHomeHelper {
                 epTag.setText(tagTxt);
                 epTag.setTextColor(Color.parseColor("#F4D58D"));
                 epTag.setTextSize(10f);
+                epTag.setLetterSpacing(0.05f);
                 epTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                epTag.setPadding(dp(7), dp(2), dp(7), dp(2));
+                epTag.setPadding(dp(8), dp(3), dp(8), dp(3));
                 GradientDrawable epBg = new GradientDrawable();
                 epBg.setCornerRadius(dp(6));
                 epBg.setColor(Color.parseColor("#CC05070C"));
+                epBg.setStroke(dp(1), Color.parseColor("#38F4D58D"));
                 epTag.setBackground(epBg);
                 FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-                elp.leftMargin = dp(10);
+                elp.leftMargin = dp(12);
                 elp.topMargin = dp(10);
                 card.addView(epTag, elp);
             }
