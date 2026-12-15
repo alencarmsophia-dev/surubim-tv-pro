@@ -4151,15 +4151,37 @@ public class ProCinemaHomeHelper {
             llp.bottomMargin = dp(12);
             card.addView(lbl, llp);
 
+            if (it.type == 2 && it.season > 0 && it.episode > 0) {
+                TextView epTag = new TextView(act);
+                epTag.setText(String.format(Locale.US, "T%02d · E%02d", it.season, it.episode));
+                epTag.setTextColor(Color.parseColor("#F4D58D"));
+                epTag.setTextSize(10f);
+                epTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                epTag.setPadding(dp(7), dp(2), dp(7), dp(2));
+                GradientDrawable epBg = new GradientDrawable();
+                epBg.setCornerRadius(dp(6));
+                epBg.setColor(Color.parseColor("#CC05070C"));
+                epTag.setBackground(epBg);
+                FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+                elp.leftMargin = dp(10);
+                elp.topMargin = dp(10);
+                card.addView(epTag, elp);
+            }
+
             View barBg = new View(act);
             barBg.setBackgroundColor(Color.parseColor("#44FFFFFF"));
             card.addView(barBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
 
             View barFill = new View(act);
             barFill.setBackgroundColor(Color.parseColor("#E8BC66"));
+            CatalogDb.ProgressEntry peCw = (it.url != null && !it.url.isEmpty()) ? CatalogDb.get(act).getProgressEntry(it.url) : null;
             Long savedObj = (progressMap != null && it.url != null) ? progressMap.get(it.url) : null;
-            long savedMs = savedObj != null ? savedObj : 0L;
-            int barW = savedMs > 0L ? Math.max(dp(30), Math.min(dp(236), (int) (dp(244) * Math.min(0.95f, Math.max(0.15f, (savedMs / 3600000f)))))) : dp(72);
+            long savedMs = (peCw != null && !peCw.completed) ? peCw.posMs : (savedObj != null ? savedObj : 0L);
+            long durMs = (peCw != null && peCw.durMs > 0L) ? peCw.durMs : (it.type == 2 ? 2700000L : 5400000L);
+            int barW = savedMs >= 5000L
+                    ? Math.max(dp(22), Math.min(dp(238), (int) (dp(248) * Math.min(0.95f, Math.max(0.08f, ((float) savedMs / (float) durMs))))))
+                    : dp(18);
             card.addView(barFill, new FrameLayout.LayoutParams(barW, dp(3), Gravity.BOTTOM | Gravity.START));
 
             final int cwIdx = i;
