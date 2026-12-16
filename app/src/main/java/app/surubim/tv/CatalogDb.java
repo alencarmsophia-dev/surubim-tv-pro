@@ -30,6 +30,14 @@ public class CatalogDb extends SQLiteOpenHelper {
     private static final int DB_VER = 6;
     private static CatalogDb instance;
 
+    public static class PlaybackPauseException extends RuntimeException {
+        public PlaybackPauseException() { super("Playback active"); }
+    }
+
+    private static volatile boolean playbackActive = false;
+    public static boolean isPlaybackActive() { return playbackActive; }
+    public static void setPlaybackActive(boolean active) { playbackActive = active; }
+
     public static synchronized CatalogDb get(Context ctx) {
         if (instance == null) instance = new CatalogDb(ctx.getApplicationContext());
         return instance;
@@ -1959,11 +1967,15 @@ public class CatalogDb extends SQLiteOpenHelper {
     }
 
     public synchronized void replaceSyncJson(JSONObject st) {
+        replaceSyncJson(st, false);
+    }
+
+    public synchronized void replaceSyncJson(JSONObject st, boolean preserveLiveRecent) {
         try {
             SQLiteDatabase db = getWritableDatabase();
             db.delete("favorites", null, null);
             db.delete("progress", null, null);
-            db.delete("live_recent", null, null);
+            if (!preserveLiveRecent) db.delete("live_recent", null, null);
         } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
         if (st != null) importSyncJson(st);
     }

@@ -46,6 +46,7 @@ import java.util.Date;
 import java.util.Locale;
 
 public class HomeActivity extends AppCompatActivity {
+    public static volatile boolean requestOpenPairOnResume = false;
     private static boolean introShown = false;
     private static boolean profilePickedThisSession = false;
     private static boolean expiryRemindedThisSession = false;
@@ -106,6 +107,12 @@ public class HomeActivity extends AppCompatActivity {
         clockHandler.removeCallbacks(clockTick);
         if (proHome != null) proHome.pauseBackgroundWork();
         clockHandler.post(clockTick);
+        if (requestOpenPairOnResume) {
+            requestOpenPairOnResume = false;
+            clockHandler.post(() -> {
+                if (!isFinishing() && !isDestroyed()) showPairCodeModal();
+            });
+        }
     }
 
     @Override
