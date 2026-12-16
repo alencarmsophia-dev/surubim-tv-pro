@@ -249,9 +249,8 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-            { "Continuar Assistindo 100% preciso em Séries e Filmes", "Ao terminar um episódio, o app avança automaticamente para o próximo episódio ou temporada — com selo Txx · Exx no card." },
-            { "Barra de progresso real e selo Assistido corrigidos", "Progresso calculado pela duração real de cada filme e episódio, sem apagar filmes longos antes dos créditos finais." },
-            { "Progresso preservado na troca de lista e 1º acesso", "Continua funcionando mesmo após atualizar catálogo ou trocar de servidor." }
+            { "Continuar Assistindo abre os detalhes do título", "Ao clicar em um filme ou série no Continuar Assistindo, o app abre a tela do conteúdo já com o botão de continuar no ponto exato." },
+            { "Menu de segurar mais limpo", "Removida a opção redundante de ir para os detalhes ao segurar um card, mantendo apenas atalho rápido para reproduzir ou remover." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {

@@ -4200,7 +4200,11 @@ public class ProCinemaHomeHelper {
                 }
             });
             card.setOnKeyListener(makeRowEdgeKeyListener(isFirst, isLast));
-            card.setOnClickListener(v -> { if (cb != null) cb.onOpenContinueItem(it); });
+            card.setOnClickListener(v -> {
+                if (cb == null) return;
+                if (it.type == 1 || it.type == 2) cb.onOpenDetails(it);
+                else cb.onOpenContinueItem(it);
+            });
             card.setOnLongClickListener(v -> { if (cb != null) cb.onShowContinueOptions(it); return true; });
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(248), dp(140));

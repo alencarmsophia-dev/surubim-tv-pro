@@ -691,7 +691,10 @@ public class HomeActivity extends AppCompatActivity {
                     sub.setTextSize(11.5f);
                     card.addView(sub);
 
-                    card.setOnClickListener(v -> openContinueItem(it));
+                    card.setOnClickListener(v -> {
+                        if (it.type == 1 || it.type == 2) openContentDetails(it);
+                        else openContinueItem(it);
+                    });
                     card.setOnLongClickListener(v -> {
                         showContinueOptionsDialog(it);
                         return true;
@@ -887,17 +890,6 @@ public class HomeActivity extends AppCompatActivity {
             openContinueItem(it);
         });
         box.addView(btnResume, new LinearLayout.LayoutParams(dp(340), dp(46)));
-
-        if (it.type == 1 || it.type == 2) {
-            TextView btnGoContent = makeMinimalActionPill("◉   Ver detalhes do título", 1);
-            btnGoContent.setOnClickListener(v -> {
-                dlg.dismiss();
-                openContentDetails(it);
-            });
-            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(340), dp(44));
-            glp.topMargin = dp(10);
-            box.addView(btnGoContent, glp);
-        }
 
         TextView btnRemove = makeMinimalActionPill("✕   Remover de Continuar", 2);
         btnRemove.setOnClickListener(v -> {
