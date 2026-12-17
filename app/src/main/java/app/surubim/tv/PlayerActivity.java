@@ -190,6 +190,7 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         activeInstance = this;
+        CatalogDb.setPlaybackActive(true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         currentTitle = getIntent().getStringExtra("title");
@@ -1840,8 +1841,15 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        CatalogDb.setPlaybackActive(true);
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
+        CatalogDb.setPlaybackActive(false);
         handler.removeCallbacks(autoSaveTask);
         savePos();
         if (currentType != 0) CloudSyncHelper.pushAsync(this);
@@ -1903,6 +1911,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        CatalogDb.setPlaybackActive(false);
         if (activeInstance == this) activeInstance = null;
         CloudSyncHelper.reportTvStatusAsync(this, false, true, "", 0L, 0L, currentType, true);
         handler.removeCallbacksAndMessages(null);
