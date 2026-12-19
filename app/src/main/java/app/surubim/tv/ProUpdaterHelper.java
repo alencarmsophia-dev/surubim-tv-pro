@@ -249,8 +249,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-            { "Continuar Assistindo abre os detalhes do título", "Ao clicar em um filme ou série no Continuar Assistindo, o app abre a tela do conteúdo já com o botão de continuar no ponto exato." },
-            { "Menu de segurar mais limpo", "Removida a opção redundante de ir para os detalhes ao segurar um card, mantendo apenas atalho rápido para reproduzir ou remover." }
+            { "Diagnóstico de Conexão na TV", "Novo botão em Configurações para testar Wi-Fi, DNS e latência direto no aparelho em 1 clique." },
+            { "Continuar Assistindo Inteligente", "Avança automaticamente para o próximo episódio com selo Txx · Exx e abre os detalhes já pronto para retomar." },
+            { "Navegação 60 fps e Proteção de RAM", "Top 10 mais fluido, Hero sem tela preta e reprodução mais estável em TVs de 1 GB de RAM." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
