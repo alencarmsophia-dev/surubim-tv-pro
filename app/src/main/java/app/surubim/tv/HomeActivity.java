@@ -762,8 +762,8 @@ public class HomeActivity extends AppCompatActivity {
             Intent intent = new Intent(this, SeriesActivity.class);
             String sName = (it.seriesName != null && !it.seriesName.trim().isEmpty()) ? it.seriesName : it.name;
             if ((it.seriesName == null || it.seriesName.trim().isEmpty()) && sName != null) {
-                sName = sName.replaceFirst("(?i)^T\d+\s*[·\-]?\s*E\d+\s*[—\-:]\s*", "")
-                        .replaceAll("(?i)\s*S\d{1,2}\s*E\d{1,3}.*$", "").trim();
+                sName = sName.replaceFirst("(?i)^T\\d+\\s*[·\\-]?\\s*E\\d+\\s*[—\\-:]\\s*", "")
+                        .replaceAll("(?i)\\s*S\\d{1,2}\\s*E\\d{1,3}.*$", "").trim();
             }
             intent.putExtra("series_name", sName != null ? sName : "");
             intent.putExtra("logo", it.logo != null ? it.logo : "");
