@@ -24,12 +24,15 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
 import java.io.File;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class SettingsActivity extends AppCompatActivity {
     private static final String[] ASPECT_LABELS = {"Ajustar (padrão)", "Preencher tela", "Zoom"};
     private static final String[] BUFFER_LABELS = {"Rápido (Baixa RAM)", "Equilibrado", "Alto (Mais estável)"};
 
     private TextView valAspect, valBuffer, valAutoNext, valHideAdult, valPin;
+    private volatile boolean netDiagBusy = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -192,6 +195,17 @@ public class SettingsActivity extends AppCompatActivity {
             clearImageCache();
             Toast.makeText(this, "Cache de imagens limpo.", Toast.LENGTH_SHORT).show();
         });
+
+        // Seção Rede e Diagnóstico (100% local, peso zero no servidor)
+        left.addView(makeSectionTitle("REDE E DIAGNÓSTICO", false));
+        final View[] diagRowRef = new View[1];
+        diagRowRef[0] = addActionRow(
+                left,
+                "Testar minha conexão",
+                "Verifica Wi-Fi, DNS e estabilidade direto neste aparelho",
+                "Testar",
+                v -> runLocalConnectionDiagnostic(diagRowRef[0])
+        );
 
         // Coluna direita: Conta & Sistema dentro de ScrollView (nunca corta "Sair da conta" em nenhuma TV!)
         ScrollView rightScroll = new ScrollView(this);
@@ -591,6 +605,75 @@ public class SettingsActivity extends AppCompatActivity {
             } else {
                 Toast.makeText(this, "PIN incorreto.", Toast.LENGTH_SHORT).show();
             }
+        });
+    }
+
+    private void runLocalConnectionDiagnostic(final View row) {
+        if (netDiagBusy || row == null) return;
+        netDiagBusy = true;
+        final TextView tvVal = (row.getTag() instanceof TextView) ? (TextView) row.getTag() : null;
+        TextView subFound = null;
+        if (row instanceof LinearLayout && ((LinearLayout) row).getChildCount() > 0) {
+            View c0 = ((LinearLayout) row).getChildAt(0);
+            if (c0 instanceof LinearLayout && ((LinearLayout) c0).getChildCount() > 1) {
+                View c1 = ((LinearLayout) c0).getChildAt(1);
+                if (c1 instanceof TextView) subFound = (TextView) c1;
+            }
+        }
+        final TextView tvSub = subFound;
+        if (tvVal != null) tvVal.setText("Testando…");
+        if (tvSub != null) tvSub.setText("Medindo resposta da internet e DNS direto na TV…");
+
+        AppExecutors.io(() -> {
+            final String[] targets = new String[] {
+                    "https://clients3.google.com/generate_204",
+                    "https://1.1.1.1/cdn-cgi/trace",
+                    "https://www.gstatic.com/generate_204"
+            };
+            int okCount = 0;
+            long totalMs = 0L;
+            for (String target : targets) {
+                long t0 = android.os.SystemClock.elapsedRealtime();
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(target).openConnection();
+                    conn.setRequestMethod("GET");
+                    conn.setConnectTimeout(3000);
+                    conn.setReadTimeout(3000);
+                    conn.setUseCaches(false);
+                    conn.setInstanceFollowRedirects(true);
+                    int code = conn.getResponseCode();
+                    if (code >= 200 && code < 400) {
+                        okCount++;
+                        totalMs += Math.max(1L, android.os.SystemClock.elapsedRealtime() - t0);
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (conn != null) {
+                        try { conn.disconnect(); } catch (Exception ignored) {}
+                    }
+                }
+            }
+
+            final int fOk = okCount;
+            final int avgMs = okCount > 0 ? (int) Math.round(totalMs / (double) okCount) : 0;
+            runOnUiThread(() -> {
+                netDiagBusy = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (fOk == 0) {
+                    if (tvVal != null) tvVal.setText("Sem sinal");
+                    if (tvSub != null) tvSub.setText("❌ Sem acesso à internet ou DNS travado — reinicie o roteador.");
+                    Toast.makeText(this, "Sem acesso à internet na TV. Reinicie o roteador.", Toast.LENGTH_LONG).show();
+                } else if (fOk < targets.length || avgMs > 380) {
+                    if (tvVal != null) tvVal.setText(avgMs + " ms");
+                    if (tvSub != null) tvSub.setText("⚠️ Wi-Fi oscilando (" + avgMs + " ms · " + fOk + "/3) — aproxime o roteador ou use cabo.");
+                    Toast.makeText(this, "Wi-Fi oscilando (" + avgMs + " ms).", Toast.LENGTH_LONG).show();
+                } else {
+                    if (tvVal != null) tvVal.setText(avgMs + " ms");
+                    if (tvSub != null) tvSub.setText("✅ Internet ótima (" + avgMs + " ms) — se algum canal travar, avise o suporte.");
+                    Toast.makeText(this, "Conexão ótima (" + avgMs + " ms) ✓", Toast.LENGTH_SHORT).show();
+                }
+            });
         });
     }
 

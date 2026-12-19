@@ -556,20 +556,85 @@ public class TmdbClient {
         return null;
     }
 
-    public static void fetchDetails(final Context ctx, final int type, final String title, final String groupHint, final DetailsCallback cb) {
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.List<DetailsCallback>> DETAILS_IN_FLIGHT =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String detailsDedupKey(int type, String rawTitle) {
+        String[] ty = cleanTitleAndYear(rawTitle);
+        String clean = ty[0];
+        String year = ty[1];
+        String kind = (type == 2) ? "tv" : "movie";
+        return "v6:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+    }
+
+    private static void dispatchDetailsQuery(final Context ctx, final int type, final String title,
+                                             final String groupHint, final DetailsCallback cb,
+                                             final boolean priority, final boolean withOmdb) {
         if (cb == null) return;
+        if (ctx == null || (type != 1 && type != 2) || title == null || title.trim().isEmpty()) {
+            MAIN.post(() -> cb.onResult(new CatalogDb.TmdbEntry()));
+            return;
+        }
         CatalogDb.TmdbEntry fast = getCachedDetails(type, title, groupHint);
-        if (fast != null) {
+        if (fast != null && (!withOmdb || (fast.castText != null && !fast.castText.isEmpty()))) {
             MAIN.post(() -> cb.onResult(fast));
             return;
         }
-        (type == 2 ? EXEC_SERIES : EXEC).execute(() -> {
-            CatalogDb.TmdbEntry entry = queryTmdbSync(ctx, type, title, groupHint);
-            if (entry == null) entry = new CatalogDb.TmdbEntry();
-            enrichWithOmdbSync(ctx, type, title, groupHint, entry);
+        final String dKey = detailsDedupKey(type, title) + (withOmdb ? ":full" : ":fast");
+        java.util.List<DetailsCallback> waiters = new java.util.ArrayList<>();
+        waiters.add(cb);
+        java.util.List<DetailsCallback> existing = DETAILS_IN_FLIGHT.putIfAbsent(dKey, waiters);
+        if (existing != null) {
+            synchronized (existing) {
+                if (DETAILS_IN_FLIGHT.get(dKey) == existing) {
+                    existing.add(cb);
+                    return;
+                }
+            }
+            // Corrida rara de finalização: re-insere
+            DETAILS_IN_FLIGHT.put(dKey, waiters);
+        }
+        final Context app = ctx.getApplicationContext();
+        final ExecutorService pool = priority ? EXEC_PRIORITY : (type == 2 ? EXEC_SERIES : EXEC);
+        pool.execute(() -> {
+            CatalogDb.TmdbEntry entry = null;
+            try {
+                entry = queryTmdbSync(app, type, title, groupHint);
+                if (entry == null) entry = new CatalogDb.TmdbEntry();
+                if (withOmdb) {
+                    enrichWithOmdbSync(app, type, title, groupHint, entry);
+                }
+            } catch (Throwable ignored) {
+                if (entry == null) entry = new CatalogDb.TmdbEntry();
+            }
             final CatalogDb.TmdbEntry fin = entry;
-            MAIN.post(() -> cb.onResult(fin));
+            java.util.List<DetailsCallback> doneList = DETAILS_IN_FLIGHT.remove(dKey);
+            if (doneList != null) {
+                final java.util.List<DetailsCallback> snap;
+                synchronized (doneList) {
+                    snap = new java.util.ArrayList<>(doneList);
+                }
+                MAIN.post(() -> {
+                    for (DetailsCallback w : snap) {
+                        try { w.onResult(fin); } catch (Throwable ignored) {}
+                    }
+                });
+            } else {
+                MAIN.post(() -> cb.onResult(fin));
+            }
         });
+    }
+
+    public static void fetchDetails(final Context ctx, final int type, final String title, final String groupHint, final DetailsCallback cb) {
+        dispatchDetailsQuery(ctx, type, title, groupHint, cb, false, true);
+    }
+
+    /**
+     * Busca rápida para Home, Top 10, Filmes, Séries e pré-aquecimento:
+     * consulta RAM -> SQLite -> TMDB sem travar os workers esperando OMDb e deduplicando em voo.
+     */
+    public static void fetchDetailsFast(final Context ctx, final int type, final String title, final String groupHint, final DetailsCallback cb) {
+        dispatchDetailsQuery(ctx, type, title, groupHint, cb, false, false);
     }
 
     /**
@@ -577,18 +642,7 @@ public class TmdbClient {
      * e entrega sinopse/banner imediatamente sem esperar OMDb!
      */
     public static void fetchDetailsPriority(final Context ctx, final int type, final String title, final String groupHint, final DetailsCallback cb) {
-        if (cb == null) return;
-        CatalogDb.TmdbEntry fast = getCachedDetails(type, title, groupHint);
-        if (fast != null) {
-            MAIN.post(() -> cb.onResult(fast));
-            return;
-        }
-        EXEC_PRIORITY.execute(() -> {
-            CatalogDb.TmdbEntry entry = queryTmdbSync(ctx, type, title, groupHint);
-            if (entry == null) entry = new CatalogDb.TmdbEntry();
-            final CatalogDb.TmdbEntry fin = entry;
-            MAIN.post(() -> cb.onResult(fin));
-        });
+        dispatchDetailsQuery(ctx, type, title, groupHint, cb, true, false);
     }
 
 

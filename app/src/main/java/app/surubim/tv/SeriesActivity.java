@@ -47,6 +47,7 @@ public class SeriesActivity extends AppCompatActivity {
     private String seriesBackdropUrl = "";
     private final List<CatalogDb.Item> allEpisodes = new ArrayList<>();
     private Map<String, Long> progressMap;
+    private Map<String, CatalogDb.ProgressEntry> progressInfoMap;
     private CatalogDb.Item resumeEpisode = null;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -225,7 +226,6 @@ public class SeriesActivity extends AppCompatActivity {
         similarSection.addView(simHdr);
 
         HorizontalScrollView simScroll = new HorizontalScrollView(this);
-        simScroll.setFocusable(false);
         simScroll.setHorizontalScrollBarEnabled(false);
         simScroll.setClipChildren(false);
         simScroll.setClipToPadding(false);
@@ -239,7 +239,6 @@ public class SeriesActivity extends AppCompatActivity {
         col.addView(similarSection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView detailScroll = new ScrollView(this);
-        detailScroll.setFocusable(false);
         detailScroll.setVerticalScrollBarEnabled(false);
         detailScroll.setClipChildren(false);
         detailScroll.setClipToPadding(false);
@@ -307,20 +306,12 @@ public class SeriesActivity extends AppCompatActivity {
                 if (entry.rating != null) lastRating = entry.rating;
                 renderSeriesMetaPills();
                 if (entry.overview != null && !entry.overview.isEmpty()) tvOverview.setText(entry.overview);
-                String artUrl = (entry.backdrop != null && !entry.backdrop.isEmpty()) ? entry.backdrop
-                        : ((entry.poster != null && !entry.poster.isEmpty()) ? entry.poster : seriesLogo);
-                if (artUrl != null && !artUrl.isEmpty()) {
-                    seriesBackdropUrl = artUrl;
-                    ProCinemaHomeHelper.loadHdBackdropStatic(this, artUrl, ivBackdrop, false, () ->
+                if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
+                    seriesBackdropUrl = entry.backdrop;
+                    ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () ->
                             handler.postDelayed(this::revealSeriesSmooth, 60L));
                     return;
                 }
-            }
-            if (seriesLogo != null && !seriesLogo.isEmpty()) {
-                seriesBackdropUrl = seriesLogo;
-                ProCinemaHomeHelper.loadHdBackdropStatic(this, seriesLogo, ivBackdrop, false, () ->
-                        handler.postDelayed(this::revealSeriesSmooth, 60L));
-                return;
             }
             handler.postDelayed(this::revealSeriesSmooth, 80L);
         });
@@ -338,21 +329,18 @@ public class SeriesActivity extends AppCompatActivity {
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(this);
             final List<CatalogDb.Item> eps = db.getEpisodes(seriesName);
-            final Map<String, Long> prog = db.getProgressMapForSeries(seriesName);
-            final boolean isFav = db.isFavorite(buildFavItem(eps));
-
-            CatalogDb.Item target = (eps != null && !eps.isEmpty()) ? eps.get(0) : null;
+            final Map<String, CatalogDb.ProgressEntry> progInfo = db.getProgressInfoMapForSeries(seriesName);
+            final Map<String, Long> prog = new java.util.HashMap<>();
             boolean hasAnyProg = false;
-            if (eps != null && prog != null) {
-                for (CatalogDb.Item ep : eps) {
-                    Long p = prog.get(ep.url);
-                    if (p != null && p > 15000L) {
-                        target = ep;
-                        hasAnyProg = true;
-                    }
+            for (Map.Entry<String, CatalogDb.ProgressEntry> en : progInfo.entrySet()) {
+                CatalogDb.ProgressEntry pe = en.getValue();
+                if (pe != null) {
+                    prog.put(en.getKey(), pe.posMs);
+                    if (pe.completed || pe.posMs >= 5000L) hasAnyProg = true;
                 }
             }
-            final CatalogDb.Item chosen = target;
+            final boolean isFav = db.isFavorite(buildFavItem(eps));
+            final CatalogDb.Item chosen = db.resolveSeriesResumeEpisode(seriesName, eps, progInfo);
             final boolean fHasProg = hasAnyProg;
 
             runOnUiThread(() -> {
@@ -365,6 +353,7 @@ public class SeriesActivity extends AppCompatActivity {
                 renderSeriesMetaPills();
                 String gHint = !allEpisodes.isEmpty() ? allEpisodes.get(0).grp : "";
                 if (similarSection.getVisibility() != View.VISIBLE) loadSimilarSeriesAsync(gHint);
+                progressInfoMap = progInfo;
                 progressMap = prog;
                 resumeEpisode = chosen;
 
@@ -372,7 +361,16 @@ public class SeriesActivity extends AppCompatActivity {
                     String tag = (chosen.season > 0 && chosen.episode > 0)
                             ? String.format(Locale.US, "T%d E%d", chosen.season, chosen.episode)
                             : "EP. 1";
-                    btnResume.setText((fHasProg ? "▶   Continuar " : "▶   Assistir ") + tag);
+                    CatalogDb.ProgressEntry cPe = progInfo != null ? progInfo.get(chosen.url) : null;
+                    if (cPe == null && progInfo != null && chosen.season > 0 && chosen.episode > 0) {
+                        cPe = progInfo.get("S" + chosen.season + "E" + chosen.episode);
+                    }
+                    String verb;
+                    if (cPe != null && !cPe.completed && cPe.posMs >= 5000L) verb = "▶   Continuar ";
+                    else if (cPe != null && cPe.completed) verb = "▶   Rever ";
+                    else if (fHasProg) verb = "▶   Próximo ";
+                    else verb = "▶   Assistir ";
+                    btnResume.setText(verb + tag);
                 }
                 btnClear.setVisibility(fHasProg ? View.VISIBLE : View.GONE);
                 btnFav.setText(isFav ? "★   Na Minha Lista" : "+   Minha Lista");
@@ -398,7 +396,6 @@ public class SeriesActivity extends AppCompatActivity {
                     String sn = (it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
                     if (sn == null || sn.equalsIgnoreCase(seriesName)) continue;
                     if (ProfileManager.isKidsMode(this) && !KidsContentFilter.isAllowed(it)) continue;
-                    if (AdultContentFilter.isEnabled(this) && AdultContentFilter.isAdultItem(it)) continue;
                     sim.add(it);
                     if (sim.size() >= 10) break;
                 }
@@ -440,7 +437,6 @@ public class SeriesActivity extends AppCompatActivity {
                     paint.run();
                     card.setOnFocusChangeListener((v, has) -> {
                         paint.run();
-                        v.animate().cancel();
                         v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
                     });
                     if (isLast) {
@@ -494,7 +490,7 @@ public class SeriesActivity extends AppCompatActivity {
         TextView eye = new TextView(this);
         eye.setText("TEMPORADAS & EPISÓDIOS");
         eye.setTextColor(Color.parseColor("#E5B85C"));
-        eye.setTextSize(11f);
+        eye.setTextSize(10.5f);
         eye.setLetterSpacing(0.18f);
         eye.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         titleBox.addView(eye);
@@ -537,7 +533,6 @@ public class SeriesActivity extends AppCompatActivity {
 
         // --- COLUNA ESQUERDA: TEMPORADAS ---
         ScrollView sScroll = new ScrollView(this);
-        sScroll.setFocusable(false);
         sScroll.setVerticalScrollBarEnabled(false);
         sScroll.setClipChildren(false);
         sScroll.setClipToPadding(false);
@@ -551,7 +546,6 @@ public class SeriesActivity extends AppCompatActivity {
 
         // --- COLUNA DIREITA: EPISÓDIOS ---
         ScrollView epScroll = new ScrollView(this);
-        epScroll.setFocusable(false);
         epScroll.setVerticalScrollBarEnabled(false);
         epScroll.setClipChildren(false);
         epScroll.setClipToPadding(false);
@@ -597,9 +591,17 @@ public class SeriesActivity extends AppCompatActivity {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(12), dp(10), dp(18), dp(10));
 
-                Long saved = progressMap != null ? progressMap.get(ep.url) : null;
-                boolean watched = saved != null && saved >= 24L * 60L * 1000L;
-                boolean inProg = saved != null && saved > 15000L && !watched;
+                CatalogDb.ProgressEntry pe = null;
+                if (progressInfoMap != null) {
+                    pe = progressInfoMap.get(ep.url);
+                    if (pe == null && ep.season > 0 && ep.episode > 0) {
+                        pe = progressInfoMap.get("S" + ep.season + "E" + ep.episode);
+                    }
+                }
+                Long saved = pe != null ? Long.valueOf(pe.posMs) : (progressMap != null ? progressMap.get(ep.url) : null);
+                long epDur = pe != null ? pe.durMs : 0L;
+                boolean watched = (pe != null && pe.completed) || (saved != null && epDur > 60000L && CatalogDb.isCompletedProgress(saved, epDur));
+                boolean inProg = saved != null && saved >= 5000L && !watched;
 
                 // Miniatura 16:9 cinematográfica do episódio (capa do ep ou backdrop HD da série)
                 FrameLayout thumbWrap = new FrameLayout(this);
@@ -645,7 +647,7 @@ public class SeriesActivity extends AppCompatActivity {
                 TextView badge = new TextView(this);
                 badge.setText(String.format(Locale.US, "E%02d", epNum));
                 badge.setTextColor(Color.parseColor("#F4D58D"));
-                badge.setTextSize(11f);
+                badge.setTextSize(10.5f);
                 badge.setLetterSpacing(0.06f);
                 badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 badge.setPadding(dp(7), dp(2), dp(7), dp(2));
@@ -659,15 +661,16 @@ public class SeriesActivity extends AppCompatActivity {
                 blp.bottomMargin = dp(7);
                 thumbWrap.addView(badge, blp);
 
-                // Barra de progresso integrada na base da miniatura
-                if (saved != null && saved > 15000L) {
+                // Barra de progresso integrada na base da miniatura (proporcional à duração real dur_ms!)
+                if (watched || inProg) {
                     View barBg = new View(this);
                     barBg.setBackgroundColor(Color.parseColor("#38FFFFFF"));
                     thumbWrap.addView(barBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
 
                     View barFill = new View(this);
                     barFill.setBackgroundColor(Color.parseColor(watched ? "#4ADE80" : "#E5B85C"));
-                    float frac = watched ? 1f : Math.min(0.92f, Math.max(0.16f, saved / 2700000f));
+                    float rawFrac = (epDur > 0L && saved != null) ? ((float) saved / (float) epDur) : ((saved != null ? saved : 0L) / 2700000f);
+                    float frac = watched ? 1f : Math.min(0.95f, Math.max(0.08f, rawFrac));
                     thumbWrap.addView(barFill, new FrameLayout.LayoutParams(
                             Math.round(dp(152) * frac), dp(3), Gravity.BOTTOM | Gravity.START));
                 }
@@ -732,7 +735,6 @@ public class SeriesActivity extends AppCompatActivity {
                 paintEp.run();
                 epCard.setOnFocusChangeListener((v, has) -> {
                     paintEp.run();
-                    v.animate().cancel();
                     v.animate().scaleX(has ? 1.015f : 1f).scaleY(has ? 1.015f : 1f)
                             .setDuration(160L).setInterpolator(smoothInterp).start();
                 });
@@ -815,7 +817,6 @@ public class SeriesActivity extends AppCompatActivity {
 
         renderEps[0].run();
         dlg.setContentView(root);
-        if (isFinishing() || isDestroyed()) return;
         dlg.show();
         if (firstEpRef[0] != null) {
             final View ff = firstEpRef[0];
@@ -876,9 +877,20 @@ public class SeriesActivity extends AppCompatActivity {
         i.putExtra("group", ep.grp != null ? ep.grp : "");
         i.putExtra("logo", (ep.logo != null && !ep.logo.isEmpty()) ? ep.logo : seriesLogo);
         i.putExtra("series_name", seriesName);
-        if (progressMap != null && progressMap.containsKey(ep.url)) {
+        if (ep.season > 0) i.putExtra("season", ep.season);
+        if (ep.episode > 0) i.putExtra("episode", ep.episode);
+        CatalogDb.ProgressEntry pePlay = null;
+        if (progressInfoMap != null) {
+            pePlay = progressInfoMap.get(ep.url);
+            if (pePlay == null && ep.season > 0 && ep.episode > 0) {
+                pePlay = progressInfoMap.get("S" + ep.season + "E" + ep.episode);
+            }
+        }
+        if (pePlay != null && !pePlay.completed && pePlay.posMs >= 5000L) {
+            i.putExtra("start_ms", pePlay.posMs);
+        } else if (pePlay == null && progressMap != null && progressMap.containsKey(ep.url)) {
             Long pos = progressMap.get(ep.url);
-            if (pos != null && pos > 5000L) i.putExtra("start_ms", pos.longValue());
+            if (pos != null && pos >= 5000L) i.putExtra("start_ms", pos.longValue());
         }
         startActivity(i);
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
@@ -946,7 +958,6 @@ public class SeriesActivity extends AppCompatActivity {
         paint.run();
         tv.setOnFocusChangeListener((v, has) -> {
             paint.run();
-            tv.animate().cancel();
             tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
                     .setDuration(190L).setInterpolator(interp).start();
             if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 10f : 1f);
@@ -955,15 +966,10 @@ public class SeriesActivity extends AppCompatActivity {
     }
 
     private void styleSeasonPill(TextView tv, boolean selected, boolean focused) {
-        GradientDrawable g = (tv.getBackground() instanceof GradientDrawable) ? (GradientDrawable) tv.getBackground() : null;
-        if (g == null) {
-            g = new GradientDrawable();
-            g.setCornerRadius(dp(99));
-            tv.setBackground(g);
-        }
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(99));
         if (focused) {
             g.setColor(Color.parseColor("#FFFFFF"));
-            g.setStroke(0, Color.TRANSPARENT);
             tv.setTextColor(Color.parseColor("#05070C"));
         } else if (selected) {
             g.setColor(Color.parseColor("#30FFFFFF"));
@@ -974,15 +980,12 @@ public class SeriesActivity extends AppCompatActivity {
             g.setStroke(dp(1), Color.parseColor("#22FFFFFF"));
             tv.setTextColor(Color.parseColor("#94A3B8"));
         }
+        tv.setBackground(g);
     }
 
     private void styleEpRow(LinearLayout row, boolean focused) {
-        GradientDrawable g = (row.getBackground() instanceof GradientDrawable) ? (GradientDrawable) row.getBackground() : null;
-        if (g == null) {
-            g = new GradientDrawable();
-            g.setCornerRadius(dp(10));
-            row.setBackground(g);
-        }
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(10));
         if (focused) {
             g.setColor(Color.parseColor("#2AFFFFFF"));
             g.setStroke(dp(2), Color.parseColor("#F1F5F9"));

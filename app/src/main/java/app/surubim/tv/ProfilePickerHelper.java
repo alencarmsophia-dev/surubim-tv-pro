@@ -23,6 +23,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputFilter;
 import android.text.TextUtils;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -46,7 +47,10 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -65,6 +69,7 @@ public class ProfilePickerHelper {
     private static final String KEY_ITEMS = "items_logo_json";
     private static final String KEY_TS = "items_ts";
     private static final long SHOWCASE_TTL_MS = 12L * 60L * 60L * 1000L;
+    private static final int MAX_IMG_BYTES = 6 * 1024 * 1024;
     private static final String[] TMDB_KEYS = {
             "1924847c6443ccece618e3d11fd1157c",
             "2e4bd757fb3c9abfc765e99a37fd8cec",
@@ -130,7 +135,11 @@ public class ProfilePickerHelper {
     }
 
     public static class AvatarCrestView extends View {
-        private static final Map<String, Bitmap> AVATAR_BMP_CACHE = new HashMap<>();
+        private static final int COLOR_INITIAL_TEXT = Color.parseColor("#F7F9FC");
+        private static final int AVATAR_TARGET_PX = 256;
+        private static final LruCache<String, Bitmap> AVATAR_BMP_CACHE = new LruCache<>(8);
+        private static final Set<String> AVATAR_IN_FLIGHT =
+                Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
         private String colorKey;
         private String initial;
         private String avatarId;
@@ -156,6 +165,7 @@ public class ProfilePickerHelper {
             arcPaint.setStrokeCap(Paint.Cap.ROUND);
             textPaint.setTextAlign(Paint.Align.CENTER);
             textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            preloadAvatarForView(ctx, this.avatarId, this);
         }
 
         public void update(String colorKey, String name) {
@@ -166,6 +176,7 @@ public class ProfilePickerHelper {
             this.colorKey = colorKey != null ? colorKey : "gold";
             this.initial = extractInitial(name);
             this.avatarId = avatarId != null ? avatarId : "";
+            preloadAvatarForView(getContext(), this.avatarId, this);
             invalidate();
         }
 
@@ -179,22 +190,70 @@ public class ProfilePickerHelper {
             return 0;
         }
 
-        private static Bitmap getAvatarBitmap(Context ctx, String id) {
-            int resId = avatarResId(id);
-            if (resId == 0 || ctx == null) return null;
-            synchronized (AVATAR_BMP_CACHE) {
-                Bitmap b = AVATAR_BMP_CACHE.get(id);
-                if (b != null && !b.isRecycled()) return b;
+        private static Bitmap decodeAvatarSampled(Context appCtx, int resId) {
+            try {
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeResource(appCtx.getResources(), resId, bounds);
+                int sample = 1;
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    while ((bounds.outWidth / sample) > AVATAR_TARGET_PX
+                            || (bounds.outHeight / sample) > AVATAR_TARGET_PX) {
+                        sample *= 2;
+                    }
+                }
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
+                opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                return BitmapFactory.decodeResource(appCtx.getResources(), resId, opts);
+            } catch (OutOfMemoryError oom) {
+                AVATAR_BMP_CACHE.evictAll();
                 try {
-                    BitmapFactory.Options opts = new BitmapFactory.Options();
-                    opts.inPreferredConfig = Bitmap.Config.RGB_565;
-                    b = BitmapFactory.decodeResource(ctx.getResources(), resId, opts);
-                    if (b != null) AVATAR_BMP_CACHE.put(id, b);
-                    return b;
+                    BitmapFactory.Options fallback = new BitmapFactory.Options();
+                    fallback.inSampleSize = 4;
+                    fallback.inPreferredConfig = Bitmap.Config.RGB_565;
+                    return BitmapFactory.decodeResource(appCtx.getResources(), resId, fallback);
                 } catch (Throwable ignored) {
                     return null;
                 }
+            } catch (Throwable ignored) {
+                return null;
             }
+        }
+
+        private static void preloadAvatarForView(Context ctx, final String id, final View targetView) {
+            final int resId = avatarResId(id);
+            if (resId == 0 || ctx == null) return;
+            Bitmap cached = AVATAR_BMP_CACHE.get(id);
+            if (cached != null && !cached.isRecycled()) return;
+            final Context appCtx = ctx.getApplicationContext();
+            if (!AVATAR_IN_FLIGHT.add(id)) {
+                if (targetView != null) {
+                    targetView.postDelayed(targetView::invalidate, 120L);
+                }
+                return;
+            }
+            AppExecutors.io(() -> {
+                try {
+                    Bitmap b = decodeAvatarSampled(appCtx, resId);
+                    if (b != null) {
+                        AVATAR_BMP_CACHE.put(id, b);
+                    }
+                } finally {
+                    AVATAR_IN_FLIGHT.remove(id);
+                }
+                if (targetView != null) {
+                    targetView.postInvalidate();
+                }
+            });
+        }
+
+        private static Bitmap getAvatarBitmapCached(Context ctx, String id, View targetView) {
+            if (id == null || id.isEmpty()) return null;
+            Bitmap b = AVATAR_BMP_CACHE.get(id);
+            if (b != null && !b.isRecycled()) return b;
+            preloadAvatarForView(ctx, id, targetView);
+            return null;
         }
 
         private static String extractInitial(String name) {
@@ -232,7 +291,7 @@ public class ProfilePickerHelper {
             float stroke = Math.max(2f, r * 0.055f);
             ensureShaders(w, h, cx, cy, r, mainC, lightC, darkC);
 
-            Bitmap avBmp = getAvatarBitmap(getContext(), avatarId);
+            Bitmap avBmp = getAvatarBitmapCached(getContext(), avatarId, this);
             if (avBmp != null && !avBmp.isRecycled()) {
                 float imgR = r - stroke * 0.5f;
                 clipPath.reset();
@@ -264,7 +323,7 @@ public class ProfilePickerHelper {
             canvas.drawArc(oval, 128f, 104f, false, arcPaint);
 
             textPaint.setTextSize(r * 0.88f);
-            textPaint.setColor(Color.parseColor("#F7F9FC"));
+            textPaint.setColor(COLOR_INITIAL_TEXT);
             Paint.FontMetrics fm = textPaint.getFontMetrics();
             float ty = cy - (fm.ascent + fm.descent) * 0.5f;
             canvas.drawText(initial, cx, ty, textPaint);
@@ -335,6 +394,7 @@ public class ProfilePickerHelper {
         warmupDone = false;
 
         AppExecutors.io(() -> {
+            boolean loadedOk = false;
             try {
                 List<ShowcaseItem> items = readCachedShowcase(appCtx);
                 boolean stale = isShowcaseCacheStale(appCtx);
@@ -356,12 +416,17 @@ public class ProfilePickerHelper {
                             preloadedFirstBmp = bmp;
                             preloadedFirstLogo = logoBmp;
                             preloadedFirstItem = cand;
+                            loadedOk = true;
                             break;
                         }
                     }
+                    if (!loadedOk) loadedOk = !cachedItemsMem.isEmpty();
                 }
             } catch (Exception ignored) {
             } finally {
+                if (!loadedOk) {
+                    warmupStarted = false;
+                }
                 warmupDone = true;
                 notifyReadyWaiters();
             }
@@ -369,8 +434,8 @@ public class ProfilePickerHelper {
     }
 
     public static void waitUntilBannerReady(final Activity act, final long maxWaitMs, final Runnable onReady) {
-        if (onReady == null) return;
-        if (warmupDone || (preloadedFirstBmp != null && !preloadedFirstBmp.isRecycled())) {
+        if (onReady == null || act == null || act.isFinishing() || act.isDestroyed()) return;
+        if ((warmupDone && !cachedItemsMem.isEmpty()) || (preloadedFirstBmp != null && !preloadedFirstBmp.isRecycled())) {
             onReady.run();
             return;
         }
@@ -381,6 +446,7 @@ public class ProfilePickerHelper {
             if (fired[0]) return;
             fired[0] = true;
             h.removeCallbacksAndMessages(null);
+            if (act.isFinishing() || act.isDestroyed()) return;
             onReady.run();
         };
         synchronized (readyWaiters) {
@@ -438,46 +504,59 @@ public class ProfilePickerHelper {
         return out;
     }
 
-    private static String fetchTmdbLogoUrl(String key, String mediaType, int tmdbId) {
+    private static String fetchTmdbLogoUrl(String preferredKey, String mediaType, int tmdbId) {
         if (tmdbId <= 0) return "";
-        HttpURLConnection c = null;
-        try {
-            String path = "tv".equals(mediaType) ? "tv" : "movie";
-            URL u = new URL("https://api.themoviedb.org/3/" + path + "/" + tmdbId
-                    + "/images?include_image_language=pt-BR,en,null&api_key=" + key);
-            c = (HttpURLConnection) u.openConnection();
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(9000);
-            c.setRequestProperty("Accept", "application/json");
-            if (c.getResponseCode() != 200) return "";
-            BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream()));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) sb.append(line);
-            br.close();
-            JSONObject j = new JSONObject(sb.toString());
-            JSONArray logos = j.optJSONArray("logos");
-            if (logos == null || logos.length() == 0) return "";
-            String bestPt = "", bestEn = "", bestAny = "";
-            for (int i = 0; i < logos.length(); i++) {
-                JSONObject lo = logos.optJSONObject(i);
-                if (lo == null) continue;
-                String fp = lo.optString("file_path", "");
-                if (fp == null || fp.isEmpty() || fp.endsWith(".svg")) continue;
-                String lang = lo.optString("iso_639_1", "");
-                String country = lo.isNull("iso_3166_1") ? "" : lo.optString("iso_3166_1", "");
-                if ("pt".equals(lang) && "PT".equalsIgnoreCase(country)) continue;
-                if ("pt".equals(lang) && bestPt.isEmpty()) bestPt = fp;
-                else if ("en".equals(lang) && bestEn.isEmpty()) bestEn = fp;
-                else if (bestAny.isEmpty()) bestAny = fp;
-            }
-            String chosen = !bestPt.isEmpty() ? bestPt : (!bestEn.isEmpty() ? bestEn : bestAny);
-            return chosen.isEmpty() ? "" : ("https://image.tmdb.org/t/p/w500" + chosen);
-        } catch (Exception ignored) {
-            return "";
-        } finally {
-            if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+        String path = "tv".equals(mediaType) ? "tv" : "movie";
+        List<String> keysToTry = new ArrayList<>(TMDB_KEYS.length);
+        if (preferredKey != null && !preferredKey.isEmpty()) keysToTry.add(preferredKey);
+        for (String k : TMDB_KEYS) {
+            if (!keysToTry.contains(k)) keysToTry.add(k);
         }
+        for (String key : keysToTry) {
+            HttpURLConnection c = null;
+            try {
+                URL u = new URL("https://api.themoviedb.org/3/" + path + "/" + tmdbId
+                        + "/images?include_image_language=pt-BR,en,null&api_key=" + key);
+                c = (HttpURLConnection) u.openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(9000);
+                c.setRequestProperty("Accept", "application/json");
+                int code = c.getResponseCode();
+                if (code == 429 || (code >= 500 && code < 600)) {
+                    try { Thread.sleep(250L); } catch (InterruptedException ignored) {}
+                    continue;
+                }
+                if (code != 200) return "";
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONObject j = new JSONObject(sb.toString());
+                JSONArray logos = j.optJSONArray("logos");
+                if (logos == null || logos.length() == 0) return "";
+                String bestPt = "", bestEn = "", bestAny = "";
+                for (int i = 0; i < logos.length(); i++) {
+                    JSONObject lo = logos.optJSONObject(i);
+                    if (lo == null) continue;
+                    String fp = lo.optString("file_path", "");
+                    if (fp == null || fp.isEmpty() || fp.endsWith(".svg")) continue;
+                    String lang = lo.optString("iso_639_1", "");
+                    String country = lo.isNull("iso_3166_1") ? "" : lo.optString("iso_3166_1", "");
+                    if ("pt".equals(lang) && "PT".equalsIgnoreCase(country)) continue;
+                    if ("pt".equals(lang) && bestPt.isEmpty()) bestPt = fp;
+                    else if ("en".equals(lang) && bestEn.isEmpty()) bestEn = fp;
+                    else if (bestAny.isEmpty()) bestAny = fp;
+                }
+                String chosen = !bestPt.isEmpty() ? bestPt : (!bestEn.isEmpty() ? bestEn : bestAny);
+                return chosen.isEmpty() ? "" : ("https://image.tmdb.org/t/p/w500" + chosen);
+            } catch (Exception ignored) {
+                return "";
+            } finally {
+                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+        return "";
     }
 
     private static List<ShowcaseItem> fetchRandomReleasedFromTmdb(Context ctx) {
@@ -500,13 +579,18 @@ public class ProfilePickerHelper {
                     c.setConnectTimeout(8000);
                     c.setReadTimeout(9000);
                     c.setRequestProperty("Accept", "application/json");
-                    if (c.getResponseCode() == 200) {
+                    int code = c.getResponseCode();
+                    if (code == 429 || (code >= 500 && code < 600)) {
+                        try { Thread.sleep(350L); } catch (InterruptedException ignored) {}
+                        break;
+                    }
+                    if (code == 200) {
                         workingKey = key;
-                        BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream()));
                         StringBuilder sb = new StringBuilder();
-                        String line;
-                        while ((line = br.readLine()) != null) sb.append(line);
-                        br.close();
+                        try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = br.readLine()) != null) sb.append(line);
+                        }
                         JSONObject json = new JSONObject(sb.toString());
                         JSONArray res = json.optJSONArray("results");
                         if (res != null) {
@@ -586,10 +670,15 @@ public class ProfilePickerHelper {
             c.setReadTimeout(9000);
             if (c.getResponseCode() != 200) return null;
             java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream(32768);
+            int total = 0;
             try (InputStream is = c.getInputStream()) {
                 byte[] buf = new byte[16384];
                 int n;
-                while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+                while ((n = is.read(buf)) > 0) {
+                    total += n;
+                    if (total > MAX_IMG_BYTES) return null;
+                    baos.write(buf, 0, n);
+                }
             }
             byte[] data = baos.toByteArray();
             BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -597,10 +686,21 @@ public class ProfilePickerHelper {
             BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
             int sample = 1;
             while (bounds.outWidth > 0 && ((bounds.outWidth / sample) > 1280 || (bounds.outHeight / sample) > 720)) sample *= 2;
-            BitmapFactory.Options opts = new BitmapFactory.Options();
-            opts.inSampleSize = sample;
-            opts.inPreferredConfig = cfg;
-            return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+            try {
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
+                opts.inPreferredConfig = cfg;
+                return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+            } catch (OutOfMemoryError oom) {
+                try {
+                    BitmapFactory.Options fallback = new BitmapFactory.Options();
+                    fallback.inSampleSize = Math.max(2, sample * 2);
+                    fallback.inPreferredConfig = Bitmap.Config.RGB_565;
+                    return BitmapFactory.decodeByteArray(data, 0, data.length, fallback);
+                } catch (Throwable ignored2) {
+                    return null;
+                }
+            }
         } catch (Throwable ignored) {
             return null;
         } finally {
@@ -776,6 +876,8 @@ public class ProfilePickerHelper {
         final boolean[] useA = { true };
         final boolean[] panDir = { true };
         final Runnable[] cycleTask = new Runnable[1];
+        final ObjectAnimator[] activeFadeIn = { null };
+        final ObjectAnimator[] activeFadeOut = { null };
 
         final SlideApplyCallback applySlide = (bgBmp, logoBmp, it) -> {
             if (!alive[0] || !dlg.isShowing() || bgBmp == null) return;
@@ -800,8 +902,11 @@ public class ProfilePickerHelper {
             spotBox.bringToFront();
             rail.bringToFront();
 
+            if (activeFadeIn[0] != null) { activeFadeIn[0].cancel(); activeFadeIn[0] = null; }
+            if (activeFadeOut[0] != null) { activeFadeOut[0].cancel(); activeFadeOut[0] = null; }
             ObjectAnimator fadeIn = ObjectAnimator.ofFloat(inView, "alpha", 0f, 0.92f);
             fadeIn.setDuration(1400L);
+            activeFadeIn[0] = fadeIn;
             fadeIn.start();
             // Movimento cinematográfico bem lento e suave (pan horizontal + zoom leve em 12s)
             inView.animate()
@@ -814,6 +919,7 @@ public class ProfilePickerHelper {
 
             ObjectAnimator fadeOut = ObjectAnimator.ofFloat(outView, "alpha", outView.getAlpha(), 0f);
             fadeOut.setDuration(1400L);
+            activeFadeOut[0] = fadeOut;
             fadeOut.start();
 
             if (it != null) {
@@ -861,6 +967,10 @@ public class ProfilePickerHelper {
         final List<android.animation.ValueAnimator> allAuraPulses = new ArrayList<>();
         final Runnable[] renderRef = new Runnable[1];
         renderRef[0] = () -> {
+            for (android.animation.ValueAnimator va : allAuraPulses) {
+                try { va.cancel(); } catch (Exception ignored) {}
+            }
+            allAuraPulses.clear();
             profilesCol.removeAllViews();
             List<ProfileManager.Profile> curList = ProfileManager.getDisplayProfiles(act);
             View firstAvatarFocus = null;
@@ -1017,6 +1127,8 @@ public class ProfilePickerHelper {
         dlg.setOnDismissListener(d -> {
             alive[0] = false;
             slideHandler.removeCallbacksAndMessages(null);
+            if (activeFadeIn[0] != null) { activeFadeIn[0].cancel(); activeFadeIn[0] = null; }
+            if (activeFadeOut[0] != null) { activeFadeOut[0].cancel(); activeFadeOut[0] = null; }
             imgA.animate().cancel();
             imgB.animate().cancel();
             spotBox.animate().cancel();
@@ -1098,6 +1210,7 @@ public class ProfilePickerHelper {
     }
 
     private static void showEditProfileDialog(final Activity act, final ProfileManager.Profile pr, final Runnable onSaved) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         final Dialog ed = new Dialog(act);
         ed.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
@@ -1269,6 +1382,7 @@ public class ProfilePickerHelper {
 
         ed.setContentView(box);
         if (ed.getWindow() != null) ed.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        if (act.isFinishing() || act.isDestroyed()) return;
         ed.show();
     }
 
@@ -1329,102 +1443,11 @@ public class ProfilePickerHelper {
     }
 
 
-    private static class MiniGoldSView extends View {
-        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Path path = new android.graphics.Path();
-        private final int accentColor;
-        private final int lightColor;
-
-        MiniGoldSView(Context ctx, String colorKey) {
-            super(ctx);
-            this.accentColor = ProfileManager.primaryColor(colorKey);
-            this.lightColor = ProfileManager.accentLightColor(colorKey);
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas c) {
-            int w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float s = Math.min(w, h) / 100f;
-            float ox = (w - 100f * s) / 2f;
-            float oy = (h - 100f * s) / 2f;
-            c.save();
-            c.translate(ox, oy);
-            c.scale(s, s);
-            paint.setStyle(android.graphics.Paint.Style.FILL);
-            paint.setShader(new android.graphics.LinearGradient(
-                    15f, 8f, 85f, 92f, lightColor, accentColor, android.graphics.Shader.TileMode.CLAMP));
-            path.reset();
-            // Stylized geometric Surubim S mark (3 sleek diagonal ribbons)
-            path.moveTo(22f, 20f); path.lineTo(78f, 20f); path.lineTo(68f, 34f); path.lineTo(12f, 34f); path.close();
-            path.moveTo(20f, 43f); path.lineTo(80f, 43f); path.lineTo(70f, 57f); path.lineTo(10f, 57f); path.close();
-            path.moveTo(22f, 66f); path.lineTo(78f, 66f); path.lineTo(68f, 80f); path.lineTo(12f, 80f); path.close();
-            c.drawPath(path, paint);
-            paint.setShader(null);
-            c.restore();
-        }
-    }
-
     private static void showSwitchOverlayAndRun(final Activity act, final ProfileManager.Profile target, final Runnable onSelected, final boolean forceOverlay) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) {
-            ProfileManager.switchToProfile(act, target.id, onSelected);
-            return;
-        }
-        String curPid = ProfileManager.getActiveProfileId(act);
-        if (!forceOverlay && curPid != null && curPid.equals(target.id)) {
-            ProfileManager.switchToProfile(act, target.id, onSelected);
-            return;
-        }
-        final Dialog overlay = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        overlay.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        overlay.setCancelable(false);
-
-        FrameLayout bg = new FrameLayout(act);
-        bg.setBackgroundColor(Color.parseColor("#F206080D"));
-
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-
-        MiniGoldSView sView = new MiniGoldSView(act, target.color);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(act, 84), dp(act, 84));
-        box.addView(sView, slp);
-
-        bg.addView(box, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        overlay.setContentView(bg);
-        if (overlay.getWindow() != null) {
-            overlay.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            overlay.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        }
-        try { overlay.show(); } catch (Exception ignored) {}
-
-        bg.setAlpha(0f);
-        bg.animate().alpha(1f).setDuration(140).start();
-        sView.setAlpha(0.75f);
-        sView.setScaleX(0.92f);
-        sView.setScaleY(0.92f);
-        sView.animate().alpha(1f).scaleX(1.12f).scaleY(1.12f).setDuration(290)
-                .withEndAction(() -> sView.animate().alpha(0.88f).scaleX(1.0f).scaleY(1.0f).setDuration(270).start())
-                .start();
-
-        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
-        h.postDelayed(() -> {
-            if (!act.isFinishing() && !act.isDestroyed()) {
-                ProfileManager.switchToProfile(act, target.id, onSelected);
-            }
-        }, 140L);
-        h.postDelayed(() -> {
-            try {
-                if (overlay.isShowing()) {
-                    bg.animate().alpha(0f).setDuration(160).withEndAction(() -> {
-                        try { if (overlay.isShowing()) overlay.dismiss(); } catch (Exception ignored) {}
-                    }).start();
-                }
-            } catch (Exception ignored) {}
-        }, 620L);
+        // Transição direta e limpa sem overlay duplicado de 3 listras:
+        // a própria Home já exibe o carregamento oficial único ("Preparando seu cinema...").
+        ProfileManager.switchToProfile(act, target.id, onSelected);
     }
-
 
     /**
      * Aura luminosa radial multicamada na cor do perfil (substitui a borda branca com acabamento cinema).
