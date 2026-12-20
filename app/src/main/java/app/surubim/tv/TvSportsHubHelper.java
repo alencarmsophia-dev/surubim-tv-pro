@@ -248,8 +248,8 @@ public class TvSportsHubHelper {
         final String[] selectedLeagueKey = {"__ALL__"};
         final String[] searchQuery = {""};
         final boolean[] destroyed = {false};
-        final Runnable[] pendingDaySwitch = {null};
-        final Runnable[] pendingLeagueSwitch = {null};
+        final View[] activeLeagueRowRef = {null};
+        final View[] firstLeagueRowRef = {null};
 
         dlg.setOnDismissListener(d0 -> {
             destroyed[0] = true;
@@ -349,7 +349,11 @@ public class TvSportsHubHelper {
         topBar.addView(titleStack, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         // Botao Buscar jogos (topo direito)
+        final int searchBtnId = View.generateViewId();
         final LinearLayout btnSearch = new LinearLayout(act);
+        btnSearch.setId(searchBtnId);
+        btnSearch.setNextFocusUpId(searchBtnId);
+        btnSearch.setNextFocusRightId(searchBtnId);
         btnSearch.setOrientation(LinearLayout.HORIZONTAL);
         btnSearch.setGravity(Gravity.CENTER_VERTICAL);
         btnSearch.setPadding(dp(d, 16), dp(d, 9), dp(d, 18), dp(d, 9));
@@ -492,7 +496,48 @@ public class TvSportsHubHelper {
         rightPanel.addView(listFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         final RecyclerView rvMatches = new RecyclerView(act);
-        rvMatches.setLayoutManager(new LinearLayoutManager(act, LinearLayoutManager.VERTICAL, false));
+        rvMatches.setLayoutManager(new LinearLayoutManager(act, LinearLayoutManager.VERTICAL, false) {
+            @Override
+            public View onInterceptFocusSearch(@NonNull View focused, int direction) {
+                View itemRoot = findContainingItemView(focused);
+                int pos = itemRoot != null ? getPosition(itemRoot) : RecyclerView.NO_POSITION;
+                int cnt = getItemCount();
+                if (pos == RecyclerView.NO_POSITION || cnt <= 0) {
+                    return super.onInterceptFocusSearch(focused, direction);
+                }
+                if (direction == View.FOCUS_RIGHT) {
+                    return focused; // Trava borda direita
+                }
+                if (direction == View.FOCUS_LEFT) {
+                    if (activeLeagueRowRef[0] != null) return activeLeagueRowRef[0];
+                    if (firstLeagueRowRef[0] != null) return firstLeagueRowRef[0];
+                    return focused;
+                }
+                if (direction == View.FOCUS_DOWN) {
+                    if (pos >= cnt - 1) return focused; // Trava ultimo jogo
+                    View nextItem = findViewByPosition(pos + 1);
+                    if (nextItem != null) {
+                        View btn = nextItem.findViewWithTag("channel_btn");
+                        if (btn != null) return btn;
+                    }
+                    scrollToPosition(pos + 1);
+                    return focused;
+                }
+                if (direction == View.FOCUS_UP) {
+                    if (pos == 0) {
+                        return dayViews[selectedDayIdx[0]];
+                    }
+                    View prevItem = findViewByPosition(pos - 1);
+                    if (prevItem != null) {
+                        View btn = prevItem.findViewWithTag("channel_btn");
+                        if (btn != null) return btn;
+                    }
+                    scrollToPosition(pos - 1);
+                    return focused;
+                }
+                return super.onInterceptFocusSearch(focused, direction);
+            }
+        });
         rvMatches.setHasFixedSize(true);
         rvMatches.setItemViewCacheSize(6);
         rvMatches.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -561,17 +606,26 @@ public class TvSportsHubHelper {
             }
         };
 
-        // Monta os 7 botoes de data
+        final int[] dayIds = new int[7];
+        for (int i = 0; i < 7; i++) dayIds[i] = View.generateViewId();
+        btnSearch.setNextFocusLeftId(dayIds[6]);
+        btnSearch.setNextFocusDownId(dayIds[0]);
+
+        // Monta os 7 botoes de data (selecao SOMENTE ao clicar OK!)
         for (int i = 0; i < 7; i++) {
             final int dayIdx = i;
             final TvSportsGuideHelper.DaySlot slot = daySlots.get(i);
 
             LinearLayout dayCard = new LinearLayout(act);
+            dayCard.setId(dayIds[i]);
             dayCard.setOrientation(LinearLayout.VERTICAL);
             dayCard.setGravity(Gravity.CENTER_HORIZONTAL);
             dayCard.setFocusable(true);
             dayCard.setClickable(true);
             disableDefaultHighlight(dayCard);
+            dayCard.setNextFocusUpId(searchBtnId);
+            dayCard.setNextFocusLeftId(i == 0 ? dayIds[0] : dayIds[i - 1]);
+            dayCard.setNextFocusRightId(i == 6 ? searchBtnId : dayIds[i + 1]);
 
             GradientDrawable bg = makeRoundBg(i == 0 ? C_DAY_SEL : C_DAY_IDLE, dp(d, 10), dp(d, 1), C_DAY_STROKE);
             dayCard.setBackground(bg);
@@ -611,33 +665,16 @@ public class TvSportsHubHelper {
             dayNumTexts[i] = tvNum;
             dayBgs[i] = bg;
 
-            dayCard.setOnFocusChangeListener((v, has) -> {
-                updateDayStripVisuals.run();
-                if (has && (selectedDayIdx[0] != dayIdx || !searchQuery[0].isEmpty())) {
-                    if (pendingDaySwitch[0] != null) h.removeCallbacks(pendingDaySwitch[0]);
-                    pendingDaySwitch[0] = () -> {
-                        if (destroyed[0]) return;
-                        if (!searchQuery[0].isEmpty()) {
-                            searchQuery[0] = "";
-                            tvSearchLabel.setText("Buscar jogos");
-                        }
-                        selectedDayIdx[0] = dayIdx;
-                        selectedLeagueKey[0] = "__ALL__";
-                        updateDayStripVisuals.run();
-                        if (renderAllRef[0] != null) renderAllRef[0].run();
-                    };
-                    h.postDelayed(pendingDaySwitch[0], 110L);
-                }
-            });
+            dayCard.setOnFocusChangeListener((v, has) -> updateDayStripVisuals.run());
 
             dayCard.setOnClickListener(v -> {
-                if (pendingDaySwitch[0] != null) h.removeCallbacks(pendingDaySwitch[0]);
                 if (!searchQuery[0].isEmpty()) {
                     searchQuery[0] = "";
                     tvSearchLabel.setText("Buscar jogos");
                 }
                 selectedDayIdx[0] = dayIdx;
                 selectedLeagueKey[0] = "__ALL__";
+                btnSearch.setNextFocusDownId(dayIds[dayIdx]);
                 updateDayStripVisuals.run();
                 if (renderAllRef[0] != null) renderAllRef[0].run();
             });
@@ -662,7 +699,7 @@ public class TvSportsHubHelper {
             int liveCount = 0;
             for (TvSportsGuideHelper.Match m : dayPool) {
                 if (TvSportsGuideHelper.isEnded(m)) continue;
-                String lgKey = normalizeText(m.league);
+                String lgKey = normalizeLeagueKey(m.league);
                 if ("__ALL__".equals(selectedLeagueKey[0]) || selectedLeagueKey[0].equals(lgKey)) {
                     visible.add(m);
                     if (TvSportsGuideHelper.isLive(m)) liveCount++;
@@ -786,7 +823,7 @@ public class TvSportsHubHelper {
             for (TvSportsGuideHelper.Match m : dayPool) {
                 if (TvSportsGuideHelper.isEnded(m)) continue;
                 String lgName = (m.league != null && !m.league.trim().isEmpty()) ? m.league.trim() : "Esportes";
-                String k = normalizeText(lgName);
+                String k = normalizeLeagueKey(lgName);
                 Integer prev = counts.get(k);
                 counts.put(k, prev == null ? 1 : prev + 1);
                 if (TvSportsGuideHelper.isLive(m)) {
@@ -829,6 +866,8 @@ public class TvSportsHubHelper {
             if (!keyStillExists) selectedLeagueKey[0] = "__ALL__";
 
             leagueListCol.removeAllViews();
+            activeLeagueRowRef[0] = null;
+            firstLeagueRowRef[0] = null;
             final List<LinearLayout> leagueRows = new ArrayList<>(buckets.size());
             final List<GradientDrawable> leagueBgs = new ArrayList<>(buckets.size());
             final List<String> leagueKeys = new ArrayList<>(buckets.size());
@@ -865,8 +904,8 @@ public class TvSportsHubHelper {
                     ialp.rightMargin = dp(d, 11);
                     row.addView(ivAll, ialp);
                 } else {
-                    View icon = makeCrestBadge(act, d, lb.logo, lb.label, 22);
-                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(d, 22), dp(d, 22));
+                    View icon = makeCrestBadge(act, d, lb.logo, lb.label, 24);
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(d, 24), dp(d, 24));
                     ilp.rightMargin = dp(d, 10);
                     row.addView(icon, ilp);
                 }
@@ -891,26 +930,38 @@ public class TvSportsHubHelper {
                 leagueBgs.add(rbg);
                 leagueKeys.add(lb.key);
 
-                row.setOnFocusChangeListener((v, has) -> {
-                    updateLeagueVisuals.run();
-                    if (has && !selectedLeagueKey[0].equals(lb.key)) {
-                        if (pendingLeagueSwitch[0] != null) h.removeCallbacks(pendingLeagueSwitch[0]);
-                        pendingLeagueSwitch[0] = () -> {
-                            if (destroyed[0]) return;
-                            selectedLeagueKey[0] = lb.key;
-                            updateLeagueVisuals.run();
-                            renderMatchesOnly.run();
-                        };
-                        h.postDelayed(pendingLeagueSwitch[0], 110L);
+                final int rowId = View.generateViewId();
+                row.setId(rowId);
+                row.setNextFocusLeftId(rowId);
+                if (i == 0) {
+                    firstLeagueRowRef[0] = row;
+                    row.setNextFocusUpId(dayIds[selectedDayIdx[0]]);
+                    for (int di = 0; di < 7; di++) dayViews[di].setNextFocusDownId(rowId);
+                }
+                if (isSel) activeLeagueRowRef[0] = row;
+
+                row.setOnFocusChangeListener((v, has) -> updateLeagueVisuals.run());
+
+                row.setOnKeyListener((v, keyCode, event) -> {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                            RecyclerView.ViewHolder vh = rvMatches.findViewHolderForAdapterPosition(0);
+                            if (vh instanceof MatchRowAdapter.VH) {
+                                ((MatchRowAdapter.VH) vh).btnChannel.requestFocus();
+                                return true;
+                            }
+                        } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && v == leagueRows.get(leagueRows.size() - 1)) {
+                            return true; // Trava ultimo campeonato
+                        }
                     }
+                    return false;
                 });
 
                 row.setOnClickListener(v -> {
-                    if (pendingLeagueSwitch[0] != null) h.removeCallbacks(pendingLeagueSwitch[0]);
                     selectedLeagueKey[0] = lb.key;
+                    activeLeagueRowRef[0] = row;
                     updateLeagueVisuals.run();
                     renderMatchesOnly.run();
-                    // Move o foco direto para o 1o botao de canal da lista filtrada
                     rvMatches.post(() -> {
                         RecyclerView.ViewHolder vh = rvMatches.findViewHolderForAdapterPosition(0);
                         if (vh instanceof MatchRowAdapter.VH) {
@@ -1221,19 +1272,19 @@ public class TvSportsHubHelper {
             matchupRow.setGravity(Gravity.CENTER_VERTICAL);
 
             FrameLayout homeBox = new FrameLayout(act);
-            homeBox.setBackground(makeCircleBg(C_CREST_BG, dp(d, 1), 0x20FFFFFF));
+            homeBox.setBackground(null);
             ImageView ivHome = new ImageView(act);
             ivHome.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            ivHome.setPadding(dp(d, 2), dp(d, 2), dp(d, 2), dp(d, 2));
             homeBox.addView(ivHome, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             TextView tvHomeMono = new TextView(act);
             tvHomeMono.setTextColor(0xFFD0D9E6);
-            tvHomeMono.setTextSize(8.5f);
+            tvHomeMono.setTextSize(10f);
             tvHomeMono.setTypeface(TF_BOLD);
             tvHomeMono.setGravity(Gravity.CENTER);
+            tvHomeMono.setBackground(makeRoundBg(C_CREST_BG, dp(d, 6), dp(d, 1), 0x1EFFFFFF));
             homeBox.addView(tvHomeMono, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(d, 24), dp(d, 24));
-            hlp.rightMargin = dp(d, 8);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(d, 34), dp(d, 34));
+            hlp.rightMargin = dp(d, 10);
             matchupRow.addView(homeBox, hlp);
 
             TextView tvTitle = new TextView(act);
@@ -1246,19 +1297,19 @@ public class TvSportsHubHelper {
             matchupRow.addView(tvTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             FrameLayout awayBox = new FrameLayout(act);
-            awayBox.setBackground(makeCircleBg(C_CREST_BG, dp(d, 1), 0x20FFFFFF));
+            awayBox.setBackground(null);
             ImageView ivAway = new ImageView(act);
             ivAway.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            ivAway.setPadding(dp(d, 2), dp(d, 2), dp(d, 2), dp(d, 2));
             awayBox.addView(ivAway, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             TextView tvAwayMono = new TextView(act);
             tvAwayMono.setTextColor(0xFFD0D9E6);
-            tvAwayMono.setTextSize(8.5f);
+            tvAwayMono.setTextSize(10f);
             tvAwayMono.setTypeface(TF_BOLD);
             tvAwayMono.setGravity(Gravity.CENTER);
+            tvAwayMono.setBackground(makeRoundBg(C_CREST_BG, dp(d, 6), dp(d, 1), 0x1EFFFFFF));
             awayBox.addView(tvAwayMono, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(d, 24), dp(d, 24));
-            alp.leftMargin = dp(d, 8);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(d, 34), dp(d, 34));
+            alp.leftMargin = dp(d, 10);
             matchupRow.addView(awayBox, alp);
 
             midCol.addView(matchupRow);
@@ -1268,7 +1319,7 @@ public class TvSportsHubHelper {
             tvSub.setTextSize(11.5f);
             tvSub.setMaxLines(1);
             tvSub.setEllipsize(TextUtils.TruncateAt.END);
-            tvSub.setPadding(dp(d, 32), dp(d, 2), 0, 0);
+            tvSub.setPadding(dp(d, 44), dp(d, 2), 0, 0);
             midCol.addView(tvSub);
 
             LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1281,6 +1332,7 @@ public class TvSportsHubHelper {
             rightWrap.setGravity(Gravity.CENTER_VERTICAL);
 
             LinearLayout btnChannel = new LinearLayout(act);
+            btnChannel.setTag("channel_btn");
             btnChannel.setOrientation(LinearLayout.HORIZONTAL);
             btnChannel.setGravity(Gravity.CENTER);
             btnChannel.setFocusable(true);
@@ -1563,7 +1615,7 @@ public class TvSportsHubHelper {
                     if (found.size() >= 18) break;
                 }
 
-                // Fallback por time somente se nenhum canal oficial da lista foi encontrado
+                // Fallback 1: busca por nome dos times (inclusive em CANAIS | JOGOS DO DIA)
                 if (found.isEmpty() && !fallbackTeamQueries.isEmpty()) {
                     for (String fq : fallbackTeamQueries) {
                         String fqNorm = normalizeText(fq);
@@ -1571,9 +1623,24 @@ public class TvSportsHubHelper {
                         for (IndexedLiveChannel ch : liveIdx) {
                             if (!ch.lowName.contains(fqNorm)) continue;
                             if (seen.add(ch.item.url)) found.add(ch.item);
-                            if (found.size() >= 10) break;
+                            if (found.size() >= 12) break;
                         }
-                        if (found.size() >= 10) break;
+                        if (found.size() >= 12) break;
+                    }
+                }
+
+                // Fallback 2: canais esportivos principais do catalogo (mantem o usuario no seletor moderno!)
+                if (found.isEmpty()) {
+                    String[] sportSeeds = {"jogos do dia", "sportv", "premiere", "espn", "disney", "cazetv", "dazn", "tnt", "bandsports", "combate"};
+                    for (String seed : sportSeeds) {
+                        for (IndexedLiveChannel ch : liveIdx) {
+                            String gNorm = normalizeText(ch.item.grp);
+                            if (!ch.lowName.contains(seed) && !gNorm.contains(seed)) continue;
+                            if (!seenNames.add(ch.baseKey) || !seen.add(ch.item.url)) continue;
+                            found.add(ch.item);
+                            if (found.size() >= 16) break;
+                        }
+                        if (found.size() >= 16) break;
                     }
                 }
 
@@ -1809,20 +1876,18 @@ public class TvSportsHubHelper {
 
     private static View makeCrestBadge(Activity act, float d, String logoUrl, String fallbackName, int sizeDp) {
         FrameLayout box = new FrameLayout(act);
-        box.setBackground(makeCircleBg(C_CREST_BG, dp(d, 1), 0x20FFFFFF));
-
         if (logoUrl != null && logoUrl.startsWith("http")) {
+            box.setBackground(null);
             ImageView iv = new ImageView(act);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int pad = dp(d, 2);
-            iv.setPadding(pad, pad, pad, pad);
             ImageLoader.get(act).load(logoUrl, iv);
             box.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         } else {
+            box.setBackground(makeRoundBg(C_CREST_BG, dp(d, 6), dp(d, 1), 0x1EFFFFFF));
             TextView mono = new TextView(act);
             mono.setText(makeMonogram(fallbackName));
             mono.setTextColor(0xFFD0D9E6);
-            mono.setTextSize(sizeDp >= 28 ? 9.5f : 8f);
+            mono.setTextSize(sizeDp >= 28 ? 10f : 8.5f);
             mono.setTypeface(TF_BOLD);
             mono.setGravity(Gravity.CENTER);
             box.addView(mono, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1867,6 +1932,11 @@ public class TvSportsHubHelper {
         if (s == null || s.isEmpty()) return "";
         String nfd = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD);
         return RE_DIACRITICS.matcher(nfd).replaceAll("").toLowerCase(Locale.ROOT).trim();
+    }
+
+    private static String normalizeLeagueKey(String s) {
+        String n = normalizeText(s);
+        return RE_NON_ALNUM.matcher(n).replaceAll("");
     }
 
     private static String extractQualityBadge(String rawName) {

@@ -249,9 +249,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-            { "Nova Central de Esportes nativa", "Visual cinema mais limpo com agenda de hoje e dos próximos 7 dias, filtro por campeonato e busca instantânea pelo controle." },
-            { "Foco direto no canal do jogo", "Contorno branco focado apenas no botão do canal para abrir a transmissão com mais precisão e rapidez." },
-            { "Agenda sem jogos encerrados", "Partidas finalizadas são ocultadas automaticamente e a busca de canais prioriza as emissoras oficiais do jogo." }
+            { "Navegação travada e sem cliques acidentais", "Dias e campeonatos na Central de Esportes só mudam ao apertar OK, com foco travado nas bordas e escudos maiores sem bolha." },
+            { "Aba Canais ao Vivo redesenhada", "Grade limpa em 2 colunas sem sobreposição de textos, barra superior organizada e navegação suave pelo controle." },
+            { "Seletor de canais mais inteligente", "Encontre jogos do dia e emissoras esportivas direto no painel moderno, sem sair da Central de Esportes." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -269,7 +269,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.2");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.3");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }

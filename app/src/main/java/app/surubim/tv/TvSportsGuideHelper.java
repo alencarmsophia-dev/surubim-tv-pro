@@ -144,7 +144,7 @@ public class TvSportsGuideHelper {
     private static final long TODAY_CACHE_TTL_MS = 180_000L;      // 3 min
     private static final long WEEK_CACHE_TTL_MS  = 30 * 60_000L;  // 30 min
     private static final String TODAY_CACHE_FILE = "tv_sports_today_v2.json";
-    private static final String WEEK_CACHE_FILE  = "tv_sports_week_v2.json";
+    private static final String WEEK_CACHE_FILE  = "tv_sports_week_v3.json";
     private static final TimeZone TZ_BRT = TimeZone.getTimeZone("America/Sao_Paulo");
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -576,38 +576,39 @@ public class TvSportsGuideHelper {
     private static String resolveBrazilianLeagueName(String rawSlug, String sportKey) {
         if ("basquete".equals(sportKey)) return "NBA";
         if ("lutas".equals(sportKey)) return "UFC";
-        if (rawSlug == null) return null;
+        if (rawSlug == null || rawSlug.trim().isEmpty()) return null;
         String s = rawSlug.toLowerCase(Locale.ROOT).trim();
-        if (s.contains("bra.1")) return "Brasileirão";
-        if (s.contains("bra.2")) return "Série B";
-        if (s.contains("bra.copa")) return "Copa do Brasil";
-        if (s.contains("bra.camp.paulista")) return "Paulistão";
-        if (s.contains("bra.camp.carioca")) return "Carioca";
-        if (s.contains("bra.camp.mineiro")) return "Mineiro";
-        if (s.contains("bra.camp.gaucho")) return "Gaúcho";
-        if (s.contains("conmebol.libertadores")) return "Libertadores";
-        if (s.contains("conmebol.sudamericana")) return "Sul-Americana";
-        if (s.contains("uefa.champions")) return "Champions";
-        if (s.contains("uefa.europa.conf")) return "Conference";
-        if (s.contains("uefa.europa")) return "Europa League";
-        if (s.contains("eng.1")) return "Premier League";
-        if (s.contains("eng.fa")) return "Copa da Inglaterra";
-        if (s.contains("eng.league_cup")) return "Copa da Liga";
-        if (s.contains("esp.1")) return "La Liga";
-        if (s.contains("esp.copa_del_rey")) return "Copa do Rei";
-        if (s.contains("ita.1")) return "Italiano";
-        if (s.contains("ita.coppa_italia")) return "Copa da Itália";
-        if (s.contains("ger.1")) return "Alemão";
-        if (s.contains("fra.1")) return "Francês";
-        if (s.contains("por.1")) return "Português";
-        if (s.contains("ned.1")) return "Eredivisie";
-        if (s.contains("arg.1")) return "Argentino";
-        if (s.contains("usa.1")) return "MLS";
-        if (s.contains("ksa.1")) return "Saudita";
-        if (s.contains("fifa.world")) return "Copa do Mundo";
-        if (s.contains("conmebol.america")) return "Copa América";
-        if (s.contains("uefa.nations")) return "Nations League";
-        if (s.contains("fifa.friendly")) return "Amistoso";
+        if (s.contains("bra.1") || s.contains("brasileiro-serie-a") || s.contains("brasileirao")) return "Brasileirão";
+        if (s.contains("bra.2") || s.contains("serie-b")) return "Série B";
+        if (s.contains("bra.copa") || s.contains("copa-do-brasil")) return "Copa do Brasil";
+        if (s.contains("paulista")) return "Paulistão";
+        if (s.contains("carioca")) return "Carioca";
+        if (s.contains("mineiro")) return "Mineiro";
+        if (s.contains("gaucho")) return "Gaúcho";
+        if (s.contains("libertadores")) return "Libertadores";
+        if (s.contains("sudamericana") || s.contains("sul-americana")) return "Sul-Americana";
+        if (s.contains("champions")) return "Champions";
+        if (s.contains("europa.conf") || s.contains("conference-league")) return "Conference";
+        if (s.contains("uefa.europa") || s.contains("europa-league")) return "Europa League";
+        if (s.contains("eng.1") || s.contains("premier-league")) return "Premier League";
+        if (s.contains("eng.fa") || s.contains("fa-cup")) return "Copa da Inglaterra";
+        if (s.contains("eng.league_cup") || s.contains("efl-cup") || s.contains("carabao")) return "Copa da Liga";
+        if (s.contains("esp.2") || s.contains("laliga-2") || s.contains("laliga2") || s.contains("segunda-division")) return "LaLiga 2";
+        if (s.contains("esp.1") || s.contains("laliga") || s.contains("la-liga") || s.contains("spanish-primera")) return "La Liga";
+        if (s.contains("copa_del_rey") || s.contains("copa-del-rey")) return "Copa do Rei";
+        if (s.contains("ita.1") || s.contains("italian-serie-a") || s.contains("serie-a-tim")) return "Italiano";
+        if (s.contains("coppa_italia") || s.contains("coppa-italia")) return "Copa da Itália";
+        if (s.contains("ger.1") || s.contains("bundesliga")) return "Alemão";
+        if (s.contains("fra.1") || s.contains("ligue-1")) return "Francês";
+        if (s.contains("por.1") || s.contains("portuguese-liga") || s.contains("primeira-liga")) return "Português";
+        if (s.contains("ned.1") || s.contains("eredivisie")) return "Eredivisie";
+        if (s.contains("arg.1") || s.contains("argentine-liga") || s.contains("liga-profesional")) return "Argentino";
+        if (s.contains("usa.1") || s.contains("major-league-soccer") || s.contains("-mls")) return "MLS";
+        if (s.contains("ksa.1") || s.contains("saudi-pro")) return "Saudita";
+        if (s.contains("fifa.world") || s.contains("world-cup")) return "Copa do Mundo";
+        if (s.contains("conmebol.america") || s.contains("copa-america")) return "Copa América";
+        if (s.contains("nations-league") || s.contains("uefa.nations")) return "Nations League";
+        if (s.contains("friendly") || s.contains("amistoso")) return "Amistoso";
         return null;
     }
 
@@ -625,21 +626,21 @@ public class TvSportsGuideHelper {
             return ch;
         }
         String s = rawSlug != null ? rawSlug.toLowerCase(Locale.ROOT) : "";
-        if (s.contains("bra.1")) { ch.add("Premiere"); ch.add("SporTV"); ch.add("Globo"); }
-        else if (s.contains("bra.2")) { ch.add("SporTV"); ch.add("Premiere"); }
-        else if (s.contains("bra.copa")) { ch.add("SporTV"); ch.add("Premiere"); ch.add("Prime Video"); }
+        if (s.contains("bra.1") || s.contains("brasileiro-serie-a") || s.contains("brasileirao")) { ch.add("Premiere"); ch.add("SporTV"); ch.add("Globo"); }
+        else if (s.contains("bra.2") || s.contains("serie-b")) { ch.add("SporTV"); ch.add("Premiere"); }
+        else if (s.contains("bra.copa") || s.contains("copa-do-brasil")) { ch.add("SporTV"); ch.add("Premiere"); ch.add("Prime Video"); }
         else if (s.contains("paulista")) { ch.add("TNT"); ch.add("Max"); ch.add("CazéTV"); }
         else if (s.contains("carioca")) { ch.add("Band"); ch.add("BandSports"); }
         else if (s.contains("libertadores")) { ch.add("ESPN"); ch.add("Disney+"); ch.add("Paramount+"); }
-        else if (s.contains("sudamericana")) { ch.add("ESPN"); ch.add("Disney+"); ch.add("Paramount+"); }
-        else if (s.contains("uefa.champions")) { ch.add("TNT"); ch.add("Max"); }
-        else if (s.contains("uefa.europa")) { ch.add("CazéTV"); ch.add("Band"); }
-        else if (s.contains("eng.1") || s.contains("esp.1") || s.contains("ita.1")) { ch.add("ESPN"); ch.add("Disney+"); }
-        else if (s.contains("ned.1") || s.contains("por.1") || s.contains("arg.1")) { ch.add("Disney+"); ch.add("ESPN"); }
-        else if (s.contains("ger.1")) { ch.add("CazéTV"); ch.add("SporTV"); ch.add("ESPN 4"); }
-        else if (s.contains("fra.1")) { ch.add("CazéTV"); }
-        else if (s.contains("usa.1")) { ch.add("Apple TV"); }
-        else if (s.contains("ksa.1")) { ch.add("BandSports"); ch.add("Canal GOAT"); }
+        else if (s.contains("sudamericana") || s.contains("sul-americana")) { ch.add("ESPN"); ch.add("Disney+"); ch.add("Paramount+"); }
+        else if (s.contains("champions")) { ch.add("TNT"); ch.add("Max"); }
+        else if (s.contains("europa-league") || s.contains("uefa.europa")) { ch.add("CazéTV"); ch.add("Band"); }
+        else if (s.contains("eng.1") || s.contains("premier-league") || s.contains("esp.1") || s.contains("laliga") || s.contains("ita.1") || s.contains("italian-serie-a")) { ch.add("ESPN"); ch.add("Disney+"); }
+        else if (s.contains("ned.1") || s.contains("eredivisie") || s.contains("por.1") || s.contains("portuguese") || s.contains("primeira-liga") || s.contains("arg.1") || s.contains("argentine")) { ch.add("Disney+"); ch.add("ESPN"); }
+        else if (s.contains("ger.1") || s.contains("bundesliga")) { ch.add("CazéTV"); ch.add("SporTV"); ch.add("ESPN 4"); }
+        else if (s.contains("fra.1") || s.contains("ligue-1")) { ch.add("CazéTV"); }
+        else if (s.contains("usa.1") || s.contains("major-league-soccer") || s.contains("-mls")) { ch.add("Apple TV"); }
+        else if (s.contains("ksa.1") || s.contains("saudi-pro")) { ch.add("BandSports"); ch.add("Canal GOAT"); }
         else { ch.add("ESPN"); ch.add("Disney+"); }
         return ch;
     }
