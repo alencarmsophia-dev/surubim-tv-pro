@@ -294,6 +294,11 @@ public class ProfileEditActivity extends AppCompatActivity {
         );
         tvIconSubtitle = (TextView) cardIcon.getTag();
         firstCardView = cardIcon;
+        int rightColId = View.generateViewId();
+        cardIcon.setId(rightColId);
+        avBox.setNextFocusRightId(rightColId);
+        etName.setNextFocusRightId(rightColId);
+        btnCancel.setNextFocusRightId(rightColId);
         rightCol.addView(cardIcon, cardLp(0));
 
         // Card 2: Sincronização na conta

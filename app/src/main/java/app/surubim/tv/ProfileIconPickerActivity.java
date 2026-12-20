@@ -49,6 +49,7 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
     private String profileName;
     private boolean kidsOnly;
     private View firstIconTile;
+    private View selectedIconTile;
     private ScrollView mainScroll;
     private Runnable pendingScrollTask;
 
@@ -68,13 +69,18 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         if (profileName == null || profileName.isEmpty()) profileName = "Perfil";
 
         setContentView(buildUi());
-        if (firstIconTile != null) {
-            firstIconTile.requestFocus();
+        final View initialFocus = selectedIconTile != null ? selectedIconTile : firstIconTile;
+        if (initialFocus != null) {
+            initialFocus.requestFocus();
         }
         if (mainScroll != null) {
             mainScroll.post(() -> {
                 if (!isFinishing() && !isDestroyed()) {
-                    mainScroll.scrollTo(0, 0);
+                    if (selectedIconTile != null) {
+                        selectedIconTile.requestFocus();
+                    } else {
+                        mainScroll.scrollTo(0, 0);
+                    }
                 }
             });
         }
@@ -320,6 +326,7 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         box.addView(focusRing, new FrameLayout.LayoutParams(dp(TILE_OUTER_DP), dp(TILE_OUTER_DP), Gravity.CENTER));
 
         if (isSelected) {
+            if (selectedIconTile == null) selectedIconTile = box;
             FrameLayout chkWrap = new FrameLayout(this);
             GradientDrawable cBg = new GradientDrawable();
             cBg.setColor(Color.parseColor(kidsOnly ? "#38BDF8" : "#FFFFFF"));

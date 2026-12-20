@@ -910,7 +910,21 @@ public class ProfilePickerHelper {
             });
         };
 
-        final int[] lastProfileFocusIdx = { 0 };
+        int initialActiveIdx = 0;
+        try {
+            String activeId = ProfileManager.getActiveProfileId(act);
+            List<ProfileManager.Profile> initList = ProfileManager.getDisplayProfiles(act);
+            if (activeId != null && initList != null) {
+                for (int i = 0; i < initList.size(); i++) {
+                    ProfileManager.Profile pr = initList.get(i);
+                    if (pr != null && activeId.equals(pr.id)) {
+                        initialActiveIdx = i;
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        final int[] lastProfileFocusIdx = { initialActiveIdx };
         final boolean[] editMode = { false };
         final boolean[] launching = { false };
         final List<android.animation.ValueAnimator> allAuraPulses = new ArrayList<>();
@@ -1167,7 +1181,24 @@ public class ProfilePickerHelper {
 
             editFocusBox.setOnClickListener(v -> {
                 editMode[0] = !editMode[0];
-                lastProfileFocusIdx[0] = editMode[0] ? 0 : editTileIdx;
+                if (editMode[0]) {
+                    int activeIdx = 0;
+                    try {
+                        String activeId = ProfileManager.getActiveProfileId(act);
+                        List<ProfileManager.Profile> cur = ProfileManager.getDisplayProfiles(act);
+                        if (activeId != null && cur != null) {
+                            for (int i = 0; i < cur.size(); i++) {
+                                if (cur.get(i) != null && activeId.equals(cur.get(i).id)) {
+                                    activeIdx = i;
+                                    break;
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                    lastProfileFocusIdx[0] = activeIdx;
+                } else {
+                    lastProfileFocusIdx[0] = editTileIdx;
+                }
                 renderRef[0].run();
             });
 
@@ -1202,8 +1233,16 @@ public class ProfilePickerHelper {
                 heading.setText("");
                 heading.setVisibility(View.GONE);
             }
-            int targetIdx = Math.max(0, Math.min(lastProfileFocusIdx[0], focusTiles.size() - 1));
-            if (!focusTiles.isEmpty()) focusTiles.get(targetIdx).requestFocus();
+            final int targetIdx = Math.max(0, Math.min(lastProfileFocusIdx[0], focusTiles.size() - 1));
+            if (!focusTiles.isEmpty()) {
+                final View targetTile = focusTiles.get(targetIdx);
+                targetTile.requestFocus();
+                profilesCol.post(() -> {
+                    if (alive[0] && dlg.isShowing() && targetTile.isAttachedToWindow()) {
+                        targetTile.requestFocus();
+                    }
+                });
+            }
         };
 
         dlg.setOnDismissListener(d -> {

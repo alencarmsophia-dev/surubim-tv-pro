@@ -352,15 +352,25 @@ public class MainActivity extends AppCompatActivity {
                 if (pos == RecyclerView.NO_POSITION || cnt <= 0) return super.onInterceptFocusSearch(focused, direction);
                 if (direction == View.FOCUS_DOWN) {
                     if (pos >= cnt - 1) return focused;
-                    View next = findViewByPosition(pos + 1);
+                    final int targetPos = pos + 1;
+                    View next = findViewByPosition(targetPos);
                     if (next != null) return next;
-                    scrollToPosition(pos + 1);
+                    scrollToPosition(targetPos);
+                    rvGroups.post(() -> {
+                        View v = findViewByPosition(targetPos);
+                        if (v != null) v.requestFocus();
+                    });
                     return focused;
                 }
                 if (direction == View.FOCUS_UP && pos > 0) {
-                    View prev = findViewByPosition(pos - 1);
+                    final int targetPos = pos - 1;
+                    View prev = findViewByPosition(targetPos);
                     if (prev != null) return prev;
-                    scrollToPosition(pos - 1);
+                    scrollToPosition(targetPos);
+                    rvGroups.post(() -> {
+                        View v = findViewByPosition(targetPos);
+                        if (v != null) v.requestFocus();
+                    });
                     return focused;
                 }
                 if (direction == View.FOCUS_LEFT) return focused;
@@ -397,23 +407,37 @@ public class MainActivity extends AppCompatActivity {
                         int curRow = pos / span;
                         int lastRow = (cnt - 1) / span;
                         if (curRow < lastRow) {
-                            View lastV = findViewByPosition(cnt - 1);
+                            final int lastIdx = cnt - 1;
+                            View lastV = findViewByPosition(lastIdx);
                             if (lastV != null) return lastV;
-                            scrollToPosition(cnt - 1);
+                            scrollToPosition(lastIdx);
+                            rvGrid.post(() -> {
+                                View v = findViewByPosition(lastIdx);
+                                if (v != null) v.requestFocus();
+                            });
                         }
                         return focused;
                     }
-                    View next = findViewByPosition(nextPos);
+                    final int targetNext = nextPos;
+                    View next = findViewByPosition(targetNext);
                     if (next != null) return next;
-                    scrollToPosition(nextPos);
+                    scrollToPosition(targetNext);
+                    rvGrid.post(() -> {
+                        View v = findViewByPosition(targetNext);
+                        if (v != null) v.requestFocus();
+                    });
                     return focused;
                 }
                 if (direction == View.FOCUS_UP) {
                     if (pos >= span) {
-                        int prevPos = pos - span;
+                        final int prevPos = pos - span;
                         View prev = findViewByPosition(prevPos);
                         if (prev != null) return prev;
                         scrollToPosition(prevPos);
+                        rvGrid.post(() -> {
+                            View v = findViewByPosition(prevPos);
+                            if (v != null) v.requestFocus();
+                        });
                         return focused;
                     }
                     return super.onInterceptFocusSearch(focused, direction);
@@ -427,6 +451,23 @@ public class MainActivity extends AppCompatActivity {
                     if ((pos % span) > 0) {
                         View l = findViewByPosition(pos - 1);
                         return l != null ? l : focused;
+                    }
+                    if (rvGroups != null && groups != null && !groups.isEmpty()) {
+                        int selIdx = groups.indexOf(currentGroup);
+                        if (selIdx < 0) selIdx = 0;
+                        RecyclerView.LayoutManager lmGroups = rvGroups.getLayoutManager();
+                        if (lmGroups != null) {
+                            View selView = lmGroups.findViewByPosition(selIdx);
+                            if (selView != null) return selView;
+                            final int targetGroupIdx = selIdx;
+                            rvGroups.scrollToPosition(targetGroupIdx);
+                            rvGroups.post(() -> {
+                                RecyclerView.LayoutManager lm = rvGroups.getLayoutManager();
+                                View v = lm != null ? lm.findViewByPosition(targetGroupIdx) : null;
+                                if (v != null) v.requestFocus();
+                            });
+                            return focused;
+                        }
                     }
                     return super.onInterceptFocusSearch(focused, direction);
                 }
