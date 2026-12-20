@@ -235,7 +235,30 @@ public class SettingsActivity extends AppCompatActivity {
         SharedPreferences sp = ApiClient.prefs(this);
         ProfileManager.Profile activeProf = ProfileManager.getActiveDisplayProfile(this);
         if (activeProf != null) {
-            addInfoLine(right, "Perfil", activeProf.name);
+            LinearLayout profBadge = new LinearLayout(this);
+            profBadge.setOrientation(LinearLayout.HORIZONTAL);
+            profBadge.setGravity(Gravity.CENTER_VERTICAL);
+            profBadge.setPadding(0, dp(2), 0, dp(10));
+            ProfilePickerHelper.AvatarCrestView avPreview = new ProfilePickerHelper.AvatarCrestView(
+                    this, activeProf.color, activeProf.name, activeProf.avatar);
+            LinearLayout.LayoutParams avpLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            avpLp.rightMargin = dp(12);
+            profBadge.addView(avPreview, avpLp);
+            LinearLayout pMeta = new LinearLayout(this);
+            pMeta.setOrientation(LinearLayout.VERTICAL);
+            TextView tvPN = new TextView(this);
+            tvPN.setText(activeProf.name + (activeProf.isKids ? "  ·  KIDS" : ""));
+            tvPN.setTextColor(Color.WHITE);
+            tvPN.setTextSize(14.5f);
+            tvPN.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            pMeta.addView(tvPN);
+            TextView tvPA = new TextView(this);
+            tvPA.setText(AvatarCatalog.labelFor(activeProf.avatar) + " · Sincronizado na conta");
+            tvPA.setTextColor(Color.parseColor("#8A97AD"));
+            tvPA.setTextSize(11f);
+            pMeta.addView(tvPA);
+            profBadge.addView(pMeta);
+            right.addView(profBadge);
         }
         addInfoLine(right, "Usuário", sp.getString("username", "-"));
         addInfoLine(right, "Validade", formatExpiry(sp.getString("expires_at", "")));
@@ -248,6 +271,15 @@ public class SettingsActivity extends AppCompatActivity {
         dlp.topMargin = dp(10);
         dlp.bottomMargin = dp(12);
         right.addView(div, dlp);
+
+        TextView btnEditProf = makeRightButton("Editar perfil", 0);
+        btnEditProf.setOnClickListener(v -> {
+            ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(this);
+            ProfileEditActivity.launch(this, ap != null ? ap.id : "p1", this::recreate);
+        });
+        LinearLayout.LayoutParams eplp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        eplp.bottomMargin = dp(8);
+        right.addView(btnEditProf, eplp);
 
         if (ProfileManager.hasDualProfiles(this)) {
             TextView btnSwitchProf = makeRightButton("Trocar perfil", 1);

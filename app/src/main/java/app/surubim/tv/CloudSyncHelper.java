@@ -64,6 +64,10 @@ public class CloudSyncHelper {
                 if (j.has("profiles")) {
                     ProfileManager.saveProfilesFromJson(app, profs);
                 }
+                JSONObject spObj = j.optJSONObject("single_profile");
+                if (spObj != null) {
+                    ProfileManager.applySingleProfileFromJson(app, spObj);
+                }
                 JSONObject st = j.optJSONObject("state");
                 hasPulledOnce = true;
                 boolean changed = (st != null && CatalogDb.get(app).importSyncJson(st));
@@ -238,30 +242,53 @@ public class CloudSyncHelper {
         });
     }
 
+    public interface ProfileSyncCallback {
+        void onDone(boolean synced);
+    }
+
     public static void updateProfileRemoteAsync(final Context ctx, final String profileId, final String name, final String color) {
+        updateProfileRemoteAsync(ctx, profileId, name, color, null, null);
+    }
+
+    public static void updateProfileRemoteAsync(final Context ctx, final String profileId, final String name, final String color, final String avatar, final ProfileSyncCallback cb) {
+        if (ctx == null) {
+            if (cb != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> cb.onDone(false));
+            return;
+        }
         final Context app = ctx.getApplicationContext();
         final String tok = ApiClient.prefs(app).getString("token", "");
-        if (tok.isEmpty()) return;
+        if (tok.isEmpty()) {
+            if (cb != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> cb.onDone(false));
+            return;
+        }
         EXEC.execute(() -> {
+            boolean ok = false;
             HttpURLConnection c = null;
             try {
-                JSONObject payload = new JSONObject();
-                payload.put("action", "update_profile");
-                payload.put("profile_id", profileId);
-                payload.put("name", name);
-                payload.put("color", color);
-                byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
                 c = (HttpURLConnection) new URL(ApiClient.SITE + "/api/sync?action=update_profile").openConnection();
                 c.setRequestMethod("POST");
-                c.setDoOutput(true);
                 c.setConnectTimeout(7000);
                 c.setReadTimeout(8000);
+                c.setDoOutput(true);
                 c.setRequestProperty("Authorization", "Bearer " + tok);
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
-                c.getResponseCode();
-            } catch (Exception ignored) {
-            } finally { if (c != null) c.disconnect(); }
+                JSONObject body = new JSONObject();
+                body.put("action", "update_profile");
+                if (profileId != null && !profileId.isEmpty()) body.put("profile_id", profileId);
+                if (name != null) body.put("name", name);
+                if (color != null) body.put("color", color);
+                if (avatar != null) body.put("avatar", avatar);
+                try (OutputStream os = c.getOutputStream()) {
+                    os.write(body.toString().getBytes("UTF-8"));
+                }
+                int code = c.getResponseCode();
+                ok = (code >= 200 && code < 300);
+            } catch (Exception ignored) {}
+            finally { if (c != null) try { c.disconnect(); } catch (Exception ignored) {} }
+            final boolean finalOk = ok;
+            if (cb != null) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> cb.onDone(finalOk));
+            }
         });
     }
 
