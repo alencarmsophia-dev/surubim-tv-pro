@@ -7,17 +7,17 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.ImageButton;
-import android.widget.ImageView;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -26,18 +26,76 @@ import androidx.appcompat.app.AppCompatActivity;
 import java.io.File;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 
+/**
+ * Configurações Ultra-Minimalistas (OLED #0A0B0E — 2 painéis sem rolagem):
+ * - Esquerda: 5 categorias limpas com foco em pílula branca invertida (#F2F4F8 / texto #0A0B0E)
+ * - Direita: ilustração vetorial exclusiva de traço fino + grupos compactos de 1 linha + dica discreta no rodapé
+ * - Zero rolagem dupla, zero poluição visual, 60 fps em Fire TV e TVs de 1 GB de RAM.
+ */
 public class SettingsActivity extends AppCompatActivity {
     private static final String[] ASPECT_LABELS = {"Ajustar (padrão)", "Preencher tela", "Zoom"};
     private static final String[] BUFFER_LABELS = {"Rápido (Baixa RAM)", "Equilibrado", "Alto (Mais estável)"};
 
+    private static final int C_BG_OLED       = 0xFF0A0B0E;
+    private static final int C_DIVIDER       = 0x16FFFFFF;
+    private static final int C_ROW_IDLE      = 0xFF16181E;
+    private static final int C_ROW_SELECTED  = 0xFF1B1E26;
+    private static final int C_FOCUS_FILL    = 0xFFF2F4F8;
+    private static final int C_FOCUS_TEXT    = 0xFF0A0B0E;
+    private static final int C_TEXT_PRIMARY  = 0xFFE6EAF2;
+    private static final int C_TEXT_IDLE     = 0xFF8C94A3;
+    private static final int C_TEXT_VALUE    = 0xFF7D8696;
+    private static final int C_MICRO_HDR     = 0xFF626A78;
+    private static final int C_DANGER_IDLE   = 0xFF211316;
+    private static final int C_DANGER_FOCUS  = 0xFFDC2626;
+    private static final int C_DANGER_TEXT   = 0xFFFCA5A5;
+
+    private static final Typeface TF_BOLD = Typeface.create("sans-serif-medium", Typeface.BOLD);
+    private static final Typeface TF_MED  = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+
     private TextView valAspect, valBuffer, valAutoNext, valHideAdult, valPin;
+    private TextView tvSectionHint;
     private volatile boolean netDiagBusy = false;
+
+    private final List<TextView> navItems = new ArrayList<>();
+    private final List<GradientDrawable> navBgs = new ArrayList<>();
+    private final List<View> sectionPanels = new ArrayList<>();
+    private final List<View> sectionFirstFocus = new ArrayList<>();
+    private final List<String> sectionDefaultHints = new ArrayList<>();
+    private int activeSection = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         buildUi();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        try {
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onBackPressed() {
+        // Se o foco estiver no painel direito, BACK devolve suavemente para a categoria na esquerda
+        View focused = getCurrentFocus();
+        if (focused != null && activeSection >= 0 && activeSection < navItems.size()) {
+            boolean inNav = false;
+            for (TextView tv : navItems) {
+                if (tv == focused) { inNav = true; break; }
+            }
+            if (!inNav) {
+                navItems.get(activeSection).requestFocus();
+                return;
+            }
+        }
+        super.onBackPressed();
     }
 
     private int accentColor() {
@@ -53,401 +111,526 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void buildUi() {
-        final boolean isKids = ProfileManager.isKidsMode(this);
         final boolean isBeta = getPackageName() != null && getPackageName().endsWith(".beta");
-        final int accent = accentColor();
+        final SharedPreferences sp = ApiClient.prefs(this);
+
+        navItems.clear();
+        navBgs.clear();
+        sectionPanels.clear();
+        sectionFirstFocus.clear();
+        sectionDefaultHints.clear();
 
         LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor(isKids ? "#041524" : "#05070C"));
-        root.setPadding(dp(42), dp(22), dp(42), dp(20));
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setBackgroundColor(C_BG_OLED);
 
-        // Cabeçalho com identidade visual oficial SURUBIM (emblema S dourado + badge de versão)
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(0, 0, 0, dp(16));
+        // ==================== PAINEL ESQUERDO (CATEGORIAS) ====================
+        LinearLayout leftPane = new LinearLayout(this);
+        leftPane.setOrientation(LinearLayout.VERTICAL);
+        leftPane.setPadding(dp(52), dp(46), dp(34), dp(36));
 
-        final ImageButton btnBack = new ImageButton(this);
-        btnBack.setImageResource(R.drawable.ic_back);
-        btnBack.setScaleType(ImageView.ScaleType.CENTER);
-        btnBack.setFocusable(true);
-        if (Build.VERSION.SDK_INT >= 26) btnBack.setDefaultFocusHighlightEnabled(false);
-        final Runnable paintBack = () -> {
-            boolean f = btnBack.hasFocus();
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(12));
-            g.setColor(f ? accentSoftColor() : Color.parseColor("#101624"));
-            g.setStroke(dp(f ? 2 : 1), f ? accent : Color.parseColor("#1E293B"));
-            btnBack.setBackground(g);
-        };
-        paintBack.run();
-        btnBack.setOnFocusChangeListener((v, has) -> paintBack.run());
-        btnBack.setOnClickListener(v -> finish());
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(40), dp(40));
-        blp.rightMargin = dp(14);
-        top.addView(btnBack, blp);
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("Configurações");
+        tvTitle.setTextColor(Color.WHITE);
+        tvTitle.setTextSize(23.5f);
+        tvTitle.setTypeface(TF_BOLD);
+        leftPane.addView(tvTitle);
 
-        ImageView ivBrand = new ImageView(this);
-        ivBrand.setImageResource(R.drawable.ic_brand_s_gold);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(30), dp(30));
-        ilp.rightMargin = dp(12);
-        top.addView(ivBrand, ilp);
+        TextView tvSubBrand = new TextView(this);
+        tvSubBrand.setText((isBeta ? "SURUBIM BETA" : "SURUBIM TV PRO") + "  ·  v" + AppUpdater.installedVersionName(this));
+        tvSubBrand.setTextColor(C_MICRO_HDR);
+        tvSubBrand.setTextSize(10.5f);
+        tvSubBrand.setLetterSpacing(0.12f);
+        tvSubBrand.setTypeface(TF_MED);
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sbLp.topMargin = dp(4);
+        sbLp.bottomMargin = dp(28);
+        leftPane.addView(tvSubBrand, sbLp);
 
-        TextView title = new TextView(this);
-        title.setText("Configurações");
-        title.setTextColor(Color.parseColor("#F8FAFC"));
-        title.setTextSize(21f);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final LinearLayout navList = new LinearLayout(this);
+        navList.setOrientation(LinearLayout.VERTICAL);
+        leftPane.addView(navList, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        TextView brandTag = new TextView(this);
-        brandTag.setText((isBeta ? "SURUBIM BETA" : "SURUBIM TV PRO") + "  ·  v" + AppUpdater.installedVersionName(this));
-        brandTag.setTextColor(accentTextColor());
-        brandTag.setTextSize(11.5f);
-        brandTag.setLetterSpacing(0.14f);
-        brandTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        brandTag.setPadding(dp(14), dp(6), dp(14), dp(6));
-        GradientDrawable tagBg = new GradientDrawable();
-        tagBg.setColor(accentSoftColor());
-        tagBg.setCornerRadius(dp(99));
-        tagBg.setStroke(dp(1), isKids ? Color.parseColor("#4438BDF8") : Color.parseColor("#44E8BC66"));
-        brandTag.setBackground(tagBg);
-        top.addView(brandTag);
+        TextView tvNavTip = new TextView(this);
+        tvNavTip.setText("→ Ajustar   ·   Voltar fecha");
+        tvNavTip.setTextColor(0xFF4A515E);
+        tvNavTip.setTextSize(10.5f);
+        tvNavTip.setTypeface(TF_MED);
+        leftPane.addView(tvNavTip);
 
-        root.addView(top);
+        root.addView(leftPane, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.35f));
 
-        // Corpo em 2 colunas: Preferências (esquerda) + Conta & Sistema (direita — agora com ScrollView dedicado)
-        LinearLayout cols = new LinearLayout(this);
-        cols.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(cols, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        // Linha divisória vertical ultra-discreta
+        View vDiv = new View(this);
+        vDiv.setBackgroundColor(C_DIVIDER);
+        root.addView(vDiv, new LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT));
 
-        ScrollView leftScroll = new ScrollView(this);
-        leftScroll.setFocusable(false);
-        leftScroll.setVerticalScrollBarEnabled(false);
-        leftScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        leftScroll.setVerticalFadingEdgeEnabled(false);
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        left.setPadding(0, 0, dp(4), dp(16));
-        leftScroll.addView(left, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.32f);
-        llp.rightMargin = dp(22);
-        cols.addView(leftScroll, llp);
+        // ==================== PAINEL DIREITO (CONTEÚDO DA SEÇÃO) ====================
+        LinearLayout rightOuter = new LinearLayout(this);
+        rightOuter.setOrientation(LinearLayout.VERTICAL);
+        rightOuter.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
+        rightOuter.setPadding(dp(44), dp(30), dp(52), dp(26));
 
-        // Seção Reprodutor
-        left.addView(makeSectionTitle("REPRODUTOR DE VÍDEO", true));
+        FrameLayout sectionHost = new FrameLayout(this);
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT);
+        rightOuter.addView(sectionHost, shLp);
 
-        View firstRow = addOptionRow(left, "Proporção padrão da tela", "Formato inicial ao abrir canais, filmes e séries", v -> {
-            SharedPreferences sp = ApiClient.prefs(this);
-            int next = (sp.getInt("pref_aspect", 0) + 1) % 3;
-            sp.edit().putInt("pref_aspect", next).apply();
-            refreshValues();
-        });
-        valAspect = (TextView) firstRow.getTag();
+        tvSectionHint = new TextView(this);
+        tvSectionHint.setTextColor(C_TEXT_VALUE);
+        tvSectionHint.setTextSize(11.5f);
+        tvSectionHint.setGravity(Gravity.CENTER);
+        tvSectionHint.setMaxLines(2);
+        tvSectionHint.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams htLp = new LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT);
+        htLp.topMargin = dp(20);
+        rightOuter.addView(tvSectionHint, htLp);
 
-        View rBuf = addOptionRow(left, "Perfil de buffer", "Ajuste para internet mais lenta ou TVs com pouca memória", v -> {
-            SharedPreferences sp = ApiClient.prefs(this);
-            int next = (sp.getInt("pref_buffer", 0) + 1) % 3;
-            sp.edit().putInt("pref_buffer", next).apply();
-            refreshValues();
-        });
+        root.addView(rightOuter, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.65f));
+
+        // ==================== CONSTRUÇÃO DAS 5 SEÇÕES ====================
+        // 0. Conta e Perfil
+        LinearLayout secAccount = createSectionCanvas(R.drawable.ic_set_art_account);
+        ProfileManager.Profile activeProf = ProfileManager.getActiveDisplayProfile(this);
+        LinearLayout profStrip = new LinearLayout(this);
+        profStrip.setOrientation(LinearLayout.HORIZONTAL);
+        profStrip.setGravity(Gravity.CENTER_VERTICAL);
+        profStrip.setPadding(dp(14), dp(10), dp(16), dp(10));
+        GradientDrawable psBg = new GradientDrawable();
+        psBg.setColor(0xFF121419);
+        psBg.setCornerRadius(dp(10));
+        profStrip.setBackground(psBg);
+
+        if (activeProf != null) {
+            ProfilePickerHelper.AvatarCrestView av = new ProfilePickerHelper.AvatarCrestView(
+                    this, activeProf.color, activeProf.name, activeProf.avatar);
+            LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+            avLp.rightMargin = dp(12);
+            profStrip.addView(av, avLp);
+        }
+        LinearLayout pTxt = new LinearLayout(this);
+        pTxt.setOrientation(LinearLayout.VERTICAL);
+        TextView tvPName = new TextView(this);
+        tvPName.setText(activeProf != null
+                ? (activeProf.name + (activeProf.isKids ? " · KIDS" : ""))
+                : sp.getString("username", "Conta"));
+        tvPName.setTextColor(Color.WHITE);
+        tvPName.setTextSize(14f);
+        tvPName.setTypeface(TF_BOLD);
+        pTxt.addView(tvPName);
+
+        TextView tvPUser = new TextView(this);
+        tvPUser.setText(sp.getString("username", "-"));
+        tvPUser.setTextColor(C_TEXT_VALUE);
+        tvPUser.setTextSize(11f);
+        pTxt.addView(tvPUser);
+        profStrip.addView(pTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvExp = new TextView(this);
+        tvExp.setText("Validade " + formatExpiry(sp.getString("expires_at", "")));
+        tvExp.setTextColor(C_TEXT_IDLE);
+        tvExp.setTextSize(11.5f);
+        tvExp.setTypeface(TF_MED);
+        profStrip.addView(tvExp);
+
+        LinearLayout.LayoutParams psLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        psLp.bottomMargin = dp(16);
+        secAccount.addView(profStrip, psLp);
+
+        addMicroHeader(secAccount, "PERFIL", true);
+        View accFirst = addMinimalRow(secAccount, "Editar perfil", "Avatar e nome",
+                "Altere o nome, o ícone ou as preferências do perfil ativo.", false, v -> {
+                    ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(this);
+                    ProfileEditActivity.launch(this, ap != null ? ap.id : "p1", this::recreate);
+                });
+        if (ProfileManager.hasDualProfiles(this)) {
+            addMinimalRow(secAccount, "Trocar perfil", "Alternar",
+                    "Abre a seleção rápida de perfis sem sair da conta.", false,
+                    v -> ProfilePickerHelper.showPickerDialog(this, this::recreate));
+        }
+        addMicroHeader(secAccount, "CONTA", false);
+        addMinimalRow(secAccount, "Sair da conta", "Desconectar",
+                "Encerra a sessão neste aparelho e limpa o catálogo local.", true,
+                v -> confirmLogout());
+        registerSection(navList, sectionHost, "Conta e Perfil", secAccount, accFirst,
+                "Gerencie seu perfil, validade da assinatura e acesso nesta TV.");
+
+        // 1. Reprodutor
+        LinearLayout secPlayer = createSectionCanvas(R.drawable.ic_set_art_player);
+        addMicroHeader(secPlayer, "VÍDEO", true);
+        View rAspect = addMinimalRow(secPlayer, "Proporção da tela", "",
+                "Define o formato inicial da imagem ao abrir canais, filmes e séries.", false, v -> {
+                    int next = (sp.getInt("pref_aspect", 0) + 1) % 3;
+                    sp.edit().putInt("pref_aspect", next).apply();
+                    refreshValues();
+                });
+        valAspect = (TextView) rAspect.getTag();
+
+        View rBuf = addMinimalRow(secPlayer, "Perfil de buffer", "",
+                "Ajuste o pré-carregamento conforme a estabilidade do seu Wi-Fi e memória da TV.", false, v -> {
+                    int next = (sp.getInt("pref_buffer", 0) + 1) % 3;
+                    sp.edit().putInt("pref_buffer", next).apply();
+                    refreshValues();
+                });
         valBuffer = (TextView) rBuf.getTag();
 
-        View rNext = addOptionRow(left, "Próximo episódio automático", "Passa para o episódio seguinte ao finalizar o atual", v -> {
-            SharedPreferences sp = ApiClient.prefs(this);
-            boolean next = !sp.getBoolean("pref_auto_next", true);
-            sp.edit().putBoolean("pref_auto_next", next).apply();
-            refreshValues();
-        });
-        valAutoNext = (TextView) rNext.getTag();
+        addMicroHeader(secPlayer, "REPRODUÇÃO", false);
+        View rAuto = addMinimalRow(secPlayer, "Próximo episódio automático", "",
+                "Inicia automaticamente o episódio seguinte ao finalizar o atual.", false, v -> {
+                    boolean next = !sp.getBoolean("pref_auto_next", true);
+                    sp.edit().putBoolean("pref_auto_next", next).apply();
+                    refreshValues();
+                });
+        valAutoNext = (TextView) rAuto.getTag();
+        registerSection(navList, sectionHost, "Reprodutor", secPlayer, rAspect,
+                "Ajuste proporção de tela, buffer anti-travamento e reprodução contínua.");
 
-        // Seção Conteúdo
-        left.addView(makeSectionTitle("CONTEÚDO E CONTROLE PARENTAL", false));
-
-        View rAdult = addOptionRow(left, "Bloqueio Adulto (+18) com PIN", "Bloqueia categorias, canais, filmes, séries e animes +18/nudez (só libera com PIN)", v -> handleToggleAdult());
+        // 2. Controle Parental
+        LinearLayout secParental = createSectionCanvas(R.drawable.ic_set_art_parental);
+        addMicroHeader(secParental, "PROTEÇÃO", true);
+        View rAdult = addMinimalRow(secParental, "Bloqueio Adulto (+18)", "",
+                "Oculta categorias e títulos +18/nudez; exige PIN de 4 dígitos para liberar.", false,
+                v -> handleToggleAdult());
         valHideAdult = (TextView) rAdult.getTag();
 
-        View rPin = addOptionRow(left, "PIN do Controle Parental", "Definir, alterar ou remover o PIN de 4 dígitos", v -> handleManagePin());
+        View rPin = addMinimalRow(secParental, "PIN de 4 dígitos", "",
+                "Defina, altere ou remova a senha numérica do Controle Parental.", false,
+                v -> handleManagePin());
         valPin = (TextView) rPin.getTag();
+        registerSection(navList, sectionHost, "Controle Parental", secParental, rAdult,
+                "Proteja categorias sensíveis com PIN de 4 dígitos.");
 
-        // Seção Catálogo e Cache
-        left.addView(makeSectionTitle("CATÁLOGO E ARMAZENAMENTO", false));
+        // 3. Catálogo e Rede
+        LinearLayout secNet = createSectionCanvas(R.drawable.ic_set_art_network);
+        addMicroHeader(secNet, "CATÁLOGO", true);
+        View rCat = addMinimalRow(secNet, "Atualizar catálogo", "Sincronizar",
+                "Atualiza canais, filmes e séries em segundo plano ou recarrega do zero.", false, v -> {
+                    ProCinemaDialog.showConfirm(
+                            this,
+                            "CATÁLOGO",
+                            "Como deseja atualizar?",
+                            "Em segundo plano: continua assistindo enquanto sincroniza.
 
-        addActionRow(left, "Controle pelo celular (Wi-Fi)", "Abre o QR Code para enviar vídeos e controlar na mesma rede Wi-Fi", "Abrir QR", v -> {
-            HomeActivity.requestOpenPairOnResume = true;
-            finish();
-        });
-        addActionRow(left, "Atualizar catálogo", "Atualize em segundo plano ou recarregue tudo do zero agora", "Atualizar", v -> {
-            ProCinemaDialog.showConfirm(
-                    this,
-                    "CATÁLOGO",
-                    "Como deseja atualizar?",
-                    "Em segundo plano: continua assistindo enquanto sincroniza.\n\nAtualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
-                    "Em segundo plano",
-                    () -> ProCinemaHomeHelper.startSilentCatalogUpdate(this, true),
-                    "Atualizar agora",
-                    () -> ProCinemaHomeHelper.forceFullCatalogReload(this, "Recarregando catálogo completo…")
-            );
-        });
+Atualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
+                            "Em segundo plano",
+                            () -> ProCinemaHomeHelper.startSilentCatalogUpdate(this, true),
+                            "Atualizar agora",
+                            () -> ProCinemaHomeHelper.forceFullCatalogReload(this, "Recarregando catálogo completo…")
+                    );
+                });
+        addMinimalRow(secNet, "Limpar cache de capas", "Limpar",
+                "Libera armazenamento interno removendo miniaturas e imagens temporárias.", false, v -> {
+                    clearImageCache();
+                    Toast.makeText(this, "Cache de imagens limpo.", Toast.LENGTH_SHORT).show();
+                });
 
-        addActionRow(left, "Limpar cache de capas", "Libera espaço em disco removendo imagens em cache", "Limpar", v -> {
-            clearImageCache();
-            Toast.makeText(this, "Cache de imagens limpo.", Toast.LENGTH_SHORT).show();
-        });
-
-        // Seção Rede e Diagnóstico (100% local, peso zero no servidor)
-        left.addView(makeSectionTitle("REDE E DIAGNÓSTICO", false));
+        addMicroHeader(secNet, "CONEXÃO", false);
         final View[] diagRowRef = new View[1];
-        diagRowRef[0] = addActionRow(
-                left,
-                "Testar minha conexão",
-                "Verifica Wi-Fi, DNS e estabilidade direto neste aparelho",
-                "Testar",
-                v -> runLocalConnectionDiagnostic(diagRowRef[0])
-        );
+        diagRowRef[0] = addMinimalRow(secNet, "Testar conexão", "Testar",
+                "Mede estabilidade do Wi-Fi e tempo de resposta DNS direto nesta TV.", false,
+                v -> runLocalConnectionDiagnostic(diagRowRef[0]));
 
-        // Coluna direita: Conta & Sistema dentro de ScrollView (nunca corta "Sair da conta" em nenhuma TV!)
-        ScrollView rightScroll = new ScrollView(this);
-        rightScroll.setFocusable(false);
-        rightScroll.setVerticalScrollBarEnabled(false);
-        rightScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        rightScroll.setVerticalFadingEdgeEnabled(false);
+        addMinimalRow(secNet, "Controle pelo celular", "Abrir QR Wi-Fi",
+                "Exibe o QR Code para parear e enviar conteúdo na mesma rede Wi-Fi.", false, v -> {
+                    HomeActivity.requestOpenPairOnResume = true;
+                    finish();
+                });
+        registerSection(navList, sectionHost, "Catálogo e Rede", secNet, rCat,
+                "Sincronize o catálogo, limpe cache ou verifique sua rede Wi-Fi.");
 
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable rPanelBg = new GradientDrawable();
-        rPanelBg.setColor(Color.parseColor(isKids ? "#071E33" : "#0B101C"));
-        rPanelBg.setCornerRadius(dp(16));
-        rPanelBg.setStroke(dp(1), Color.parseColor(isKids ? "#2838BDF8" : "#26E8BC66"));
-        right.setBackground(rPanelBg);
-        right.setPadding(dp(20), dp(16), dp(20), dp(18));
+        // 4. Sistema
+        LinearLayout secSys = createSectionCanvas(R.drawable.ic_set_art_system);
+        addMicroHeader(secSys, "APLICATIVO", true);
+        View rUpd = addMinimalRow(secSys, "Verificar atualização", "v" + AppUpdater.installedVersionName(this),
+                "Procura novas versões oficiais disponíveis para instalar direto na TV.", false,
+                v -> ProUpdaterHelper.checkManual(this));
+        addMinimalRow(secSys, "Novidades da versão", "Ver resumo",
+                "Mostra o que mudou na atualização instalada atualmente.", false,
+                v -> ProUpdaterHelper.showWhatsNewNow(this));
 
-        TextView accHead = new TextView(this);
-        accHead.setText("CONTA E SISTEMA");
-        accHead.setTextColor(accent);
-        accHead.setTextSize(11f);
-        accHead.setLetterSpacing(0.16f);
-        accHead.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        accHead.setPadding(0, 0, 0, dp(8));
-        right.addView(accHead);
+        addMicroHeader(secSys, "SOBRE", false);
+        addMinimalRow(secSys, "Sobre o Surubim", "QR oficial",
+                "Conheça nossa história, canais oficiais e informações do projeto.", false,
+                v -> showAboutDialog());
+        addInfoPillRow(secSys, "Dispositivo", ApiClient.deviceName());
+        addInfoPillRow(secSys, "Build", "v" + AppUpdater.installedVersionName(this) + " · #" + AppUpdater.installedVersionCode(this));
+        registerSection(navList, sectionHost, "Sistema", secSys, rUpd,
+                "Atualizações, novidades da versão e detalhes deste aparelho.");
 
-        SharedPreferences sp = ApiClient.prefs(this);
-        ProfileManager.Profile activeProf = ProfileManager.getActiveDisplayProfile(this);
-        if (activeProf != null) {
-            LinearLayout profBadge = new LinearLayout(this);
-            profBadge.setOrientation(LinearLayout.HORIZONTAL);
-            profBadge.setGravity(Gravity.CENTER_VERTICAL);
-            profBadge.setPadding(0, dp(2), 0, dp(10));
-            ProfilePickerHelper.AvatarCrestView avPreview = new ProfilePickerHelper.AvatarCrestView(
-                    this, activeProf.color, activeProf.name, activeProf.avatar);
-            LinearLayout.LayoutParams avpLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-            avpLp.rightMargin = dp(12);
-            profBadge.addView(avPreview, avpLp);
-            LinearLayout pMeta = new LinearLayout(this);
-            pMeta.setOrientation(LinearLayout.VERTICAL);
-            TextView tvPN = new TextView(this);
-            tvPN.setText(activeProf.name + (activeProf.isKids ? "  ·  KIDS" : ""));
-            tvPN.setTextColor(Color.WHITE);
-            tvPN.setTextSize(14.5f);
-            tvPN.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            pMeta.addView(tvPN);
-            TextView tvPA = new TextView(this);
-            tvPA.setText(AvatarCatalog.labelFor(activeProf.avatar) + " · Sincronizado na conta");
-            tvPA.setTextColor(Color.parseColor("#8A97AD"));
-            tvPA.setTextSize(11f);
-            pMeta.addView(tvPA);
-            profBadge.addView(pMeta);
-            right.addView(profBadge);
+        // Trava foco superior/inferior na lista esquerda
+        for (int i = 0; i < navItems.size(); i++) {
+            final int idx = i;
+            TextView tv = navItems.get(i);
+            tv.setOnKeyListener((v, keyCode, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return true;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP && idx == 0) return true;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && idx == navItems.size() - 1) return true;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    View target = sectionFirstFocus.get(idx);
+                    if (target != null) {
+                        target.requestFocus();
+                        return true;
+                    }
+                }
+                return false;
+            });
         }
-        addInfoLine(right, "Usuário", sp.getString("username", "-"));
-        addInfoLine(right, "Validade", formatExpiry(sp.getString("expires_at", "")));
-        addInfoLine(right, "Versão", "v" + AppUpdater.installedVersionName(this) + " · build " + AppUpdater.installedVersionCode(this));
-        addInfoLine(right, "Dispositivo", ApiClient.deviceName());
-
-        View div = new View(this);
-        div.setBackgroundColor(Color.parseColor("#1E293B"));
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        dlp.topMargin = dp(10);
-        dlp.bottomMargin = dp(12);
-        right.addView(div, dlp);
-
-        TextView btnEditProf = makeRightButton("Editar perfil", 0);
-        btnEditProf.setOnClickListener(v -> {
-            ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(this);
-            ProfileEditActivity.launch(this, ap != null ? ap.id : "p1", this::recreate);
-        });
-        LinearLayout.LayoutParams eplp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
-        eplp.bottomMargin = dp(8);
-        right.addView(btnEditProf, eplp);
-
-        if (ProfileManager.hasDualProfiles(this)) {
-            TextView btnSwitchProf = makeRightButton("Trocar perfil", 1);
-            btnSwitchProf.setOnClickListener(v -> ProfilePickerHelper.showPickerDialog(this, this::recreate));
-            LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
-            splp.bottomMargin = dp(8);
-            right.addView(btnSwitchProf, splp);
-        }
-
-        TextView btnWhatsNew = makeRightButton("Novidades da versão", 1);
-        btnWhatsNew.setOnClickListener(v -> ProUpdaterHelper.showWhatsNewNow(this));
-        LinearLayout.LayoutParams wnlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
-        wnlp.bottomMargin = dp(8);
-        right.addView(btnWhatsNew, wnlp);
-
-        TextView btnAbout = makeRightButton("Sobre nós", 1);
-        btnAbout.setOnClickListener(v -> showAboutDialog());
-        LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
-        ablp.bottomMargin = dp(8);
-        right.addView(btnAbout, ablp);
-
-        TextView btnUpd = makeRightButton("Verificar atualização do app", 2);
-        btnUpd.setOnClickListener(v -> ProUpdaterHelper.checkManual(this));
-        LinearLayout.LayoutParams uplp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
-        uplp.bottomMargin = dp(8);
-        right.addView(btnUpd, uplp);
-
-        TextView btnLogout = makeRightButton("Sair da conta", 0);
-        btnLogout.setOnClickListener(v -> confirmLogout());
-        right.addView(btnLogout, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
-
-        rightScroll.addView(right, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        cols.addView(rightScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.92f));
 
         setContentView(root);
         refreshValues();
-        firstRow.requestFocus();
+        selectSection(0, false);
+        if (!navItems.isEmpty()) navItems.get(0).requestFocus();
     }
 
-    private TextView makeSectionTitle(String text, boolean first) {
+    private LinearLayout createSectionCanvas(int artResId) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setVisibility(View.GONE);
+
+        ImageView art = new ImageView(this);
+        art.setImageResource(artResId);
+        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(dp(92), dp(72));
+        aLp.gravity = Gravity.CENTER_HORIZONTAL;
+        aLp.bottomMargin = dp(24);
+        panel.addView(art, aLp);
+        return panel;
+    }
+
+    private void addMicroHeader(LinearLayout parent, String text, boolean first) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(accentColor());
-        tv.setTextSize(11f);
-        tv.setLetterSpacing(0.16f);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tv.setPadding(dp(4), dp(first ? 2 : 14), 0, dp(8));
-        return tv;
+        tv.setTextColor(C_MICRO_HDR);
+        tv.setTextSize(10f);
+        tv.setLetterSpacing(0.14f);
+        tv.setTypeface(TF_BOLD);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(4);
+        lp.topMargin = dp(first ? 0 : 16);
+        lp.bottomMargin = dp(7);
+        parent.addView(tv, lp);
     }
 
-    private View addOptionRow(LinearLayout parent, String title, String sub, View.OnClickListener click) {
-        return addActionRow(parent, title, sub, "", click);
-    }
-
-    private View addActionRow(LinearLayout parent, String title, String sub, String rightText, View.OnClickListener click) {
-        final boolean isKids = ProfileManager.isKidsMode(this);
-        final int accent = accentColor();
+    private View addMinimalRow(LinearLayout parent, String label, String valueText,
+                               final String hintText, final boolean destructive,
+                               View.OnClickListener click) {
         final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(18), dp(12), dp(18), dp(12));
+        row.setPadding(dp(16), 0, dp(16), 0);
         row.setFocusable(true);
         row.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
-        final Runnable paintRow = () -> {
-            boolean f = row.hasFocus();
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(12));
-            g.setColor(f
-                    ? Color.parseColor(isKids ? "#0E2D4A" : "#1B1810")
-                    : Color.parseColor(isKids ? "#071E33" : "#0C121F"));
-            g.setStroke(dp(f ? 2 : 1), f ? accent : Color.parseColor("#182235"));
-            row.setBackground(g);
-        };
-        paintRow.run();
-        row.setOnFocusChangeListener((v, has) -> paintRow.run());
-        row.setOnClickListener(click);
 
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
+        final GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(8));
+        bg.setColor(destructive ? C_DANGER_IDLE : C_ROW_IDLE);
+        row.setBackground(bg);
 
-        TextView tvT = new TextView(this);
-        tvT.setText(title);
-        tvT.setTextColor(Color.parseColor("#F8FAFC"));
-        tvT.setTextSize(13.5f);
-        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        texts.addView(tvT);
+        final TextView tvLabel = new TextView(this);
+        tvLabel.setText(label);
+        tvLabel.setTextColor(destructive ? C_DANGER_TEXT : C_TEXT_PRIMARY);
+        tvLabel.setTextSize(13.5f);
+        tvLabel.setTypeface(TF_MED);
+        tvLabel.setMaxLines(1);
+        tvLabel.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(tvLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView tvS = new TextView(this);
-        tvS.setText(sub);
-        tvS.setTextColor(Color.parseColor("#8A96AC"));
-        tvS.setTextSize(11.5f);
-        tvS.setPadding(0, dp(2), 0, 0);
-        texts.addView(tvS);
-
-        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView tvVal = new TextView(this);
-        tvVal.setText(rightText);
-        tvVal.setTextColor(accentTextColor());
+        final TextView tvVal = new TextView(this);
+        tvVal.setText(valueText);
+        tvVal.setTextColor(destructive ? C_DANGER_TEXT : C_TEXT_VALUE);
         tvVal.setTextSize(12.5f);
-        tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvVal.setTypeface(TF_MED);
+        tvVal.setMaxLines(1);
         tvVal.setPadding(dp(12), 0, 0, 0);
         row.addView(tvVal);
         row.setTag(tvVal);
 
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(8);
+        row.setOnFocusChangeListener((v, has) -> {
+            if (destructive) {
+                bg.setColor(has ? C_DANGER_FOCUS : C_DANGER_IDLE);
+                tvLabel.setTextColor(has ? Color.WHITE : C_DANGER_TEXT);
+                tvVal.setTextColor(has ? Color.WHITE : C_DANGER_TEXT);
+            } else {
+                bg.setColor(has ? C_FOCUS_FILL : C_ROW_IDLE);
+                tvLabel.setTextColor(has ? C_FOCUS_TEXT : C_TEXT_PRIMARY);
+                tvVal.setTextColor(has ? C_FOCUS_TEXT : C_TEXT_VALUE);
+            }
+            if (has) {
+                if (tvSectionHint != null && hintText != null) tvSectionHint.setText(hintText);
+                refreshNavVisuals();
+            }
+        });
+
+        row.setOnKeyListener((v, keyCode, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (activeSection >= 0 && activeSection < navItems.size()) {
+                    navItems.get(activeSection).requestFocus();
+                    return true;
+                }
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                return true;
+            }
+            return false;
+        });
+
+        row.setOnClickListener(click);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(43));
+        lp.bottomMargin = dp(6);
         parent.addView(row, lp);
         return row;
     }
 
-    private void addInfoLine(LinearLayout parent, String label, String value) {
+    private void addInfoPillRow(LinearLayout parent, String label, String valueText) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dp(3), 0, dp(3));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), 0, dp(16), 0);
+        row.setFocusable(false);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(8));
+        bg.setColor(0xFF111318);
+        row.setBackground(bg);
 
-        TextView l = new TextView(this);
-        l.setText(label);
-        l.setTextColor(Color.parseColor("#7D879A"));
-        l.setTextSize(12.5f);
-        row.addView(l, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f));
+        TextView tvL = new TextView(this);
+        tvL.setText(label);
+        tvL.setTextColor(C_TEXT_VALUE);
+        tvL.setTextSize(12.5f);
+        tvL.setTypeface(TF_MED);
+        row.addView(tvL, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView v = new TextView(this);
-        v.setText(value);
-        v.setTextColor(Color.parseColor("#F1F5F9"));
-        v.setTextSize(12.5f);
-        v.setSingleLine(true);
-        v.setGravity(Gravity.END);
-        row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f));
+        TextView tvV = new TextView(this);
+        tvV.setText(valueText);
+        tvV.setTextColor(C_TEXT_IDLE);
+        tvV.setTextSize(12f);
+        tvV.setMaxLines(1);
+        tvV.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(tvV);
 
-        parent.addView(row);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        lp.bottomMargin = dp(6);
+        parent.addView(row, lp);
+    }
+
+    private void registerSection(LinearLayout navList, FrameLayout host, String title,
+                                 LinearLayout panel, View firstFocus, String defaultHint) {
+        final int idx = navItems.size();
+        final TextView nav = new TextView(this);
+        nav.setText(title);
+        nav.setTextSize(14f);
+        nav.setTypeface(TF_MED);
+        nav.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        nav.setPadding(dp(16), 0, dp(16), 0);
+        nav.setFocusable(true);
+        nav.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) nav.setDefaultFocusHighlightEnabled(false);
+
+        final GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(8));
+        bg.setColor(Color.TRANSPARENT);
+        nav.setBackground(bg);
+
+        nav.setOnFocusChangeListener((v, has) -> {
+            if (has) {
+                selectSection(idx, true);
+                if (tvSectionHint != null) tvSectionHint.setText(defaultHint);
+            }
+            refreshNavVisuals();
+        });
+        nav.setOnClickListener(v -> {
+            selectSection(idx, true);
+            if (firstFocus != null) firstFocus.requestFocus();
+        });
+
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        nlp.bottomMargin = dp(4);
+        navList.addView(nav, nlp);
+
+        host.addView(panel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        navItems.add(nav);
+        navBgs.add(bg);
+        sectionPanels.add(panel);
+        sectionFirstFocus.add(firstFocus);
+        sectionDefaultHints.add(defaultHint);
+    }
+
+    private void selectSection(int idx, boolean animate) {
+        if (idx < 0 || idx >= sectionPanels.size()) return;
+        boolean changed = (activeSection != idx);
+        activeSection = idx;
+        for (int i = 0; i < sectionPanels.size(); i++) {
+            View p = sectionPanels.get(i);
+            if (i == idx) {
+                p.setVisibility(View.VISIBLE);
+                if (animate && changed) {
+                    p.animate().cancel();
+                    p.setAlpha(0f);
+                    p.animate().alpha(1f).setDuration(130L).start();
+                } else {
+                    p.setAlpha(1f);
+                }
+            } else {
+                p.animate().cancel();
+                p.setVisibility(View.GONE);
+            }
+        }
+        if (tvSectionHint != null && idx < sectionDefaultHints.size()) {
+            tvSectionHint.setText(sectionDefaultHints.get(idx));
+        }
+        refreshNavVisuals();
+    }
+
+    private void refreshNavVisuals() {
+        for (int i = 0; i < navItems.size(); i++) {
+            TextView tv = navItems.get(i);
+            GradientDrawable bg = navBgs.get(i);
+            boolean focused = tv.hasFocus();
+            boolean selected = (i == activeSection);
+            if (focused) {
+                bg.setColor(C_FOCUS_FILL);
+                tv.setTextColor(C_FOCUS_TEXT);
+            } else if (selected) {
+                bg.setColor(C_ROW_SELECTED);
+                tv.setTextColor(Color.WHITE);
+            } else {
+                bg.setColor(Color.TRANSPARENT);
+                tv.setTextColor(C_TEXT_IDLE);
+            }
+        }
     }
 
     private TextView makeRightButton(String label, final boolean primary) {
         return makeRightButton(label, primary ? 2 : 1);
     }
 
-    // style: 2 = primary (dourado SURUBIM / azul Kids), 1 = secondary obsidian, 0 = destructive (sair da conta)
+    // Mantido para showAboutDialog() e diálogos auxiliares
     private TextView makeRightButton(String label, final int style) {
-        final boolean isKids = ProfileManager.isKidsMode(this);
-        final int accent = accentColor();
         final TextView btn = new TextView(this);
         btn.setText(label);
         btn.setGravity(Gravity.CENTER);
         btn.setTextSize(13f);
-        btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        btn.setTypeface(TF_BOLD);
         btn.setFocusable(true);
         btn.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) btn.setDefaultFocusHighlightEnabled(false);
+        final GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(8));
         final Runnable paintBtn = () -> {
             boolean f = btn.hasFocus();
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(10));
-            if (style == 2) {
-                g.setColor(f ? accent : accentSoftColor());
-                g.setStroke(dp(f ? 2 : 1), f ? Color.parseColor(isKids ? "#BAE6FD" : "#F7DF98") : accent);
-                btn.setTextColor(f ? Color.parseColor("#05070C") : accentTextColor());
-            } else if (style == 1) {
-                g.setColor(f
-                        ? Color.parseColor(isKids ? "#0E2D4A" : "#1B1810")
-                        : Color.parseColor(isKids ? "#0A2540" : "#111827"));
-                g.setStroke(dp(f ? 2 : 1), f ? accent : Color.parseColor("#1E293B"));
-                btn.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#E2E8F0"));
+            if (style == 0) {
+                g.setColor(f ? C_DANGER_FOCUS : C_DANGER_IDLE);
+                btn.setTextColor(f ? Color.WHITE : C_DANGER_TEXT);
             } else {
-                g.setColor(Color.parseColor(f ? "#DC2626" : "#1AEF4444"));
-                g.setStroke(dp(f ? 2 : 1), Color.parseColor(f ? "#FCA5A5" : "#44EF4444"));
-                btn.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#FCA5A5"));
+                g.setColor(f ? C_FOCUS_FILL : C_ROW_IDLE);
+                btn.setTextColor(f ? C_FOCUS_TEXT : C_TEXT_PRIMARY);
             }
             btn.setBackground(g);
         };
@@ -463,10 +646,10 @@ public class SettingsActivity extends AppCompatActivity {
         boolean autoNext = sp.getBoolean("pref_auto_next", true);
         boolean hideAdult = sp.getBoolean("pref_hide_adult", false);
 
-        valAspect.setText(ASPECT_LABELS[asp]);
-        valBuffer.setText(BUFFER_LABELS[buf]);
-        valAutoNext.setText(autoNext ? "Ativado" : "Desativado");
-        valHideAdult.setText(hideAdult ? "Ativado" : "Desativado");
+        if (valAspect != null) valAspect.setText(ASPECT_LABELS[asp]);
+        if (valBuffer != null) valBuffer.setText(BUFFER_LABELS[buf]);
+        if (valAutoNext != null) valAutoNext.setText(autoNext ? "Ativado" : "Desativado");
+        if (valHideAdult != null) valHideAdult.setText(hideAdult ? "Ativado" : "Desativado");
         String pin = sp.getString("pref_parental_pin", "");
         if (valPin != null) valPin.setText(pin.length() == 4 ? "Configurado" : "Não definido");
     }
@@ -646,15 +829,7 @@ public class SettingsActivity extends AppCompatActivity {
         if (netDiagBusy || row == null) return;
         netDiagBusy = true;
         final TextView tvVal = (row.getTag() instanceof TextView) ? (TextView) row.getTag() : null;
-        TextView subFound = null;
-        if (row instanceof LinearLayout && ((LinearLayout) row).getChildCount() > 0) {
-            View c0 = ((LinearLayout) row).getChildAt(0);
-            if (c0 instanceof LinearLayout && ((LinearLayout) c0).getChildCount() > 1) {
-                View c1 = ((LinearLayout) c0).getChildAt(1);
-                if (c1 instanceof TextView) subFound = (TextView) c1;
-            }
-        }
-        final TextView tvSub = subFound;
+        final TextView tvSub = tvSectionHint;
         if (tvVal != null) tvVal.setText("Testando…");
         if (tvSub != null) tvSub.setText("Medindo resposta da internet e DNS direto na TV…");
 

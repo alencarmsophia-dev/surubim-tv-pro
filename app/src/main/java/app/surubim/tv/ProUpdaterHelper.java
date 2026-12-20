@@ -249,8 +249,8 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-        { "Central de Esportes 60 fps", "Eliminados os gargalos de GPU e rolagem no Fire TV e TV Boxes, mantendo o mesmo visual com navegação muito mais lisa." },
-        { "Canais e entrada mais leves", "Índice de canais em cache inteligente, listagem sem travamentos ao segurar o controle e entrada direta otimizada." }
+        { "Configurações minimalistas", "Novo visual OLED em 5 seções limpas sem rolagem, foco branco invertido e ilustrações exclusivas de traço fino." },
+        { "Esportes e canais a 60 fps", "Mantidas todas as otimizações de GPU na Central de Esportes, listagem de canais e player anti-travamento." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -268,7 +268,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.14");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.15");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }
