@@ -249,9 +249,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-            { "Nova tela nativa de Edição de Perfil", "Personalize nome, cor e foto em uma tela dedicada controlada pelo D-Pad, acessível na entrada e em Configurações." },
-            { "Avatares quadrados, Originais e TMDB", "Visual quadrado arredondado moderno com 6 personagens originais SURUBIM, séries icônicas da TMDB e animações Kids." },
-            { "Sincronização automática na conta", "A foto e o nome do seu perfil acompanham sua conta automaticamente entre o celular e a TV." }
+            { "Ícones de perfil 100% nativos e instantâneos", "Avatares e logos oficiais das séries agora abrem na hora direto do app, sem depender de carregamento de API." },
+            { "5 personagens por série em fundo liso", "Game of Thrones, Breaking Bad, Stranger Things, La Casa de Papel e Peaky Blinders com rostos centralizados e alta definição." },
+            { "Os clássicos repaginados", "Novos ícones minimalistas em cores sólidas padrão SURUBIM, mantendo o Modo Kids 100% blindado." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -269,7 +269,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.5");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.6");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }

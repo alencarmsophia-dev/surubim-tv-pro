@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
  */
 public final class AvatarCatalog {
 
-    public static final String CAT_ORIGINALS = "Originais SURUBIM";
+    public static final String CAT_ORIGINALS = "Os clássicos";
     public static final String CAT_SERIES    = "Séries Icônicas";
     public static final String CAT_KIDS      = "Kids & Animação";
 
@@ -81,12 +81,14 @@ public final class AvatarCatalog {
         public final int tvId;
         public final String title;
         public final boolean kidsSafe;
+        public final int logoRes;
         public final List<AvatarOption> slots;
 
-        public SeriesShelf(int tvId, String title, boolean kidsSafe, List<AvatarOption> slots) {
+        public SeriesShelf(int tvId, String title, boolean kidsSafe, int logoRes, List<AvatarOption> slots) {
             this.tvId = tvId;
             this.title = title;
             this.kidsSafe = kidsSafe;
+            this.logoRes = logoRes;
             this.slots = Collections.unmodifiableList(slots);
         }
     }
@@ -128,30 +130,52 @@ public final class AvatarCatalog {
     private static final Map<String, AvatarOption> BY_ID = new HashMap<>();
 
     static {
-        // 1. Originais SURUBIM (exclusivos, zero rede)
-        addOriginal(new AvatarOption("orig:surubim", "Surubim", CAT_ORIGINALS, true, R.drawable.av_orig_surubim));
-        addOriginal(new AvatarOption("orig:leao",    "Leão Dourado", CAT_ORIGINALS, true, R.drawable.av_orig_leao));
-        addOriginal(new AvatarOption("orig:astro",   "Astronauta", CAT_ORIGINALS, true, R.drawable.av_orig_astro));
-        addOriginal(new AvatarOption("orig:raposa",  "Raposa", CAT_ORIGINALS, true, R.drawable.av_orig_raposa));
-        addOriginal(new AvatarOption("orig:panda",   "Panda", CAT_ORIGINALS, true, R.drawable.av_orig_panda));
-        addOriginal(new AvatarOption("orig:coruja",  "Coruja", CAT_ORIGINALS, true, R.drawable.av_orig_coruja));
-        addOriginal(new AvatarOption("mono",         "Inicial", CAT_ORIGINALS, true, 0));
+        // 1. Os clássicos (6 blocos lisos de cor padrão SURUBIM + Inicial — 100% nativos, 0 ms)
+        addOriginal(new AvatarOption("orig:surubim", "Clássico Ouro",      CAT_ORIGINALS, true, R.drawable.av_orig_surubim));
+        addOriginal(new AvatarOption("orig:leao",    "Clássico Rubi",      CAT_ORIGINALS, true, R.drawable.av_orig_leao));
+        addOriginal(new AvatarOption("orig:astro",   "Clássico Safira",    CAT_ORIGINALS, true, R.drawable.av_orig_astro));
+        addOriginal(new AvatarOption("orig:raposa",  "Clássico Esmeralda", CAT_ORIGINALS, true, R.drawable.av_orig_raposa));
+        addOriginal(new AvatarOption("orig:panda",   "Clássico Ametista",  CAT_ORIGINALS, true, R.drawable.av_orig_panda));
+        addOriginal(new AvatarOption("orig:coruja",  "Clássico Grafite",   CAT_ORIGINALS, true, R.drawable.av_orig_coruja));
+        addOriginal(new AvatarOption("mono",         "Inicial",            CAT_ORIGINALS, true, 0));
 
-        // 2. Séries Icônicas (3 personagens principais por série via TMDB aggregate_credits)
-        addSeriesShelf(1399,   "Game of Thrones", false, new String[] { "Tyrion Lannister", "Jon Snow", "Jaime Lannister" });
-        addSeriesShelf(1396,   "Breaking Bad",    false, new String[] { "Walter White", "Jesse Pinkman", "Skyler White" });
-        addSeriesShelf(66732,  "Stranger Things", false, new String[] { "Joyce Byers", "Jim Hopper", "Eleven" });
-        addSeriesShelf(71446,  "La Casa de Papel",false, new String[] { "Tóquio", "Raquel Murillo", "Professor" });
-        addSeriesShelf(60574,  "Peaky Blinders",  false, new String[] { "Thomas Shelby", "Arthur Shelby", "Ada Shelby" });
-        addSeriesShelf(100088, "The Last of Us",  false, new String[] { "Ellie Williams", "Joel Miller", "Tommy Miller" });
-        addSeriesShelf(119051, "Wandinha",        false, new String[] { "Wandinha Addams", "Enid Sinclair", "Tyler Galpin" });
-        addSeriesShelf(77169,  "Cobra Kai",       false, new String[] { "Johnny Lawrence", "Daniel LaRusso", "Amanda LaRusso" });
+        // 2. Séries Icônicas (5 personagens em estúdio com fundo liso + logo PNG nativo — 0 ms, zero espera de API)
+        addNativeSeriesShelf(1399, "Game of Thrones", R.drawable.logo_ser_got,
+                new String[] { "Jon Snow", "Daenerys Targaryen", "Tyrion Lannister", "Arya Stark", "Rei da Noite" },
+                new int[] {
+                        R.drawable.av_ser_got_0, R.drawable.av_ser_got_1, R.drawable.av_ser_got_2,
+                        R.drawable.av_ser_got_3, R.drawable.av_ser_got_4
+                });
+        addNativeSeriesShelf(1396, "Breaking Bad", R.drawable.logo_ser_bb,
+                new String[] { "Walter White", "Jesse Pinkman", "Saul Goodman", "Gus Fring", "Mike Ehrmantraut" },
+                new int[] {
+                        R.drawable.av_ser_bb_0, R.drawable.av_ser_bb_1, R.drawable.av_ser_bb_2,
+                        R.drawable.av_ser_bb_3, R.drawable.av_ser_bb_4
+                });
+        addNativeSeriesShelf(66732, "Stranger Things", R.drawable.logo_ser_st,
+                new String[] { "Eleven", "Jim Hopper", "Dustin Henderson", "Steve Harrington", "Max Mayfield" },
+                new int[] {
+                        R.drawable.av_ser_st_0, R.drawable.av_ser_st_1, R.drawable.av_ser_st_2,
+                        R.drawable.av_ser_st_3, R.drawable.av_ser_st_4
+                });
+        addNativeSeriesShelf(71446, "La Casa de Papel", R.drawable.logo_ser_lcdp,
+                new String[] { "O Professor", "Tóquio", "Berlim", "Denver", "Nairóbi" },
+                new int[] {
+                        R.drawable.av_ser_lcdp_0, R.drawable.av_ser_lcdp_1, R.drawable.av_ser_lcdp_2,
+                        R.drawable.av_ser_lcdp_3, R.drawable.av_ser_lcdp_4
+                });
+        addNativeSeriesShelf(60574, "Peaky Blinders", R.drawable.logo_ser_pb,
+                new String[] { "Thomas Shelby", "Arthur Shelby", "Polly Gray", "Alfie Solomons", "Ada Shelby" },
+                new int[] {
+                        R.drawable.av_ser_pb_0, R.drawable.av_ser_pb_1, R.drawable.av_ser_pb_2,
+                        R.drawable.av_ser_pb_3, R.drawable.av_ser_pb_4
+                });
 
-        // 3. Kids & Animação (3 artes oficiais do desenho via TMDB /images — nunca dubladores humanos)
-        addSeriesShelf(387,   "Bob Esponja",   true, new String[] { "Bob Esponja #1", "Bob Esponja #2", "Bob Esponja #3" });
-        addSeriesShelf(82728, "Bluey",         true, new String[] { "Bluey #1", "Bluey #2", "Bluey #3" });
-        addSeriesShelf(60572, "Pokémon",       true, new String[] { "Pokémon #1", "Pokémon #2", "Pokémon #3" });
-        addSeriesShelf(40075, "Gravity Falls", true, new String[] { "Gravity Falls #1", "Gravity Falls #2", "Gravity Falls #3" });
+        // 3. Kids & Animação (logos PNG nativos + artes do desenho, nunca dubladores)
+        addSeriesShelf(387,   "Bob Esponja",   true, R.drawable.logo_ser_kids_bob,   new String[] { "Bob Esponja #1", "Bob Esponja #2", "Bob Esponja #3" });
+        addSeriesShelf(82728, "Bluey",         true, R.drawable.logo_ser_kids_bluey, new String[] { "Bluey #1", "Bluey #2", "Bluey #3" });
+        addSeriesShelf(60572, "Pokémon",       true, R.drawable.logo_ser_kids_poke,  new String[] { "Pokémon #1", "Pokémon #2", "Pokémon #3" });
+        addSeriesShelf(40075, "Gravity Falls", true, R.drawable.logo_ser_kids_gf,    new String[] { "Gravity Falls #1", "Gravity Falls #2", "Gravity Falls #3" });
     }
 
     private AvatarCatalog() {}
@@ -162,7 +186,20 @@ public final class AvatarCatalog {
         BY_ID.put(opt.id, opt);
     }
 
-    private static void addSeriesShelf(int tvId, String title, boolean kidsSafe, String[] defaultLabels) {
+    private static void addNativeSeriesShelf(int tvId, String title, int logoRes, String[] labels, int[] drawables) {
+        List<AvatarOption> slots = new ArrayList<>();
+        int count = Math.min(labels.length, drawables.length);
+        for (int i = 0; i < count; i++) {
+            String id = "tmdb:c:" + tvId + ":" + i;
+            AvatarOption opt = new AvatarOption(id, labels[i], CAT_SERIES, false, drawables[i]);
+            slots.add(opt);
+            ALL.add(opt);
+            BY_ID.put(id, opt);
+        }
+        SERIES_SHELVES.add(new SeriesShelf(tvId, title, false, logoRes, slots));
+    }
+
+    private static void addSeriesShelf(int tvId, String title, boolean kidsSafe, int logoRes, String[] defaultLabels) {
         List<AvatarOption> slots = new ArrayList<>();
         String prefix = kidsSafe ? "tmdb:k:" : "tmdb:c:";
         String cat = kidsSafe ? CAT_KIDS : CAT_SERIES;
@@ -174,7 +211,7 @@ public final class AvatarCatalog {
             ALL.add(opt);
             BY_ID.put(id, opt);
         }
-        SERIES_SHELVES.add(new SeriesShelf(tvId, title, kidsSafe, slots));
+        SERIES_SHELVES.add(new SeriesShelf(tvId, title, kidsSafe, logoRes, slots));
     }
 
     public static boolean isValidId(String id) {
@@ -198,7 +235,7 @@ public final class AvatarCatalog {
 
     private static synchronized LruCache<String, Bitmap> getMemCache(Context ctx) {
         if (memCache == null) {
-            int maxKb = isLowRamDevice(ctx) ? 2048 : 6144; // 2 MB TV 1 GB | 6 MB Mobile
+            int maxKb = isLowRamDevice(ctx) ? 3072 : 8192; // 2 MB TV 1 GB | 6 MB Mobile
             memCache = new LruCache<String, Bitmap>(maxKb) {
                 @Override protected int sizeOf(String key, Bitmap bmp) {
                     return Math.max(1, bmp.getByteCount() / 1024);
@@ -266,12 +303,12 @@ public final class AvatarCatalog {
         if (dyn != null && !dyn.isEmpty()) return dyn;
         AvatarOption o = BY_ID.get(clean);
         if (o != null) return o.label;
-        if ("lion".equals(clean)) return "Leão Dourado";
-        if ("astro".equals(clean)) return "Astronauta";
-        if ("fox".equals(clean)) return "Raposa";
-        if ("owl".equals(clean)) return "Coruja";
-        if ("cat".equals(clean)) return "Panda";
-        if ("robot".equals(clean)) return "Surubim";
+        if ("lion".equals(clean)) return "Clássico Rubi";
+        if ("astro".equals(clean)) return "Clássico Safira";
+        if ("fox".equals(clean)) return "Clássico Esmeralda";
+        if ("owl".equals(clean)) return "Clássico Grafite";
+        if ("cat".equals(clean)) return "Clássico Ametista";
+        if ("robot".equals(clean)) return "Clássico Ouro";
         if (clean.startsWith("tmdb:")) return "Personagem TMDB";
         return "Perfil";
     }
@@ -345,6 +382,23 @@ public final class AvatarCatalog {
         if (avatarId == null || memCache == null) return null;
         Bitmap b = memCache.get(avatarId.trim());
         return (b != null && !b.isRecycled()) ? b : null;
+    }
+
+    /**
+     * Retorna bitmap imediatamente (0 ms) para qualquer ícone nativo embutido no APK
+     * (Os clássicos e os 25 retratos de séries), cacheando no LruCache em memória.
+     */
+    public static Bitmap getLocalBitmapSync(Context ctx, String avatarId) {
+        if (ctx == null || avatarId == null || avatarId.trim().isEmpty()) return null;
+        String cleanId = avatarId.trim();
+        LruCache<String, Bitmap> cache = getMemCache(ctx.getApplicationContext());
+        Bitmap cached = cache.get(cleanId);
+        if (cached != null && !cached.isRecycled()) return cached;
+        int localRes = resolveLocalDrawable(cleanId);
+        if (localRes == 0) return null;
+        Bitmap bmp = decodeLocalDrawable(ctx.getApplicationContext(), localRes);
+        if (bmp != null) cache.put(cleanId, bmp);
+        return bmp;
     }
 
     /** Carrega o bitmap do avatar (local ou TMDB com cache em disco + memória). */

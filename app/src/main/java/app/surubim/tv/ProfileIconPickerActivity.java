@@ -133,7 +133,7 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         content.setPadding(0, dp(6), 0, dp(36));
 
         // 1. Originais SURUBIM
-        addTextHeader(content, "Originais SURUBIM", false);
+        addTextHeader(content, "Os clássicos", false);
         HorizontalScrollView origHsv = createHorizontalRow(content);
         LinearLayout origRow = (LinearLayout) origHsv.getChildAt(0);
         for (AvatarCatalog.AvatarOption opt : AvatarCatalog.getOriginals()) {
@@ -212,15 +212,22 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         headerBox.addView(logoIv, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(32), Gravity.START | Gravity.CENTER_VERTICAL));
 
-        AvatarCatalog.loadSeriesLogoAsync(this, shelf.tvId, (tvId, bmp) -> {
-            if (!isFinishing() && !isDestroyed() && bmp != null && !bmp.isRecycled()) {
-                logoIv.setImageBitmap(bmp);
-                logoIv.setAlpha(0f);
-                logoIv.setVisibility(View.VISIBLE);
-                logoIv.animate().alpha(1f).setDuration(200L).start();
-                fallbackTv.setVisibility(View.GONE);
-            }
-        });
+        if (shelf.logoRes != 0) {
+            logoIv.setImageResource(shelf.logoRes);
+            logoIv.setAlpha(1f);
+            logoIv.setVisibility(View.VISIBLE);
+            fallbackTv.setVisibility(View.GONE);
+        } else {
+            AvatarCatalog.loadSeriesLogoAsync(this, shelf.tvId, (tvId, bmp) -> {
+                if (!isFinishing() && !isDestroyed() && bmp != null && !bmp.isRecycled()) {
+                    logoIv.setImageBitmap(bmp);
+                    logoIv.setAlpha(0f);
+                    logoIv.setVisibility(View.VISIBLE);
+                    logoIv.animate().alpha(1f).setDuration(200L).start();
+                    fallbackTv.setVisibility(View.GONE);
+                }
+            });
+        }
 
         parent.addView(headerBox, hLp);
     }

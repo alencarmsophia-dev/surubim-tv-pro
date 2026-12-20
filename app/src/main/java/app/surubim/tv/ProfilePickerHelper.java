@@ -187,7 +187,8 @@ public class ProfilePickerHelper {
                 loadedBmp = null;
                 return;
             }
-            Bitmap cached = AvatarCatalog.getCachedBitmap(avatarId);
+            Bitmap cached = AvatarCatalog.getLocalBitmapSync(getContext(), avatarId);
+            if (cached == null) cached = AvatarCatalog.getCachedBitmap(avatarId);
             if (cached != null && !cached.isRecycled()) {
                 loadedBmp = cached;
                 return;
