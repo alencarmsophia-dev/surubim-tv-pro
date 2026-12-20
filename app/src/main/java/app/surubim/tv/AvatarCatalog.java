@@ -171,11 +171,19 @@ public final class AvatarCatalog {
                         R.drawable.av_ser_pb_3, R.drawable.av_ser_pb_4
                 });
 
-        // 3. Kids & Animação (logos PNG nativos + artes do desenho, nunca dubladores)
-        addSeriesShelf(387,   "Bob Esponja",   true, R.drawable.logo_ser_kids_bob,   new String[] { "Bob Esponja #1", "Bob Esponja #2", "Bob Esponja #3" });
-        addSeriesShelf(82728, "Bluey",         true, R.drawable.logo_ser_kids_bluey, new String[] { "Bluey #1", "Bluey #2", "Bluey #3" });
-        addSeriesShelf(60572, "Pokémon",       true, R.drawable.logo_ser_kids_poke,  new String[] { "Pokémon #1", "Pokémon #2", "Pokémon #3" });
-        addSeriesShelf(40075, "Gravity Falls", true, R.drawable.logo_ser_kids_gf,    new String[] { "Gravity Falls #1", "Gravity Falls #2", "Gravity Falls #3" });
+        // 3. Kids & Animação (4 personagens por desenho em fundo liso + logo PNG nativo — 0 ms, zero API)
+        addNativeKidsShelf(387, "Bob Esponja", R.drawable.logo_ser_kids_bob,
+                new String[] { "Bob Esponja", "Patrick Estrela", "Lula Molusco", "Sandy Bochechas" },
+                new int[] { R.drawable.av_kids_bob_0, R.drawable.av_kids_bob_1, R.drawable.av_kids_bob_2, R.drawable.av_kids_bob_3 });
+        addNativeKidsShelf(82728, "Bluey", R.drawable.logo_ser_kids_bluey,
+                new String[] { "Bluey", "Bingo", "Bandit", "Chilli" },
+                new int[] { R.drawable.av_kids_bluey_0, R.drawable.av_kids_bluey_1, R.drawable.av_kids_bluey_2, R.drawable.av_kids_bluey_3 });
+        addNativeKidsShelf(60572, "Pokémon", R.drawable.logo_ser_kids_poke,
+                new String[] { "Pikachu", "Charmander", "Squirtle", "Bulbasaur" },
+                new int[] { R.drawable.av_kids_poke_0, R.drawable.av_kids_poke_1, R.drawable.av_kids_poke_2, R.drawable.av_kids_poke_3 });
+        addNativeKidsShelf(40075, "Gravity Falls", R.drawable.logo_ser_kids_gf,
+                new String[] { "Dipper Pines", "Mabel Pines", "Tio-Avô Stan", "Bill Cipher" },
+                new int[] { R.drawable.av_kids_gf_0, R.drawable.av_kids_gf_1, R.drawable.av_kids_gf_2, R.drawable.av_kids_gf_3 });
     }
 
     private AvatarCatalog() {}
@@ -197,6 +205,19 @@ public final class AvatarCatalog {
             BY_ID.put(id, opt);
         }
         SERIES_SHELVES.add(new SeriesShelf(tvId, title, false, logoRes, slots));
+    }
+
+    private static void addNativeKidsShelf(int tvId, String title, int logoRes, String[] labels, int[] drawables) {
+        List<AvatarOption> slots = new ArrayList<>();
+        int count = Math.min(labels.length, drawables.length);
+        for (int i = 0; i < count; i++) {
+            String id = "tmdb:k:" + tvId + ":" + i;
+            AvatarOption opt = new AvatarOption(id, labels[i], CAT_KIDS, true, drawables[i]);
+            slots.add(opt);
+            ALL.add(opt);
+            BY_ID.put(id, opt);
+        }
+        SERIES_SHELVES.add(new SeriesShelf(tvId, title, true, logoRes, slots));
     }
 
     private static void addSeriesShelf(int tvId, String title, boolean kidsSafe, int logoRes, String[] defaultLabels) {
@@ -235,7 +256,7 @@ public final class AvatarCatalog {
 
     private static synchronized LruCache<String, Bitmap> getMemCache(Context ctx) {
         if (memCache == null) {
-            int maxKb = isLowRamDevice(ctx) ? 3072 : 8192; // 2 MB TV 1 GB | 6 MB Mobile
+            int maxKb = isLowRamDevice(ctx) ? 4096 : 10240; // 2 MB TV 1 GB | 6 MB Mobile
             memCache = new LruCache<String, Bitmap>(maxKb) {
                 @Override protected int sizeOf(String key, Bitmap bmp) {
                     return Math.max(1, bmp.getByteCount() / 1024);

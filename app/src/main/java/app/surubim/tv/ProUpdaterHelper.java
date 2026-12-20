@@ -251,7 +251,7 @@ public class ProUpdaterHelper {
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
             { "Central de Esportes corrigida e 60 fps", "Fim do corte nos dias da semana ao rolar, rolagem suave centrada no foco e zero piscadas ou jogos duplicados." },
             { "Navegação D-Pad mais fluida", "Transição direta dos dias para os jogos, retorno inteligente ao campeonato ativo e busca mais responsiva." },
-            { "Ícones de perfil 100% nativos", "Os clássicos repaginados e 5 personagens em fundo liso por série abrindo na hora direto do app." }
+            { "Ícones de perfil 100% nativos", "Os clássicos, 5 personagens por série e 4 por animação Kids em fundo liso, tudo 100% nativo em 0 ms." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -269,7 +269,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.7");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.8");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }
