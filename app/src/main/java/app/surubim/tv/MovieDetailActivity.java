@@ -3,6 +3,8 @@ package app.surubim.tv;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -11,29 +13,42 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Tela de Detalhes de Filme — SURUBIM TV Pro (v1.2.3):
- * - Carregamento suave paciente (~3s) aguardando backdrop HD 1280x720 + metadados TMDB + logo PNG
- * - Pílulas de metadados limpas (Ano, Duração, Nota, Categoria) + elenco + sinopse confortável
- * - Botões cinema originais (branco luminoso + vidro obsidian fosco) sem nada genérico
+ * Tela de Detalhes de Filme — SURUBIM TV Pro (v1.11.19-beta):
+ * - Layout unificado Cinema OLED (Opção 3 + transição suave guiada):
+ *   Hero full-bleed no topo com metadados tipográficos limpos (zero bolhas redondas),
+ *   botões horizontais 8dp (Assistir/Continuar + Minha Lista + Reiniciar) e
+ *   aba "Você também pode gostar" na base que sobe suavemente ao descer com o D-Pad.
+ * - Otimizada para 60 fps em TVs de 1 GB RAM (RecyclerView + Drawables imutáveis).
  */
 public class MovieDetailActivity extends AppCompatActivity {
+
+    private static final int C_BG = 0xFF05070C;
+    private static final int C_WHITE = 0xFFFFFFFF;
+    private static final int C_TEXT_SUB = 0xFFB8C4D6;
+    private static final int C_TEXT_MUTED = 0xFF8A97AB;
+    private static final int C_GOLD = 0xFFE8BC66;
 
     private String movieTitle = "";
     private String movieUrl = "";
@@ -45,18 +60,31 @@ public class MovieDetailActivity extends AppCompatActivity {
 
     private FrameLayout loaderOverlay;
     private boolean revealed = false;
+    private boolean inLowerZone = false;
+    private boolean hasSimilar = false;
 
     private ImageView ivBackdrop;
+    private View dimOverlay;
+    private FrameLayout logoContainer;
     private ImageView ivTitleLogo;
     private TextView tvTitle;
-    private LinearLayout metaPillsRow;
+
+    private LinearLayout heroDetailsBox;
+    private TextView tvMetaLine;
     private TextView tvOverview;
     private TextView tvCast;
+    private LinearLayout btnRow;
     private TextView btnPlay;
     private TextView btnFav;
     private TextView btnClearProg;
-    private LinearLayout similarSection;
-    private LinearLayout similarRow;
+
+    private LinearLayout lowerZone;
+    private TextView tabSimilar;
+    private View tabSimilarUnderline;
+    private RecyclerView rvSimilar;
+    private SimilarMovieAdapter similarAdapter;
+
+    private int lowerRestingOffsetPx = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -87,27 +115,42 @@ public class MovieDetailActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
-    private void buildUi() {
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#05070C"));
+    @Override
+    public void onBackPressed() {
+        if (inLowerZone) {
+            exitLowerZone(true);
+            return;
+        }
+        super.onBackPressed();
+    }
 
-        // Backdrop HD 1280x720 full-bleed
+    private void buildUi() {
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        // Posição de descanso da aba inferior: sempre visível na base do Hero sem cortar
+        lowerRestingOffsetPx = Math.max(dp(230), Math.round(sh * 0.48f));
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(C_BG);
+        root.setClipChildren(true);
+        root.setClipToPadding(true);
+
+        // 1. Backdrop HD full-bleed
         ivBackdrop = new ImageView(this);
         ivBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ivBackdrop.setAlpha(0f);
         root.addView(ivBackdrop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        int sw = getResources().getDisplayMetrics().widthPixels;
         View leftScrim = new View(this);
         leftScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#EE05070C"),
-                        Color.parseColor("#B005070C"),
-                        Color.parseColor("#3805070C"),
-                        Color.parseColor("#0005070C")
+                        0xFF05070C,
+                        0xEE05070C,
+                        0xAD05070C,
+                        0x3605070C,
+                        0x0005070C
                 }
         ));
         root.addView(leftScrim, new FrameLayout.LayoutParams(
@@ -116,86 +159,127 @@ public class MovieDetailActivity extends AppCompatActivity {
         View botScrim = new View(this);
         botScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{ Color.parseColor("#E005070C"), Color.parseColor("#0005070C") }
+                new int[]{ 0xF005070C, 0x8805070C, 0x0005070C }
         ));
         root.addView(botScrim, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(190), Gravity.BOTTOM));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(230), Gravity.BOTTOM));
 
-        // Coluna editorial esquerda
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setGravity(Gravity.CENTER_VERTICAL);
-        col.setPadding(dp(60), dp(36), dp(32), dp(36));
-        col.setClipChildren(false);
-        col.setClipToPadding(false);
+        // Escurecimento suave quando o usuário desce para "Você também pode gostar"
+        dimOverlay = new View(this);
+        dimOverlay.setBackgroundColor(C_BG);
+        dimOverlay.setAlpha(0f);
+        root.addView(dimOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 2. Logo fixo no topo esquerdo (encolhe suavemente ao descer para as abas)
+        logoContainer = new FrameLayout(this);
+        logoContainer.setPivotX(0f);
+        logoContainer.setPivotY(0f);
+        logoContainer.setClipChildren(false);
 
         ivTitleLogo = new ImageView(this);
         ivTitleLogo.setScaleType(ImageView.ScaleType.FIT_START);
         ivTitleLogo.setAdjustViewBounds(true);
         ivTitleLogo.setVisibility(View.GONE);
-        col.addView(ivTitleLogo, new LinearLayout.LayoutParams(dp(390), dp(96)));
+        logoContainer.addView(ivTitleLogo, new FrameLayout.LayoutParams(dp(370), dp(86), Gravity.START | Gravity.CENTER_VERTICAL));
 
         tvTitle = new TextView(this);
         tvTitle.setText(movieTitle);
-        tvTitle.setTextColor(Color.parseColor("#F8FAFC"));
-        tvTitle.setTextSize(34f);
+        tvTitle.setTextColor(0xFFF8FAFC);
+        tvTitle.setTextSize(32f);
         tvTitle.setMaxLines(2);
         tvTitle.setEllipsize(TextUtils.TruncateAt.END);
         tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvTitle.setShadowLayer(12f, 0f, 3f, Color.parseColor("#CC000000"));
-        col.addView(tvTitle, new LinearLayout.LayoutParams(dp(480), ViewGroup.LayoutParams.WRAP_CONTENT));
+        tvTitle.setShadowLayer(12f, 0f, 3f, 0xCC000000);
+        logoContainer.addView(tvTitle, new FrameLayout.LayoutParams(dp(490), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
 
-        metaPillsRow = new LinearLayout(this);
-        metaPillsRow.setOrientation(LinearLayout.HORIZONTAL);
-        metaPillsRow.setGravity(Gravity.CENTER_VERTICAL);
-        metaPillsRow.setPadding(0, dp(14), 0, dp(14));
-        col.addView(metaPillsRow);
-        renderMetaPills(null);
+        FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
+                dp(500), dp(92), Gravity.TOP | Gravity.START);
+        logoLp.leftMargin = dp(58);
+        logoLp.topMargin = dp(40);
+        root.addView(logoContainer, logoLp);
+
+        // 3. Bloco Hero (metadados tipográficos limpos + sinopse + elenco + botões horizontais 8dp)
+        heroDetailsBox = new LinearLayout(this);
+        heroDetailsBox.setOrientation(LinearLayout.VERTICAL);
+        heroDetailsBox.setClipChildren(false);
+        heroDetailsBox.setClipToPadding(false);
+
+        tvMetaLine = new TextView(this);
+        tvMetaLine.setText("Filme");
+        tvMetaLine.setTextColor(C_TEXT_SUB);
+        tvMetaLine.setTextSize(13.5f);
+        tvMetaLine.setLetterSpacing(0.02f);
+        tvMetaLine.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvMetaLine.setMaxLines(1);
+        tvMetaLine.setEllipsize(TextUtils.TruncateAt.END);
+        heroDetailsBox.addView(tvMetaLine, new LinearLayout.LayoutParams(dp(560), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         tvOverview = new TextView(this);
         tvOverview.setText("");
-        tvOverview.setTextColor(Color.parseColor("#DCE3F0"));
-        tvOverview.setTextSize(14.5f);
-        tvOverview.setMaxLines(4);
+        tvOverview.setTextColor(0xFFDCE3F0);
+        tvOverview.setTextSize(14f);
+        tvOverview.setMaxLines(3);
         tvOverview.setEllipsize(TextUtils.TruncateAt.END);
         tvOverview.setLineSpacing(dp(4), 1f);
         tvOverview.setFocusable(true);
         tvOverview.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tvOverview.setDefaultFocusHighlightEnabled(false);
-        tvOverview.setOnFocusChangeListener((v, has) -> tvOverview.setTextColor(Color.parseColor(has ? "#FFFFFF" : "#DCE3F0")));
+        tvOverview.setOnFocusChangeListener((v, has) -> tvOverview.setTextColor(has ? C_WHITE : 0xFFDCE3F0));
         tvOverview.setOnClickListener(v -> {
             String full = tvOverview.getText() != null ? tvOverview.getText().toString() : "";
             if (!full.isEmpty()) ProCinemaDialog.showInfo(this, "SINOPSE COMPLETA", movieTitle, full);
         });
-        col.addView(tvOverview, new LinearLayout.LayoutParams(dp(480), ViewGroup.LayoutParams.WRAP_CONTENT));
+        tvOverview.setOnKeyListener((v, kc, ev) -> {
+            if (ev.getAction() == KeyEvent.ACTION_DOWN) {
+                if (kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_DOWN && btnPlay != null) {
+                    btnPlay.requestFocus();
+                    return true;
+                }
+            }
+            return false;
+        });
+        LinearLayout.LayoutParams ovLp = new LinearLayout.LayoutParams(dp(520), ViewGroup.LayoutParams.WRAP_CONTENT);
+        ovLp.topMargin = dp(12);
+        heroDetailsBox.addView(tvOverview, ovLp);
 
         tvCast = new TextView(this);
-        tvCast.setTextColor(Color.parseColor("#94A3B8"));
-        tvCast.setTextSize(12.5f);
-        tvCast.setMaxLines(2);
+        tvCast.setTextColor(C_TEXT_MUTED);
+        tvCast.setTextSize(12f);
+        tvCast.setMaxLines(1);
         tvCast.setEllipsize(TextUtils.TruncateAt.END);
-        tvCast.setPadding(0, dp(10), 0, dp(24));
         tvCast.setVisibility(View.GONE);
-        col.addView(tvCast, new LinearLayout.LayoutParams(dp(480), ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams castLp = new LinearLayout.LayoutParams(dp(520), ViewGroup.LayoutParams.WRAP_CONTENT);
+        castLp.topMargin = dp(8);
+        heroDetailsBox.addView(tvCast, castLp);
 
-        btnPlay = makeStackBtn("▶  Assistir", true);
+        // Botões horizontais 8dp (Assistir/Continuar + Minha Lista + Reiniciar se houver progresso)
+        btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER_VERTICAL);
+        btnRow.setClipChildren(false);
+        btnRow.setClipToPadding(false);
+
+        btnPlay = makeActionBtn("▶  Assistir", true);
         btnPlay.setOnClickListener(v -> launchPlayer());
-        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(dp(256), dp(46));
-        b1Lp.topMargin = dp(8);
-        col.addView(btnPlay, b1Lp);
+        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        btnRow.addView(btnPlay, b1Lp);
 
-        btnFav = makeStackBtn("+  Minha Lista", false);
+        btnFav = makeActionBtn("+  Minha Lista", false);
         btnFav.setOnClickListener(v -> toggleFav());
-        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(dp(256), dp(44));
-        b2Lp.topMargin = dp(10);
-        col.addView(btnFav, b2Lp);
+        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        b2Lp.leftMargin = dp(12);
+        btnRow.addView(btnFav, b2Lp);
 
-        btnClearProg = makeStackBtn("✕  Limpar progresso", false);
+        btnClearProg = makeActionBtn("✕  Reiniciar", false);
         btnClearProg.setVisibility(View.GONE);
         btnClearProg.setOnClickListener(v -> {
             final String targetUrl = movieUrl;
             AppExecutors.io(() -> {
-                CatalogDb.get(this).clearProgressByUrlOrTitle(targetUrl, movieTitle);
+                CatalogDb.get(this).clearProgress(targetUrl);
                 CloudSyncHelper.pushAsync(this);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
@@ -205,57 +289,276 @@ public class MovieDetailActivity extends AppCompatActivity {
                 });
             });
         });
-        LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(dp(256), dp(44));
-        b3Lp.topMargin = dp(10);
-        col.addView(btnClearProg, b3Lp);
+        LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        b3Lp.leftMargin = dp(12);
+        btnRow.addView(btnClearProg, b3Lp);
 
-        similarSection = new LinearLayout(this);
-        similarSection.setOrientation(LinearLayout.VERTICAL);
-        similarSection.setPadding(0, dp(36), 0, dp(16));
-        similarSection.setVisibility(View.GONE);
-        similarSection.setClipChildren(false);
-        similarSection.setClipToPadding(false);
+        View.OnKeyListener heroBtnKeyListener = (v, kc, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (hasSimilar) {
+                    enterLowerZone();
+                }
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_UP) {
+                String ov = tvOverview.getText() != null ? tvOverview.getText().toString().trim() : "";
+                if (!ov.isEmpty()) tvOverview.requestFocus();
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (v == btnPlay) return true;
+                if (v == btnFav) { btnPlay.requestFocus(); return true; }
+                if (v == btnClearProg) { btnFav.requestFocus(); return true; }
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (v == btnPlay) { btnFav.requestFocus(); return true; }
+                if (v == btnFav) {
+                    if (btnClearProg.getVisibility() == View.VISIBLE) btnClearProg.requestFocus();
+                    return true;
+                }
+                if (v == btnClearProg) return true;
+            }
+            return false;
+        };
+        btnPlay.setOnKeyListener(heroBtnKeyListener);
+        btnFav.setOnKeyListener(heroBtnKeyListener);
+        btnClearProg.setOnKeyListener(heroBtnKeyListener);
 
-        TextView simHdr = new TextView(this);
-        simHdr.setText("Você também pode gostar");
-        simHdr.setTextColor(Color.parseColor("#F1F5F9"));
-        simHdr.setTextSize(16f);
-        simHdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        simHdr.setPadding(dp(2), 0, 0, dp(12));
-        similarSection.addView(simHdr);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(22);
+        heroDetailsBox.addView(btnRow, rowLp);
 
-        HorizontalScrollView simScroll = new HorizontalScrollView(this);
-        simScroll.setHorizontalScrollBarEnabled(false);
-        simScroll.setClipChildren(false);
-        simScroll.setClipToPadding(false);
-        similarRow = new LinearLayout(this);
-        similarRow.setOrientation(LinearLayout.HORIZONTAL);
-        similarRow.setClipChildren(false);
-        similarRow.setClipToPadding(false);
-        similarRow.setPadding(dp(2), dp(8), dp(40), dp(12));
-        simScroll.addView(similarRow);
-        similarSection.addView(simScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        col.addView(similarSection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams heroLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        heroLp.leftMargin = dp(58);
+        heroLp.topMargin = dp(144);
+        root.addView(heroDetailsBox, heroLp);
 
-        ScrollView detailScroll = new ScrollView(this);
-        detailScroll.setVerticalScrollBarEnabled(false);
-        detailScroll.setClipChildren(false);
-        detailScroll.setClipToPadding(false);
-        detailScroll.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(detailScroll, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // 4. Zona Inferior (Aba "Você também pode gostar" + Carrossel horizontal 60fps)
+        lowerZone = new LinearLayout(this);
+        lowerZone.setOrientation(LinearLayout.VERTICAL);
+        lowerZone.setPadding(dp(58), 0, dp(42), dp(20));
+        lowerZone.setClipChildren(false);
+        lowerZone.setClipToPadding(false);
+        lowerZone.setVisibility(View.GONE);
+        lowerZone.setTranslationY(lowerRestingOffsetPx);
 
-        // Overlay de carregamento paciente (~3s) para entrada cinematográfica já 100% pronta
-        loaderOverlay = buildPatientOverlay("Carregando filme...");
+        LinearLayout tabWrap = new LinearLayout(this);
+        tabWrap.setOrientation(LinearLayout.VERTICAL);
+        tabWrap.setGravity(Gravity.START);
+
+        tabSimilar = new TextView(this);
+        tabSimilar.setText("Você também pode gostar");
+        tabSimilar.setTextColor(C_TEXT_SUB);
+        tabSimilar.setTextSize(15f);
+        tabSimilar.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tabSimilar.setPadding(dp(2), dp(6), dp(2), dp(8));
+        tabSimilar.setFocusable(true);
+        tabSimilar.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) tabSimilar.setDefaultFocusHighlightEnabled(false);
+
+        tabSimilarUnderline = new View(this);
+        tabSimilarUnderline.setBackground(makeRoundBg(C_WHITE, dp(2), 0, Color.TRANSPARENT));
+        tabSimilarUnderline.setAlpha(0.45f);
+
+        tabWrap.addView(tabSimilar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tabWrap.addView(tabSimilarUnderline, new LinearLayout.LayoutParams(dp(186), dp(2)));
+        lowerZone.addView(tabWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        View tabDiv = new View(this);
+        tabDiv.setBackgroundColor(0x18FFFFFF);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        divLp.bottomMargin = dp(18);
+        lowerZone.addView(tabDiv, divLp);
+
+        tabSimilar.setOnFocusChangeListener((v, has) -> {
+            tabSimilar.setTextColor(has ? C_WHITE : C_TEXT_SUB);
+            tabSimilarUnderline.setAlpha(has ? 1f : 0.45f);
+            if (has && !inLowerZone) enterLowerZone();
+        });
+        tabSimilar.setOnKeyListener((v, kc, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (kc == KeyEvent.KEYCODE_DPAD_UP) {
+                exitLowerZone(true);
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                focusFirstSimilar();
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+            return false;
+        });
+        tabSimilar.setOnClickListener(v -> focusFirstSimilar());
+
+        rvSimilar = new RecyclerView(this);
+        LinearLayoutManager simLm = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false) {
+            @Override
+            public boolean requestChildRectangleOnScreen(@NonNull RecyclerView parent, @NonNull View child,
+                    @NonNull Rect rect, boolean immediate, boolean focusedChildVisible) {
+                int left = child.getLeft();
+                int right = child.getRight();
+                int pad = dp(48);
+                int dx = 0;
+                if (left < pad) dx = left - pad;
+                else if (right > parent.getWidth() - pad) dx = right - (parent.getWidth() - pad);
+                if (dx != 0) {
+                    if (immediate) parent.scrollBy(dx, 0);
+                    else parent.smoothScrollBy(dx, 0);
+                    return true;
+                }
+                return false;
+            }
+        };
+        simLm.setInitialPrefetchItemCount(6);
+        rvSimilar.setLayoutManager(simLm);
+        rvSimilar.setItemAnimator(null);
+        rvSimilar.setHasFixedSize(true);
+        rvSimilar.setItemViewCacheSize(12);
+        rvSimilar.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        rvSimilar.setHorizontalScrollBarEnabled(false);
+        rvSimilar.setClipChildren(false);
+        rvSimilar.setClipToPadding(false);
+        rvSimilar.setPadding(dp(2), dp(8), dp(48), dp(12));
+        rvSimilar.setAlpha(0f);
+
+        similarAdapter = new SimilarMovieAdapter();
+        rvSimilar.setAdapter(similarAdapter);
+        lowerZone.addView(rvSimilar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(250)));
+
+        FrameLayout.LayoutParams lowerLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        lowerLp.topMargin = dp(122);
+        root.addView(lowerZone, lowerLp);
+
+        // 5. Overlay de carregamento suave
+        loaderOverlay = buildPatientOverlay();
         root.addView(loaderOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
     }
 
-    private FrameLayout buildPatientOverlay(String text) {
+    private void enterLowerZone() {
+        if (inLowerZone || !hasSimilar) return;
+        inLowerZone = true;
+
+        heroDetailsBox.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        heroDetailsBox.animate().cancel();
+        heroDetailsBox.animate()
+                .alpha(0f)
+                .translationY(-dp(36))
+                .setDuration(210L)
+                .setInterpolator(smoothInterp)
+                .start();
+
+        dimOverlay.animate().cancel();
+        dimOverlay.animate()
+                .alpha(0.76f)
+                .setDuration(240L)
+                .setInterpolator(smoothInterp)
+                .start();
+
+        logoContainer.animate().cancel();
+        logoContainer.animate()
+                .scaleX(0.68f)
+                .scaleY(0.68f)
+                .translationY(-dp(10))
+                .setDuration(240L)
+                .setInterpolator(smoothInterp)
+                .start();
+
+        lowerZone.animate().cancel();
+        lowerZone.animate()
+                .translationY(0f)
+                .setDuration(250L)
+                .setInterpolator(smoothInterp)
+                .start();
+
+        rvSimilar.animate().cancel();
+        rvSimilar.setTranslationY(dp(18));
+        rvSimilar.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(240L)
+                .setInterpolator(smoothInterp)
+                .start();
+
+        focusFirstSimilar();
+    }
+
+    private void exitLowerZone(boolean focusPlay) {
+        if (!inLowerZone) return;
+        inLowerZone = false;
+
+        heroDetailsBox.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        heroDetailsBox.animate().cancel();
+        heroDetailsBox.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(230L)
+                .setInterpolator(smoothInterp)
+                .start();
+
+        dimOverlay.animate().cancel();
+        dimOverlay.animate()
+                .alpha(0f)
+                .setDuration(220L)
+                .setInterpolator(smoothInterp)
+                .start();
+
+        logoContainer.animate().cancel();
+        logoContainer.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .translationY(0f)
+                .setDuration(240L)
+                .setInterpolator(smoothInterp)
+                .start();
+
+        lowerZone.animate().cancel();
+        lowerZone.animate()
+                .translationY(lowerRestingOffsetPx)
+                .setDuration(250L)
+                .setInterpolator(smoothInterp)
+                .start();
+
+        rvSimilar.animate().cancel();
+        rvSimilar.animate()
+                .alpha(0f)
+                .setDuration(170L)
+                .setInterpolator(smoothInterp)
+                .start();
+
+        if (focusPlay && btnPlay != null) {
+            btnPlay.requestFocus();
+        }
+    }
+
+    private void focusFirstSimilar() {
+        if (rvSimilar == null || similarAdapter == null || similarAdapter.getItemCount() == 0) return;
+        rvSimilar.post(() -> {
+            if (isFinishing() || isDestroyed() || !inLowerZone) return;
+            RecyclerView.ViewHolder vh = rvSimilar.findViewHolderForAdapterPosition(0);
+            if (vh != null) vh.itemView.requestFocus();
+            else {
+                rvSimilar.scrollToPosition(0);
+                rvSimilar.post(() -> {
+                    RecyclerView.ViewHolder vh2 = rvSimilar.findViewHolderForAdapterPosition(0);
+                    if (vh2 != null) vh2.itemView.requestFocus();
+                });
+            }
+        });
+    }
+
+    private FrameLayout buildPatientOverlay() {
         FrameLayout ov = new FrameLayout(this);
-        ov.setBackgroundColor(Color.parseColor("#05070C"));
+        ov.setBackgroundColor(C_BG);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
@@ -269,7 +572,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         ProgressBar pb = new ProgressBar(this);
         pb.setIndeterminate(true);
         if (Build.VERSION.SDK_INT >= 21) {
-            pb.setIndeterminateTintList(ColorStateList.valueOf(Color.parseColor("#F1F5F9")));
+            pb.setIndeterminateTintList(ColorStateList.valueOf(0xFFF1F5F9));
         }
         box.addView(pb, new LinearLayout.LayoutParams(dp(28), dp(28)));
 
@@ -277,7 +580,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         lbl.setText("Aguarde...");
         lbl.setGravity(Gravity.CENTER);
         lbl.setSingleLine(true);
-        lbl.setTextColor(Color.parseColor("#94A3B8"));
+        lbl.setTextColor(0xFF94A3B8);
         lbl.setTextSize(13.5f);
         lbl.setLetterSpacing(0.08f);
         lbl.setPadding(0, dp(14), 0, 0);
@@ -292,49 +595,31 @@ public class MovieDetailActivity extends AppCompatActivity {
         if (revealed || isFinishing() || isDestroyed()) return;
         revealed = true;
         if (loaderOverlay != null && loaderOverlay.getVisibility() == View.VISIBLE) {
-            loaderOverlay.animate().alpha(0f).setDuration(360L).setInterpolator(smoothInterp).withEndAction(() -> {
+            loaderOverlay.animate().alpha(0f).setDuration(320L).setInterpolator(smoothInterp).withEndAction(() -> {
                 loaderOverlay.setVisibility(View.GONE);
                 if (btnPlay != null) btnPlay.requestFocus();
             }).start();
         }
     }
 
-    private void renderMetaPills(CatalogDb.TmdbEntry entry) {
-        metaPillsRow.removeAllViews();
-        addMetaPill("Filme", false);
-        if (entry != null && entry.year != null && !entry.year.isEmpty()) addMetaPill(entry.year, false);
-        if (entry != null && entry.runtime != null && !entry.runtime.isEmpty()) addMetaPill(entry.runtime, false);
-        if (entry != null && entry.rating != null && !entry.rating.isEmpty()) addMetaPill("★ " + entry.rating, true);
-        if (!movieGroup.isEmpty()) addMetaPill(movieGroup, false);
-    }
-
-    private void addMetaPill(String text, boolean highlight) {
-        TextView p = new TextView(this);
-        p.setText(text);
-        p.setTextColor(Color.parseColor(highlight ? "#F8FAFC" : "#CBD5E1"));
-        p.setTextSize(12f);
-        p.setTypeface(Typeface.create("sans-serif-medium", highlight ? Typeface.BOLD : Typeface.NORMAL));
-        p.setPadding(dp(11), dp(4), dp(11), dp(4));
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(99));
-        g.setColor(Color.parseColor(highlight ? "#2CFFFFFF" : "#16FFFFFF"));
-        g.setStroke(dp(1), Color.parseColor(highlight ? "#55FFFFFF" : "#22FFFFFF"));
-        p.setBackground(g);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (metaPillsRow.getChildCount() > 0) lp.leftMargin = dp(8);
-        metaPillsRow.addView(p, lp);
+    private void renderMetaLine(CatalogDb.TmdbEntry entry) {
+        List<String> parts = new ArrayList<>();
+        if (entry != null && entry.year != null && !entry.year.isEmpty()) parts.add(entry.year);
+        if (entry != null && entry.runtime != null && !entry.runtime.isEmpty()) parts.add(entry.runtime);
+        if (entry != null && entry.rating != null && !entry.rating.isEmpty()) parts.add("★ " + entry.rating);
+        if (!movieGroup.isEmpty()) parts.add(movieGroup);
+        if (parts.isEmpty()) parts.add("Filme");
+        tvMetaLine.setText(TextUtils.join("   ·   ", parts));
     }
 
     private void loadDetails() {
-        // Trava paciente máxima de 3,0 segundos para nunca travar em redes lentas
         handler.postDelayed(this::revealSmooth, 1800L);
 
         loadSimilarMoviesAsync();
         TmdbClient.fetchDetails(this, 1, movieTitle, movieGroup, entry -> {
             if (isFinishing() || isDestroyed()) return;
             if (entry != null) {
-                renderMetaPills(entry);
+                renderMetaLine(entry);
                 if (entry.overview != null && !entry.overview.isEmpty()) tvOverview.setText(entry.overview);
                 if (entry.castText != null && !entry.castText.isEmpty()) {
                     tvCast.setText("Elenco: " + entry.castText);
@@ -360,18 +645,22 @@ public class MovieDetailActivity extends AppCompatActivity {
     }
 
     private void refreshButtons() {
-        CatalogDb db = CatalogDb.get(this);
-        long saved = db.getProgressByUrlOrTitle(movieUrl, movieTitle);
-        if (saved >= 5000L) {
-            btnPlay.setText("▶  Continuar  " + fmtTime(saved));
-            btnClearProg.setVisibility(View.VISIBLE);
-        } else {
-            btnPlay.setText("▶  Assistir");
-            btnClearProg.setVisibility(View.GONE);
-        }
-        CatalogDb.Item tmp = buildItem();
-        boolean fav = db.isFavorite(tmp);
-        btnFav.setText(fav ? "★  Na Minha Lista" : "+  Minha Lista");
+        AppExecutors.io(() -> {
+            CatalogDb db = CatalogDb.get(this);
+            final long saved = db.getProgress(movieUrl);
+            final boolean fav = db.isFavorite(buildItem());
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (saved > 15000L) {
+                    btnPlay.setText("▶  Continuar " + fmtTime(saved));
+                    btnClearProg.setVisibility(View.VISIBLE);
+                } else {
+                    btnPlay.setText("▶  Assistir");
+                    btnClearProg.setVisibility(View.GONE);
+                }
+                btnFav.setText(fav ? "✓  Na Minha Lista" : "+  Minha Lista");
+            });
+        });
     }
 
     private CatalogDb.Item buildItem() {
@@ -391,7 +680,7 @@ public class MovieDetailActivity extends AppCompatActivity {
             CloudSyncHelper.pushAsync(this);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                btnFav.setText(nowFav ? "★  Na Minha Lista" : "+  Minha Lista");
+                btnFav.setText(nowFav ? "✓  Na Minha Lista" : "+  Minha Lista");
                 Toast.makeText(this, nowFav ? "Adicionado à Minha Lista" : "Removido da Minha Lista", Toast.LENGTH_SHORT).show();
             });
         });
@@ -412,49 +701,159 @@ public class MovieDetailActivity extends AppCompatActivity {
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
-    private TextView makeStackBtn(String text, final boolean primary) {
+    private TextView makeActionBtn(String text, final boolean primary) {
         final TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(22), 0, dp(22), 0);
         tv.setTextSize(primary ? 14f : 13.5f);
-        tv.setLetterSpacing(0.03f);
+        tv.setLetterSpacing(0.02f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setFocusable(true);
         tv.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
 
-        final Runnable paint = () -> {
-            boolean f = tv.hasFocus();
-            GradientDrawable gd;
-            if (primary && f) {
-                gd = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                        new int[]{ Color.parseColor("#F6D98E"), Color.parseColor("#D9A441") });
-                gd.setCornerRadius(dp(24));
-                tv.setTextColor(Color.parseColor("#05070C"));
-            } else {
-                gd = new GradientDrawable();
-                gd.setCornerRadius(dp(24));
-                if (primary) {
-                    gd.setColor(Color.parseColor("#1FE5B85C"));
-                    gd.setStroke(dp(1), Color.parseColor("#80E5B85C"));
-                    tv.setTextColor(Color.parseColor("#FDF8EC"));
-                } else {
-                    gd.setColor(Color.parseColor(f ? "#24FFFFFF" : "#10FFFFFF"));
-                    gd.setStroke(dp(1), Color.parseColor(f ? "#E5B85C" : "#22FFFFFF"));
-                    tv.setTextColor(Color.parseColor(f ? "#FFFFFF" : "#CBD5E1"));
-                }
-            }
-            tv.setBackground(gd);
-        };
-        paint.run();
+        final int strokeW = dp(2);
+        final GradientDrawable bgIdle = primary
+                ? makeRoundBg(0x2EFFFFFF, dp(8), strokeW, 0x55FFFFFF)
+                : makeRoundBg(0x1EFFFFFF, dp(8), strokeW, 0x24FFFFFF);
+        final GradientDrawable bgFocus = primary
+                ? makeRoundBg(C_WHITE, dp(8), strokeW, C_WHITE)
+                : makeRoundBg(0x34FFFFFF, dp(8), strokeW, C_WHITE);
+
+        tv.setBackground(bgIdle);
+        tv.setTextColor(primary ? C_WHITE : 0xFFD8E1EE);
         tv.setOnFocusChangeListener((v, has) -> {
-            paint.run();
+            tv.setBackground(has ? bgFocus : bgIdle);
+            tv.setTextColor((primary && has) ? C_BG : (has ? C_WHITE : (primary ? C_WHITE : 0xFFD8E1EE)));
             tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
-                    .setDuration(190L).setInterpolator(smoothInterp).start();
-            if (Build.VERSION.SDK_INT >= 21) tv.setZ(has ? 10f : 1f);
+                    .setDuration(160L).setInterpolator(smoothInterp).start();
         });
         return tv;
+    }
+
+    private void loadSimilarMoviesAsync() {
+        AppExecutors.io(() -> {
+            CatalogDb db = CatalogDb.get(this);
+            List<CatalogDb.Item> raw = !movieGroup.isEmpty() ? db.queryPage(1, movieGroup, 18, 0) : db.queryPage(1, null, 18, 0);
+            final List<CatalogDb.Item> sim = new ArrayList<>();
+            if (raw != null) {
+                for (CatalogDb.Item it : raw) {
+                    if (it == null || it.name == null) continue;
+                    if (CatalogDb.stripYear2000(it.name).equalsIgnoreCase(movieTitle)) continue;
+                    if (ProfileManager.isKidsMode(this) && !KidsContentFilter.isAllowed(it)) continue;
+                    sim.add(it);
+                    if (sim.size() >= 12) break;
+                }
+            }
+            handler.post(() -> {
+                if (isFinishing() || isDestroyed() || sim.isEmpty()) return;
+                hasSimilar = true;
+                similarAdapter.setItems(sim);
+                lowerZone.setVisibility(View.VISIBLE);
+            });
+        });
+    }
+
+    private final class SimilarMovieAdapter extends RecyclerView.Adapter<SimilarMovieAdapter.VH> {
+        private final List<CatalogDb.Item> items = new ArrayList<>();
+
+        void setItems(List<CatalogDb.Item> list) {
+            items.clear();
+            if (list != null) items.addAll(list);
+            notifyDataSetChanged();
+        }
+
+        @NonNull
+        @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            final FrameLayout card = new FrameLayout(MovieDetailActivity.this);
+            card.setFocusable(true);
+            card.setClickable(true);
+            card.setBackgroundColor(0xFF111726);
+            if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
+            if (Build.VERSION.SDK_INT >= 21) {
+                card.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override public void getOutline(View v, Outline o) {
+                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(8));
+                    }
+                });
+                card.setClipToOutline(true);
+            }
+
+            ImageView iv = new ImageView(MovieDetailActivity.this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            card.addView(iv, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            final GradientDrawable fgIdle = makeRoundBg(Color.TRANSPARENT, dp(8), dp(2), 0x1AFFFFFF);
+            final GradientDrawable fgFocus = makeRoundBg(Color.TRANSPARENT, dp(8), dp(3), C_WHITE);
+            if (Build.VERSION.SDK_INT >= 23) card.setForeground(fgIdle);
+
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(dp(146), dp(216));
+            lp.rightMargin = dp(14);
+            card.setLayoutParams(lp);
+
+            VH vh = new VH(card, iv, fgIdle, fgFocus);
+            card.setOnFocusChangeListener((v, has) -> {
+                if (Build.VERSION.SDK_INT >= 23) card.setForeground(has ? fgFocus : fgIdle);
+                v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f)
+                        .setDuration(160L).setInterpolator(smoothInterp).start();
+            });
+            card.setOnKeyListener((v, kc, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                int pos = vh.getBindingAdapterPosition();
+                if (kc == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (tabSimilar != null) tabSimilar.requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_DOWN) return true;
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT && pos <= 0) return true;
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT && pos >= items.size() - 1) return true;
+                return false;
+            });
+            card.setOnClickListener(v -> {
+                CatalogDb.Item it = vh.bound;
+                if (it == null) return;
+                Intent ni = new Intent(MovieDetailActivity.this, MovieDetailActivity.class);
+                ni.putExtra("title", it.name);
+                ni.putExtra("url", it.url);
+                ni.putExtra("logo", it.logo);
+                ni.putExtra("group", it.grp);
+                startActivity(ni);
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+            });
+            return vh;
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH h, int position) {
+            CatalogDb.Item it = items.get(position);
+            h.bound = it;
+            h.iv.setImageDrawable(null);
+            TmdbClient.loadProPoster(MovieDetailActivity.this, 1, it.name, it.grp, it.logo, h.iv);
+            if (Build.VERSION.SDK_INT >= 23) {
+                h.itemView.setForeground(h.itemView.hasFocus() ? h.fgFocus : h.fgIdle);
+            }
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+
+        final class VH extends RecyclerView.ViewHolder {
+            final ImageView iv;
+            final GradientDrawable fgIdle;
+            final GradientDrawable fgFocus;
+            CatalogDb.Item bound;
+            VH(View itemView, ImageView iv, GradientDrawable fgIdle, GradientDrawable fgFocus) {
+                super(itemView);
+                this.iv = iv;
+                this.fgIdle = fgIdle;
+                this.fgFocus = fgFocus;
+            }
+        }
     }
 
     @Override
@@ -463,76 +862,12 @@ public class MovieDetailActivity extends AppCompatActivity {
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
-    private void loadSimilarMoviesAsync() {
-        AppExecutors.io(() -> {
-            CatalogDb db = CatalogDb.get(this);
-            List<CatalogDb.Item> raw = !movieGroup.isEmpty() ? db.queryPage(1, movieGroup, 16, 0) : db.queryPage(1, null, 16, 0);
-            final List<CatalogDb.Item> sim = new ArrayList<>();
-            if (raw != null) {
-                for (CatalogDb.Item it : raw) {
-                    if (it == null || it.name == null) continue;
-                    if (CatalogDb.stripYear2000(it.name).equalsIgnoreCase(movieTitle)) continue;
-                    if (ProfileManager.isKidsMode(this) && !KidsContentFilter.isAllowed(it)) continue;
-                    sim.add(it);
-                    if (sim.size() >= 10) break;
-                }
-            }
-            handler.post(() -> {
-                if (isFinishing() || isDestroyed() || sim.isEmpty()) return;
-                similarRow.removeAllViews();
-                similarSection.setVisibility(View.VISIBLE);
-                for (int i = 0; i < sim.size(); i++) {
-                    final CatalogDb.Item it = sim.get(i);
-                    final boolean isLast = (i == sim.size() - 1);
-                    final FrameLayout card = new FrameLayout(this);
-                    card.setFocusable(true);
-                    card.setClickable(true);
-                    card.setBackgroundColor(Color.parseColor("#111726"));
-                    if (Build.VERSION.SDK_INT >= 26) card.setDefaultFocusHighlightEnabled(false);
-                    if (Build.VERSION.SDK_INT >= 21) {
-                        card.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                            @Override public void getOutline(View v, android.graphics.Outline o) {
-                                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(10));
-                            }
-                        });
-                        card.setClipToOutline(true);
-                    }
-                    ImageView iv = new ImageView(this);
-                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    card.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                    TmdbClient.loadProPoster(this, 1, it.name, it.grp, it.logo, iv);
-
-                    final Runnable paint = () -> {
-                        boolean f = card.hasFocus();
-                        GradientDrawable g = new GradientDrawable();
-                        g.setColor(Color.TRANSPARENT);
-                        g.setCornerRadius(dp(10));
-                        g.setStroke(dp(f ? 3 : 1), Color.parseColor(f ? "#F8FAFC" : "#1EFFFFFF"));
-                        if (Build.VERSION.SDK_INT >= 23) card.setForeground(g);
-                    };
-                    paint.run();
-                    card.setOnFocusChangeListener((v, has) -> {
-                        paint.run();
-                        v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(200L).setInterpolator(smoothInterp).start();
-                    });
-                    if (isLast) {
-                        card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
-                    }
-                    card.setOnClickListener(v -> {
-                        Intent ni = new Intent(this, MovieDetailActivity.class);
-                        ni.putExtra("title", it.name);
-                        ni.putExtra("url", it.url);
-                        ni.putExtra("logo", it.logo);
-                        ni.putExtra("group", it.grp);
-                        startActivity(ni);
-                        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
-                    });
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(136), dp(202));
-                    if (i > 0) lp.leftMargin = dp(14);
-                    similarRow.addView(card, lp);
-                }
-            });
-        });
+    private GradientDrawable makeRoundBg(int color, float radiusPx, int strokePx, int strokeColor) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radiusPx);
+        if (strokePx > 0) g.setStroke(strokePx, strokeColor);
+        return g;
     }
 
     private String fmtTime(long ms) {
@@ -540,8 +875,8 @@ public class MovieDetailActivity extends AppCompatActivity {
         long h = sec / 3600L;
         long m = (sec % 3600L) / 60L;
         long s = sec % 60L;
-        if (h > 0) return String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s);
-        return String.format(java.util.Locale.US, "%02d:%02d", m, s);
+        if (h > 0) return String.format(Locale.US, "%d:%02d:%02d", h, m, s);
+        return String.format(Locale.US, "%02d:%02d", m, s);
     }
 
     private int dp(int v) {
