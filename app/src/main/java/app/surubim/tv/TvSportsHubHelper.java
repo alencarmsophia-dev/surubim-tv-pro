@@ -253,6 +253,7 @@ public class TvSportsHubHelper {
 
         dlg.setOnDismissListener(d0 -> {
             destroyed[0] = true;
+            openingChannels = false;
             h.removeCallbacksAndMessages(null);
             liveIndexHolder[0] = null;
         });
@@ -1103,7 +1104,8 @@ public class TvSportsHubHelper {
             dlg.getWindow().setFormat(PixelFormat.RGBA_8888);
             dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         }
-        dlg.show();
+        if (act.isFinishing() || act.isDestroyed()) return;
+        try { dlg.show(); } catch (Throwable ignored) { return; }
 
         // Render inicial imediato (cache em RAM ou estado de carregamento)
         renderAllRef[0].run();
@@ -1665,7 +1667,8 @@ public class TvSportsHubHelper {
             dlg.getWindow().setLayout(dp(d, 520), ViewGroup.LayoutParams.WRAP_CONTENT);
             dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         }
-        dlg.show();
+        if (act.isFinishing() || act.isDestroyed()) return;
+        try { dlg.show(); } catch (Throwable ignored) { return; }
         et.requestFocus();
     }
 

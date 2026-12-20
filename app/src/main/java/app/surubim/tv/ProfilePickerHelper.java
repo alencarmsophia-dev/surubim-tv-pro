@@ -1247,7 +1247,7 @@ public class ProfilePickerHelper {
 
         dlg.setContentView(root);
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
-        dlg.show();
+        try { dlg.show(); } catch (Throwable ignored) { return; }
         renderRef[0].run();
 
         if (preloadedFirstBmp != null && !preloadedFirstBmp.isRecycled()) {
@@ -1456,7 +1456,7 @@ public class ProfilePickerHelper {
         ed.setContentView(box);
         if (ed.getWindow() != null) ed.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         if (act.isFinishing() || act.isDestroyed()) return;
-        ed.show();
+        try { ed.show(); } catch (Throwable ignored) {}
     }
 
     private static void updateSwatchBg(Context ctx, View v, String colorKey, boolean selected) {

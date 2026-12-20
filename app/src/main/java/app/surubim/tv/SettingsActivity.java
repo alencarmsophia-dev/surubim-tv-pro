@@ -550,7 +550,9 @@ public class SettingsActivity extends AppCompatActivity {
         return et;
     }
 
-    private void showCinemaPinModal(String title, String message, String confirmLabel, final java.util.function.Consumer<String> onConfirm) {
+    private interface PinConfirmCallback { void onConfirm(String pin); }
+
+    private void showCinemaPinModal(String title, String message, String confirmLabel, final PinConfirmCallback onConfirm) {
         final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         if (dlg.getWindow() != null) {
@@ -600,7 +602,7 @@ public class SettingsActivity extends AppCompatActivity {
         bOk.setOnClickListener(v -> {
             String val = et.getText().toString().trim();
             dlg.dismiss();
-            if (onConfirm != null) onConfirm.accept(val);
+            if (onConfirm != null) onConfirm.onConfirm(val);
         });
         btns.addView(bOk, new LinearLayout.LayoutParams(0, dp(42), 1f));
 
@@ -614,7 +616,7 @@ public class SettingsActivity extends AppCompatActivity {
         root.addView(card, new FrameLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
         if (isFinishing() || isDestroyed()) return;
-        dlg.show();
+        try { dlg.show(); } catch (Throwable ignored) { return; }
         et.requestFocus();
     }
 
@@ -885,7 +887,7 @@ public class SettingsActivity extends AppCompatActivity {
         root.addView(card, new FrameLayout.LayoutParams(dp(610), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(root);
         if (isFinishing() || isDestroyed()) return;
-        dlg.show();
+        try { dlg.show(); } catch (Throwable ignored) { return; }
         btnClose.requestFocus();
     }
 
