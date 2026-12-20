@@ -910,6 +910,7 @@ public class ProfilePickerHelper {
 
         final int[] lastProfileFocusIdx = { 0 };
         final boolean[] editMode = { false };
+        final boolean[] launching = { false };
         final List<android.animation.ValueAnimator> allAuraPulses = new ArrayList<>();
         final Runnable[] renderRef = new Runnable[1];
         renderRef[0] = () -> {
@@ -1001,8 +1002,102 @@ public class ProfilePickerHelper {
                         });
                         return;
                     }
-                    dlg.dismiss();
-                    showSwitchOverlayAndRun(act, pr, onSelected, isStartup);
+                    if (launching[0]) return;
+                    launching[0] = true;
+
+                    android.content.SharedPreferences stateSp = act.getSharedPreferences(
+                            "surubim_profile_picker_state", Context.MODE_PRIVATE);
+                    boolean isFirstAccess = !stateSp.getBoolean("has_completed_first_load", false);
+                    if (isFirstAccess) {
+                        stateSp.edit().putBoolean("has_completed_first_load", true).apply();
+                        dlg.dismiss();
+                        showSwitchOverlayAndRun(act, pr, onSelected, isStartup);
+                        return;
+                    }
+
+                    // 2º+ acesso: transição cinematográfica estilo Netflix TV (avatar expande ao centro + aro minimalista -> revela Home)
+                    alive[0] = false;
+                    slideHandler.removeCallbacksAndMessages(null);
+                    if (activeFadeIn[0] != null) activeFadeIn[0].cancel();
+                    if (activeFadeOut[0] != null) activeFadeOut[0].cancel();
+
+                    int[] avLoc = new int[2];
+                    int[] rootLoc = new int[2];
+                    avatar.getLocationInWindow(avLoc);
+                    root.getLocationInWindow(rootLoc);
+                    int avW = avatar.getWidth() > 0 ? avatar.getWidth() : dp(act, tileDp);
+                    int avH = avatar.getHeight() > 0 ? avatar.getHeight() : dp(act, tileDp);
+                    int rootW = root.getWidth() > 0 ? root.getWidth() : act.getResources().getDisplayMetrics().widthPixels;
+                    int rootH = root.getHeight() > 0 ? root.getHeight() : act.getResources().getDisplayMetrics().heightPixels;
+                    float startX = avLoc[0] - rootLoc[0];
+                    float startY = avLoc[1] - rootLoc[1];
+                    float targetX = (rootW - avW) * 0.5f;
+                    float targetY = (rootH - avH) * 0.42f;
+
+                    final View zoomVeil = new View(act);
+                    zoomVeil.setBackgroundColor(Color.parseColor("#FF000000"));
+                    zoomVeil.setAlpha(0f);
+                    root.addView(zoomVeil, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                    final AvatarCrestView flyAvatar = new AvatarCrestView(act, pr.color, pr.name, pr.avatar);
+                    flyAvatar.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                    FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(avW, avH, Gravity.TOP | Gravity.START);
+                    flyAvatar.setTranslationX(startX);
+                    flyAvatar.setTranslationY(startY);
+                    root.addView(flyAvatar, flp);
+
+                    final ProfileSpinnerRingView spinner = new ProfileSpinnerRingView(act, pr.isKids ? "#38BDF8" : "#E5B85C");
+                    spinner.setAlpha(0f);
+                    int spinSz = dp(act, 34);
+                    FrameLayout.LayoutParams spinLp = new FrameLayout.LayoutParams(spinSz, spinSz, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                    spinLp.topMargin = Math.round(targetY + avH * 1.46f * 0.72f + dp(act, 28));
+                    root.addView(spinner, spinLp);
+
+                    avatar.setVisibility(View.INVISIBLE);
+
+                    android.animation.TimeInterpolator easeOut = (Build.VERSION.SDK_INT >= 21)
+                            ? new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                            : new DecelerateInterpolator(2.2f);
+
+                    zoomVeil.animate().alpha(1f).setDuration(260L).setInterpolator(easeOut).start();
+                    brandRow.animate().alpha(0f).setDuration(180L).start();
+                    spotBox.animate().alpha(0f).setDuration(180L).start();
+                    profilesCol.animate().alpha(0f).setDuration(180L).start();
+
+                    flyAvatar.animate()
+                            .translationX(targetX)
+                            .translationY(targetY)
+                            .scaleX(1.46f)
+                            .scaleY(1.46f)
+                            .setDuration(380L)
+                            .setInterpolator(easeOut)
+                            .withEndAction(() -> {
+                                spinner.startSpin();
+                                spinner.animate().alpha(1f).setDuration(200L).start();
+                                if (!act.isFinishing() && !act.isDestroyed()) {
+                                    ProfileManager.switchToProfile(act, pr.id, onSelected);
+                                }
+                                flyAvatar.postDelayed(() -> {
+                                    spinner.animate().alpha(0f).setDuration(180L).withEndAction(spinner::stopSpin).start();
+                                    flyAvatar.animate()
+                                            .scaleX(1.70f)
+                                            .scaleY(1.70f)
+                                            .alpha(0f)
+                                            .setDuration(240L)
+                                            .setInterpolator(easeOut)
+                                            .start();
+                                    root.animate()
+                                            .alpha(0f)
+                                            .setDuration(260L)
+                                            .withEndAction(() -> {
+                                                spinner.stopSpin();
+                                                try { if (dlg.isShowing()) dlg.dismiss(); } catch (Exception ignored) {}
+                                            })
+                                            .start();
+                                }, 520L);
+                            })
+                            .start();
                 });
 
                 LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
@@ -1430,6 +1525,67 @@ public class ProfilePickerHelper {
     /**
      * Aura luminosa radial multicamada na cor do perfil (substitui a borda branca com acabamento cinema).
      */
+    /**
+     * Aro circular minimalista 60fps desenhado em Canvas (zero alocação em onDraw)
+     * para a breve transição de carregamento após expandir o avatar na TV.
+     */
+    private static final class ProfileSpinnerRingView extends View {
+        private final android.graphics.Paint trackPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint arcPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF oval = new android.graphics.RectF();
+        private android.animation.ValueAnimator spinAnim;
+        private float angle = 0f;
+
+        ProfileSpinnerRingView(Context ctx, String accentHex) {
+            super(ctx);
+            float stroke = Math.max(2f, ctx.getResources().getDisplayMetrics().density * 2.6f);
+            trackPaint.setStyle(android.graphics.Paint.Style.STROKE);
+            trackPaint.setStrokeWidth(stroke);
+            trackPaint.setColor(0x28FFFFFF);
+
+            arcPaint.setStyle(android.graphics.Paint.Style.STROKE);
+            arcPaint.setStrokeWidth(stroke);
+            arcPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            arcPaint.setColor(Color.parseColor(accentHex));
+        }
+
+        void startSpin() {
+            if (spinAnim != null) spinAnim.cancel();
+            spinAnim = android.animation.ValueAnimator.ofFloat(0f, 360f);
+            spinAnim.setDuration(820L);
+            spinAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            spinAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+            spinAnim.addUpdateListener(a -> {
+                angle = (Float) a.getAnimatedValue();
+                invalidate();
+            });
+            spinAnim.start();
+        }
+
+        void stopSpin() {
+            if (spinAnim != null) {
+                spinAnim.cancel();
+                spinAnim = null;
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            stopSpin();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float pad = arcPaint.getStrokeWidth() * 0.75f;
+            oval.set(pad, pad, w - pad, h - pad);
+            canvas.drawArc(oval, 0f, 360f, false, trackPaint);
+            canvas.drawArc(oval, angle - 90f, 105f, false, arcPaint);
+        }
+    }
+
     private static class ProfileAuraView extends View {
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final int mainColor;
