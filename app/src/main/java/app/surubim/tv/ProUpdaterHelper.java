@@ -64,9 +64,9 @@ public class ProUpdaterHelper {
         });
     }
 
-    private static boolean isBetaApp(Activity act) {
+    static boolean isBetaApp(Context ctx) {
         try {
-            return act != null && act.getPackageName() != null && act.getPackageName().endsWith(".beta");
+            return ctx != null && ctx.getPackageName() != null && ctx.getPackageName().endsWith(".beta");
         } catch (Throwable ignored) {
             return false;
         }
@@ -126,6 +126,7 @@ public class ProUpdaterHelper {
         if (!manual && !CHECKING.compareAndSet(false, true)) return;
         if (manual) CHECKING.set(true);
         final Context appCtx = act.getApplicationContext();
+        final long localCode = AppUpdater.installedVersionCode(act);
         final WeakReference<Activity> actRef = new WeakReference<>(act);
         final SharedPreferences sp = ApiClient.prefs(appCtx);
         final long now = System.currentTimeMillis();
@@ -212,7 +213,6 @@ public class ProUpdaterHelper {
                     return;
                 }
                 sp.edit().putLong("pro_upd_last", now).apply();
-                long localCode = AppUpdater.installedVersionCode(appCtx);
                 boolean snoozed = !manual && sp.getLong("pro_upd_skip", 0L) == remoteCode && now < sp.getLong("pro_upd_until", 0L);
 
                 final long fCode = remoteCode;

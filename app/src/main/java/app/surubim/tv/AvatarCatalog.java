@@ -1038,9 +1038,10 @@ public final class AvatarCatalog {
             y = Math.max(0, Math.min(y, h - side));
 
             Bitmap out;
+            Canvas canvas;
             try {
                 out = Bitmap.createBitmap(targetPx, targetPx, Bitmap.Config.RGB_565);
-                Canvas canvas = new Canvas(out);
+                canvas = new Canvas(out);
 
                 // Contraste sutil (+10%) para rosto mais nítido em tela OLED
                 float contrast = 1.10f;
