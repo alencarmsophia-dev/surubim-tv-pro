@@ -87,6 +87,30 @@ public class TvSportsGuideHelper {
             cachedChannelsText = null;
         }
 
+        public Match copy() {
+            Match m = new Match();
+            m.league = league;
+            m.leagueFull = leagueFull;
+            m.leagueLogo = leagueLogo;
+            m.leagueColor = leagueColor;
+            m.sport = sport;
+            m.home = home;
+            m.away = away;
+            m.homeLogo = homeLogo;
+            m.awayLogo = awayLogo;
+            m.homeScore = homeScore;
+            m.awayScore = awayScore;
+            m.status = status;
+            m.clock = clock;
+            m.dateBrt = dateBrt;
+            m.dateKey = dateKey;
+            m.timeBrt = timeBrt;
+            m.venue = venue;
+            m.channels = (channels != null) ? new ArrayList<>(channels) : new ArrayList<>();
+            m.cachedChannelsText = cachedChannelsText;
+            return m;
+        }
+
         public String channelsText() {
             if (cachedChannelsText != null) return cachedChannelsText;
             if (channels == null || channels.isEmpty()) {
@@ -257,36 +281,39 @@ public class TvSportsGuideHelper {
         final Context appCtx = ctx != null ? ctx.getApplicationContext() : null;
         AppExecutors.io(() -> {
             GuideData out = null;
-            String raw = httpGetGzipWithRetry(ApiClient.SITE + "/api/esportes", 2, 6500, 7500);
-            if (raw != null && !raw.trim().isEmpty()) {
-                out = parseTodayJson(raw);
-                if (out != null && (!out.matches.isEmpty() || !out.leagues.isEmpty())) {
-                    cachedData = out;
-                    cachedAtMs = System.currentTimeMillis();
-                    if (appCtx != null) writeCacheFile(appCtx, TODAY_CACHE_FILE, raw);
+            try {
+                String raw = httpGetGzipWithRetry(ApiClient.SITE + "/api/esportes", 2, 6500, 7500);
+                if (raw != null && !raw.trim().isEmpty()) {
+                    out = parseTodayJson(raw);
+                    if (out != null && (!out.matches.isEmpty() || !out.leagues.isEmpty())) {
+                        cachedData = out;
+                        cachedAtMs = System.currentTimeMillis();
+                        if (appCtx != null) writeCacheFile(appCtx, TODAY_CACHE_FILE, raw);
+                    }
                 }
-            }
-            if (out == null || (out.matches.isEmpty() && out.leagues.isEmpty())) {
-                if (cachedData != null) {
-                    out = cachedData;
-                } else if (appCtx != null) {
-                    GuideData disk = getDiskCacheOrNull(appCtx);
-                    if (disk != null) out = disk;
+                if (out == null || (out.matches.isEmpty() && out.leagues.isEmpty())) {
+                    if (cachedData != null) {
+                        out = cachedData;
+                    } else if (appCtx != null) {
+                        GuideData disk = getDiskCacheOrNull(appCtx);
+                        if (disk != null) out = disk;
+                    }
                 }
-            }
-            if (out == null) out = new GuideData();
-            final GuideData res = out;
-            final List<Callback> pending;
-            synchronized (LOCK) {
-                pending = new ArrayList<>(waiters);
-                waiters.clear();
-                inFlight = false;
-            }
-            MAIN.post(() -> {
-                for (Callback w : pending) {
-                    try { w.onLoaded(res); } catch (Exception ignored) {}
+            } catch (Throwable ignored) {
+            } finally {
+                final GuideData res = (out != null) ? out : new GuideData();
+                final List<Callback> pending;
+                synchronized (LOCK) {
+                    pending = new ArrayList<>(waiters);
+                    waiters.clear();
+                    inFlight = false;
                 }
-            });
+                MAIN.post(() -> {
+                    for (Callback w : pending) {
+                        try { w.onLoaded(res); } catch (Throwable ignored) {}
+                    }
+                });
+            }
         });
     }
 
@@ -317,90 +344,95 @@ public class TvSportsGuideHelper {
         final Context appCtx = ctx != null ? ctx.getApplicationContext() : null;
         AppExecutors.io(() -> {
             List<Match> result = null;
-            // 1. Verifica cache em disco valido (< 30 min e mesmo dia)
-            if (!force && appCtx != null) {
-                File f = new File(appCtx.getCacheDir(), WEEK_CACHE_FILE);
-                if (f.exists() && (System.currentTimeMillis() - f.lastModified()) < WEEK_CACHE_TTL_MS) {
-                    String rawDisk = readCacheFile(appCtx, WEEK_CACHE_FILE);
-                    List<Match> parsed = parseWeekCacheJson(rawDisk, todayKey);
-                    if (parsed != null && !parsed.isEmpty()) {
-                        result = parsed;
-                        cachedWeek = parsed;
-                        cachedWeekAtMs = f.lastModified();
+            try {
+                // 1. Verifica cache em disco valido (< 30 min e mesmo dia)
+                if (!force && appCtx != null) {
+                    File f = new File(appCtx.getCacheDir(), WEEK_CACHE_FILE);
+                    if (f.exists() && (System.currentTimeMillis() - f.lastModified()) < WEEK_CACHE_TTL_MS) {
+                        String rawDisk = readCacheFile(appCtx, WEEK_CACHE_FILE);
+                        List<Match> parsed = parseWeekCacheJson(rawDisk, todayKey);
+                        if (parsed != null && !parsed.isEmpty()) {
+                            result = parsed;
+                            cachedWeek = parsed;
+                            cachedWeekAtMs = f.lastModified();
+                            cachedWeekDayKey = todayKey;
+                        }
+                    }
+                }
+
+                // 2. Busca direta na ESPN publica (dias +1 a +6, zero custo no Vercel, sem bloquear pool de IO)
+                if (result == null) {
+                    List<DaySlot> slots = build7DaySlots();
+                    final List<Match> gathered = new ArrayList<>();
+                    final long deadlineMs = System.currentTimeMillis() + 14000L;
+                    for (int i = 1; i <= 6; i++) {
+                        if (System.currentTimeMillis() > deadlineMs) break;
+                        final DaySlot slot = slots.get(i);
+                        try {
+                            gathered.addAll(fetchEspnDay("soccer/all", slot, "futebol"));
+                            if (System.currentTimeMillis() > deadlineMs) break;
+                            gathered.addAll(fetchEspnDay("basketball/nba", slot, "basquete"));
+                            if (System.currentTimeMillis() > deadlineMs) break;
+                            gathered.addAll(fetchEspnDay("mma/ufc", slot, "lutas"));
+                        } catch (Exception ignored) {}
+                    }
+
+                    // Deduplica e ordena por data + horario
+                    Map<String, Match> dedup = new LinkedHashMap<>();
+                    for (Match m : gathered) {
+                        if (m == null || isEnded(m)) continue;
+                        String k = (m.dateKey != null ? m.dateKey : "") + "|"
+                                + (m.home != null ? m.home.toLowerCase(Locale.ROOT).trim() : "") + "|"
+                                + (m.away != null ? m.away.toLowerCase(Locale.ROOT).trim() : "");
+                        if (!dedup.containsKey(k)) {
+                            dedup.put(k, m);
+                        }
+                    }
+                    List<Match> sorted = new ArrayList<>(dedup.values());
+                    Collections.sort(sorted, (a, b) -> {
+                        String da = a.dateKey != null ? a.dateKey : "99999999";
+                        String db = b.dateKey != null ? b.dateKey : "99999999";
+                        int c = da.compareTo(db);
+                        if (c != 0) return c;
+                        String ta = a.timeBrt != null ? a.timeBrt : "99:99";
+                        String tb = b.timeBrt != null ? b.timeBrt : "99:99";
+                        return ta.compareTo(tb);
+                    });
+
+                    if (!sorted.isEmpty()) {
+                        result = sorted;
+                        cachedWeek = sorted;
+                        cachedWeekAtMs = System.currentTimeMillis();
                         cachedWeekDayKey = todayKey;
+                        if (appCtx != null) {
+                            writeCacheFile(appCtx, WEEK_CACHE_FILE, serializeWeekCacheJson(sorted, todayKey));
+                        }
+                    } else if (cachedWeek != null) {
+                        result = cachedWeek;
+                    } else if (appCtx != null) {
+                        // Fallback offline mesmo se expirado
+                        String rawDisk = readCacheFile(appCtx, WEEK_CACHE_FILE);
+                        List<Match> stale = parseWeekCacheJson(rawDisk, null);
+                        result = stale != null ? stale : new ArrayList<>();
+                    } else {
+                        result = new ArrayList<>();
                     }
                 }
-            }
-
-            // 2. Busca direta na ESPN publica (dias +1 a +6, zero custo no Vercel, sem bloquear pool de IO)
-            if (result == null) {
-                List<DaySlot> slots = build7DaySlots();
-                final List<Match> gathered = new ArrayList<>();
-                final long deadlineMs = System.currentTimeMillis() + 14000L;
-                for (int i = 1; i <= 6; i++) {
-                    if (System.currentTimeMillis() > deadlineMs) break;
-                    final DaySlot slot = slots.get(i);
-                    try {
-                        gathered.addAll(fetchEspnDay("soccer/all", slot, "futebol"));
-                        gathered.addAll(fetchEspnDay("basketball/nba", slot, "basquete"));
-                        gathered.addAll(fetchEspnDay("mma/ufc", slot, "lutas"));
-                    } catch (Exception ignored) {}
+            } catch (Throwable ignored) {
+            } finally {
+                final List<Match> finalList = result != null ? result : new ArrayList<>();
+                final List<WeekCallback> pending;
+                synchronized (WEEK_LOCK) {
+                    pending = new ArrayList<>(weekWaiters);
+                    weekWaiters.clear();
+                    weekInFlight = false;
                 }
-
-                // Deduplica e ordena por data + horario
-                Map<String, Match> dedup = new LinkedHashMap<>();
-                for (Match m : gathered) {
-                    if (m == null || isEnded(m)) continue;
-                    String k = (m.dateKey != null ? m.dateKey : "") + "|"
-                            + (m.home != null ? m.home.toLowerCase(Locale.ROOT).trim() : "") + "|"
-                            + (m.away != null ? m.away.toLowerCase(Locale.ROOT).trim() : "");
-                    if (!dedup.containsKey(k)) {
-                        dedup.put(k, m);
+                MAIN.post(() -> {
+                    for (WeekCallback w : pending) {
+                        try { w.onLoaded(finalList); } catch (Throwable ignored) {}
                     }
-                }
-                List<Match> sorted = new ArrayList<>(dedup.values());
-                Collections.sort(sorted, (a, b) -> {
-                    String da = a.dateKey != null ? a.dateKey : "99999999";
-                    String db = b.dateKey != null ? b.dateKey : "99999999";
-                    int c = da.compareTo(db);
-                    if (c != 0) return c;
-                    String ta = a.timeBrt != null ? a.timeBrt : "99:99";
-                    String tb = b.timeBrt != null ? b.timeBrt : "99:99";
-                    return ta.compareTo(tb);
                 });
-
-                if (!sorted.isEmpty()) {
-                    result = sorted;
-                    cachedWeek = sorted;
-                    cachedWeekAtMs = System.currentTimeMillis();
-                    cachedWeekDayKey = todayKey;
-                    if (appCtx != null) {
-                        writeCacheFile(appCtx, WEEK_CACHE_FILE, serializeWeekCacheJson(sorted, todayKey));
-                    }
-                } else if (cachedWeek != null) {
-                    result = cachedWeek;
-                } else if (appCtx != null) {
-                    // Fallback offline mesmo se expirado
-                    String rawDisk = readCacheFile(appCtx, WEEK_CACHE_FILE);
-                    List<Match> stale = parseWeekCacheJson(rawDisk, null);
-                    result = stale != null ? stale : new ArrayList<>();
-                } else {
-                    result = new ArrayList<>();
-                }
             }
-
-            final List<Match> finalList = result != null ? result : new ArrayList<>();
-            final List<WeekCallback> pending;
-            synchronized (WEEK_LOCK) {
-                pending = new ArrayList<>(weekWaiters);
-                weekWaiters.clear();
-                weekInFlight = false;
-            }
-            MAIN.post(() -> {
-                for (WeekCallback w : pending) {
-                    try { w.onLoaded(finalList); } catch (Exception ignored) {}
-                }
-            });
         });
     }
 
@@ -840,16 +872,30 @@ public class TvSportsGuideHelper {
                 c.setRequestProperty("Connection", "close");
                 c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android TV) SurubimTVPro/1.11");
                 if (c.getResponseCode() == 200) {
-                    InputStream is = c.getInputStream();
-                    if ("gzip".equalsIgnoreCase(c.getContentEncoding())) {
-                        is = new GZIPInputStream(is);
+                    InputStream rawIs = c.getInputStream();
+                    InputStream is = rawIs;
+                    try {
+                        if ("gzip".equalsIgnoreCase(c.getContentEncoding())) {
+                            is = new GZIPInputStream(rawIs);
+                        }
+                        StringBuilder sb = new StringBuilder(16384);
+                        final int maxChars = 2 * 1024 * 1024;
+                        try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                            char[] buf = new char[4096];
+                            int r;
+                            while ((r = br.read(buf)) != -1) {
+                                if (sb.length() + r > maxChars) {
+                                    sb.append(buf, 0, Math.max(0, maxChars - sb.length()));
+                                    break;
+                                }
+                                sb.append(buf, 0, r);
+                            }
+                        }
+                        return sb.toString();
+                    } finally {
+                        try { if (is != null) is.close(); } catch (Throwable ignored) {}
+                        if (is != rawIs) { try { if (rawIs != null) rawIs.close(); } catch (Throwable ignored) {} }
                     }
-                    StringBuilder sb = new StringBuilder(16384);
-                    try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                        String line;
-                        while ((line = br.readLine()) != null) sb.append(line);
-                    }
-                    return sb.toString();
                 }
             } catch (Exception ignored) {
             } finally {

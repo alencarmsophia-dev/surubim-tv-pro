@@ -124,8 +124,10 @@ public class ProUpdaterHelper {
     }
 
     private static void fetchLatest(final Activity act, final boolean manual) {
-        if (!manual && !CHECKING.compareAndSet(false, true)) return;
-        if (manual) CHECKING.set(true);
+        if (!CHECKING.compareAndSet(false, true)) {
+            if (manual) Toast.makeText(act, "Já estamos verificando atualizações…", Toast.LENGTH_SHORT).show();
+            return;
+        }
         final Context appCtx = act.getApplicationContext();
         final long localCode = AppUpdater.installedVersionCode(act);
         final WeakReference<Activity> actRef = new WeakReference<>(act);
@@ -264,9 +266,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-        { "DETALHES", "Botões limpos sem borda com foco branco sólido e capas horizontais 16:9 proporcionais em todos os episódios" },
-        { "HOME", "Indicador de temporada e episódio do Continuar Assistindo redesenhado de forma limpa na base do card" },
-        { "ATUALIZAÇÃO", "Notificação de nova versão agora redireciona nativamente para Configurações > Sistema pronta para instalar" }
+        { "ESTABILIDADE", "Blindagem completa contra travamentos, vazamentos de memória e erros de concorrência em todos os menus" },
+        { "PLAYER & ESPORTES", "Navegação D-Pad destravada em canais lentos, botão Próximo Episódio clicável e Central de Esportes blindada" },
+        { "PERFIS & 1 GB RAM", "Filtro Kids reforçado em Continuar Assistindo, troca de perfil sem falhas e cache de imagens otimizado" }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -284,7 +286,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.22");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.23");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }
@@ -323,6 +325,7 @@ public class ProUpdaterHelper {
                 msg,
                 "Confirmar e baixar",
                 () -> {
+                    if (act.isFinishing() || act.isDestroyed()) return;
                     if (code > 0L) {
                         ApiClient.prefs(act).edit()
                                 .putLong("pro_upd_skip", code)
@@ -364,8 +367,10 @@ public class ProUpdaterHelper {
                 msg,
                 "Ir para atualização",
                 () -> {
+                    if (act.isFinishing() || act.isDestroyed()) return;
                     snooze.run();
                     Intent i = new Intent(act, SettingsActivity.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                     i.putExtra("open_section_system", true);
                     i.putExtra("auto_update_ready", true);
                     i.putExtra("upd_code", code);

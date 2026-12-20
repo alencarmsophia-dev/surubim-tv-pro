@@ -610,6 +610,7 @@ public class TvSportsHubHelper {
                     }
                     scrollToPosition(nextPos);
                     rvMatches.post(() -> {
+                        if (destroyed[0] || !dlg.isShowing()) return;
                         RecyclerView.ViewHolder vh = rvMatches.findViewHolderForAdapterPosition(nextPos);
                         if (vh instanceof MatchRowAdapter.VH) {
                             ((MatchRowAdapter.VH) vh).btnChannel.requestFocus();
@@ -629,6 +630,7 @@ public class TvSportsHubHelper {
                     }
                     scrollToPosition(prevPos);
                     rvMatches.post(() -> {
+                        if (destroyed[0] || !dlg.isShowing()) return;
                         RecyclerView.ViewHolder vh = rvMatches.findViewHolderForAdapterPosition(prevPos);
                         if (vh instanceof MatchRowAdapter.VH) {
                             ((MatchRowAdapter.VH) vh).btnChannel.requestFocus();
@@ -917,7 +919,7 @@ public class TvSportsHubHelper {
 
                     TextView btnLive = makeActionPill(act, d, "Abrir Canais Ao Vivo");
                     btnLive.setOnClickListener(v -> {
-                        dlg.dismiss();
+                        try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
                         Intent i = new Intent(act, MainActivity.class);
                         i.putExtra("category_type", 0);
                         act.startActivity(i);
@@ -1151,6 +1153,7 @@ public class TvSportsHubHelper {
                     updateLeagueVisuals.run();
                     renderMatchesOnly.run();
                     rvMatches.post(() -> {
+                        if (destroyed[0] || !dlg.isShowing()) return;
                         RecyclerView.ViewHolder vh = rvMatches.findViewHolderForAdapterPosition(0);
                         if (vh instanceof MatchRowAdapter.VH) {
                             ((MatchRowAdapter.VH) vh).btnChannel.requestFocus();
@@ -1340,7 +1343,7 @@ public class TvSportsHubHelper {
                 return;
             }
         }
-        list.add(cand);
+        list.add(cand.copy());
         dateKeys.add(candDk);
     }
 
@@ -1753,7 +1756,7 @@ public class TvSportsHubHelper {
 
         TextView btnClear = makeActionPill(act, d, "Limpar");
         btnClear.setOnClickListener(v -> {
-            dlg.dismiss();
+            try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
             if (cb != null) cb.onSubmit("");
         });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1762,7 +1765,7 @@ public class TvSportsHubHelper {
 
         TextView btnOk = makeActionPill(act, d, "Buscar");
         btnOk.setOnClickListener(v -> {
-            dlg.dismiss();
+            try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
             if (cb != null) cb.onSubmit(et.getText().toString());
         });
         btns.addView(btnOk);
@@ -1770,7 +1773,7 @@ public class TvSportsHubHelper {
 
         et.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
-                dlg.dismiss();
+                try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
                 if (cb != null) cb.onSubmit(et.getText().toString());
                 return true;
             }
@@ -1924,6 +1927,7 @@ public class TvSportsHubHelper {
                 act.runOnUiThread(() -> {
                     openingChannels = false;
                     if (act.isFinishing() || act.isDestroyed()) return;
+                    if (parentDlg != null && !parentDlg.isShowing()) return;
                     if (options.isEmpty()) {
                         if (parentDlg != null && parentDlg.isShowing()) {
                             try { parentDlg.dismiss(); } catch (Throwable ignored) {}
@@ -1936,7 +1940,7 @@ public class TvSportsHubHelper {
                     }
                     showChannelPickerModal(act, parentDlg, m, options);
                 });
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
                 act.runOnUiThread(() -> openingChannels = false);
             }
         });
@@ -2095,7 +2099,7 @@ public class TvSportsHubHelper {
                 long nowMs = android.os.SystemClock.elapsedRealtime();
                 if (nowMs - lastLaunchPlayerMs < 550L) return;
                 lastLaunchPlayerMs = nowMs;
-                pick.dismiss();
+                try { if (pick.isShowing()) pick.dismiss(); } catch (Throwable ignored) {}
                 Intent i = new Intent(act, PlayerActivity.class);
                 i.putExtra("title", ch.name);
                 i.putExtra("url", ch.url);

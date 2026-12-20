@@ -685,6 +685,7 @@ public class MovieDetailActivity extends AppCompatActivity {
                     .setDuration(300L)
                     .setInterpolator(smoothInterp)
                     .withEndAction(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         loaderOverlay.setVisibility(View.GONE);
                         if (btnPlay != null) btnPlay.requestFocus();
                     })
@@ -784,7 +785,12 @@ public class MovieDetailActivity extends AppCompatActivity {
         });
     }
 
+    private long lastNavLaunchMs = 0L;
+
     private void launchPlayer() {
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        if (nowMs - lastNavLaunchMs < 550L) return;
+        lastNavLaunchMs = nowMs;
         if (movieUrl.isEmpty()) {
             Toast.makeText(this, "Link indisponível.", Toast.LENGTH_SHORT).show();
             return;
@@ -918,6 +924,9 @@ public class MovieDetailActivity extends AppCompatActivity {
                 return false;
             });
             card.setOnClickListener(v -> {
+                long nowMs = android.os.SystemClock.elapsedRealtime();
+                if (nowMs - lastNavLaunchMs < 550L) return;
+                lastNavLaunchMs = nowMs;
                 CatalogDb.Item it = vh.bound;
                 if (it == null) return;
                 Intent ni = new Intent(MovieDetailActivity.this, MovieDetailActivity.class);

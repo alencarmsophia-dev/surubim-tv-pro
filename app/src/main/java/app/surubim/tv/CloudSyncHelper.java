@@ -90,6 +90,8 @@ public class CloudSyncHelper {
                     ProfileManager.applySingleProfileFromJson(app, spObj);
                 }
                 JSONObject st = j.optJSONObject("state");
+                String curPid = ProfileManager.getActiveProfileId(app);
+                if (!pid.isEmpty() && !pid.equals(curPid)) return;
                 hasPulledOnce = true;
                 boolean changed = (st != null && CatalogDb.get(app).importSyncJson(st));
                 if ((changed || (!hadDual && ProfileManager.hasDualProfiles(app))) && onUpdated != null) {
@@ -117,10 +119,12 @@ public class CloudSyncHelper {
         EXEC.execute(() -> {
             HttpURLConnection c = null;
             try {
+                String pidBefore = ProfileManager.getActiveProfileId(app);
                 JSONObject payload = CatalogDb.get(app).exportSyncJson();
+                String pidAfter = ProfileManager.getActiveProfileId(app);
+                if (!pidBefore.equals(pidAfter)) return;
                 payload.put("sync_replace", hasPulledOnce);
-                String pid = ProfileManager.getActiveProfileId(app);
-                if (!pid.isEmpty()) payload.put("profile_id", pid);
+                if (!pidBefore.isEmpty()) payload.put("profile_id", pidBefore);
                 byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
                 c = (HttpURLConnection) new URL(ApiClient.SITE + "/api/sync").openConnection();
                 c.setRequestMethod("POST");
@@ -243,11 +247,9 @@ public class CloudSyncHelper {
                 c.setReadTimeout(6000);
                 c.setRequestProperty("Authorization", "Bearer " + tok);
                 if (c.getResponseCode() != 200) return;
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line; while ((line = br.readLine()) != null) sb.append(line);
-                }
-                JSONObject j = new JSONObject(sb.toString());
+                String raw;
+                try (java.io.InputStream is = c.getInputStream()) { raw = readBounded(is); }
+                JSONObject j = new JSONObject(raw);
                 JSONObject cmd = j.optJSONObject("remote_cmd");
                 if (cmd != null) {
                     String id = cmd.optString("id", "");
@@ -340,7 +342,6 @@ public class CloudSyncHelper {
     }
 
     public static void forcePullProfileAsync(final Context ctx, final String targetPid, final Runnable onUpdated) {
-        lastPullMs = System.currentTimeMillis();
         final Context app = ctx.getApplicationContext();
         final String tok = ApiClient.prefs(app).getString("token", "");
         if (tok.isEmpty()) return;
@@ -356,6 +357,7 @@ public class CloudSyncHelper {
                 if (c.getResponseCode() != 200) return;
                 String raw;
                 try (java.io.InputStream is = c.getInputStream()) { raw = readBounded(is); }
+                lastPullMs = System.currentTimeMillis();
                 JSONObject j = new JSONObject(raw);
                 JSONArray profs = j.optJSONArray("profiles");
                 if (profs != null && profs.length() >= 2) {

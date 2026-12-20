@@ -217,6 +217,7 @@ public class TvSurubimIntroView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        if (onFinaleDone != null) removeCallbacks(onFinaleDone);
         onFinaleDone = null;
         stopIntro();
         super.onDetachedFromWindow();

@@ -940,6 +940,7 @@ public class SeriesActivity extends AppCompatActivity {
                     .setDuration(300L)
                     .setInterpolator(smoothInterp)
                     .withEndAction(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         loaderOverlay.setVisibility(View.GONE);
                         if (btnResume != null) btnResume.requestFocus();
                     })
@@ -1051,15 +1052,17 @@ public class SeriesActivity extends AppCompatActivity {
     }
 
     private void refreshProgressAndFavOnly() {
+        final List<CatalogDb.Item> epsSnap = new ArrayList<>(allEpisodes);
+        final Context appCtx = getApplicationContext();
         AppExecutors.io(() -> {
-            CatalogDb db = CatalogDb.get(this);
+            CatalogDb db = CatalogDb.get(appCtx);
             final Map<String, Long> prog = db.getProgressMapForSeries(seriesName);
-            final boolean isFav = db.isFavorite(buildFavItem(allEpisodes));
+            final boolean isFav = db.isFavorite(buildFavItem(epsSnap));
 
-            CatalogDb.Item target = !allEpisodes.isEmpty() ? allEpisodes.get(0) : null;
+            CatalogDb.Item target = !epsSnap.isEmpty() ? epsSnap.get(0) : null;
             boolean hasAnyProg = false;
             if (prog != null) {
-                for (CatalogDb.Item ep : allEpisodes) {
+                for (CatalogDb.Item ep : epsSnap) {
                     Long p = prog.get(ep.url);
                     if (p != null && p > 15000L) {
                         target = ep;
@@ -1551,6 +1554,9 @@ public class SeriesActivity extends AppCompatActivity {
                 return false;
             });
             card.setOnClickListener(v -> {
+                long nowMs = android.os.SystemClock.elapsedRealtime();
+                if (nowMs - lastNavLaunchMs < 550L) return;
+                lastNavLaunchMs = nowMs;
                 CatalogDb.Item it = vh.bound;
                 if (it == null) return;
                 String sn = (it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
@@ -1669,7 +1675,12 @@ public class SeriesActivity extends AppCompatActivity {
         return tv;
     }
 
+    private long lastNavLaunchMs = 0L;
+
     private void playEpisode(CatalogDb.Item ep) {
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        if (nowMs - lastNavLaunchMs < 550L) return;
+        lastNavLaunchMs = nowMs;
         if (ep == null || ep.url == null || ep.url.isEmpty()) return;
         String prefix = (ep.season > 0 && ep.episode > 0)
                 ? String.format(Locale.US, "T%02d · E%02d — ", ep.season, ep.episode) : "";

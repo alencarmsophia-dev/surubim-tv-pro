@@ -65,8 +65,10 @@ public class ProfileManager {
         if (arr == null || arr.length() < 2) {
             sp.edit().remove("dual_profiles_json").remove("active_profile_id")
                     .remove("prof_avatar_p2").remove("prof_snap_p2").remove("prof_live_p2").apply();
-            cachedProfilesRaw = null;
-            cachedProfilesBase = null;
+            synchronized (CACHE_LOCK) {
+                cachedProfilesRaw = null;
+                cachedProfilesBase = null;
+            }
             return;
         }
         SharedPreferences.Editor ed = sp.edit().putString("dual_profiles_json", arr.toString());
@@ -97,15 +99,19 @@ public class ProfileManager {
         ed.apply();
     }
 
-    private static volatile String cachedProfilesRaw = null;
-    private static volatile List<Profile> cachedProfilesBase = null;
+    private static final Object CACHE_LOCK = new Object();
+    private static String cachedProfilesRaw = null;
+    private static List<Profile> cachedProfilesBase = null;
 
     public static List<Profile> getProfiles(Context ctx) {
         List<Profile> out = new ArrayList<>();
         try {
             String raw = ApiClient.prefs(ctx).getString("dual_profiles_json", "");
             if (raw == null || !raw.startsWith("[")) return out;
-            List<Profile> base = (raw.equals(cachedProfilesRaw)) ? cachedProfilesBase : null;
+            List<Profile> base;
+            synchronized (CACHE_LOCK) {
+                base = (raw.equals(cachedProfilesRaw)) ? cachedProfilesBase : null;
+            }
             if (base == null) {
                 List<Profile> parsed = new ArrayList<>(2);
                 JSONArray arr = new JSONArray(raw);
@@ -123,8 +129,10 @@ public class ProfileManager {
                     if (p.isKids) p.color = "kids";
                     if (!p.user.isEmpty() && !p.pass.isEmpty()) parsed.add(p);
                 }
-                cachedProfilesRaw = raw;
-                cachedProfilesBase = parsed;
+                synchronized (CACHE_LOCK) {
+                    cachedProfilesRaw = raw;
+                    cachedProfilesBase = parsed;
+                }
                 base = parsed;
             }
             for (Profile src : base) {
@@ -237,7 +245,10 @@ public class ProfileManager {
             if (p.id.equals(profileId)) {
                 if (newName != null && !newName.trim().isEmpty()) p.name = newName.trim();
                 if (!p.isKids && newColor != null && !newColor.trim().isEmpty()) p.color = newColor.trim();
-                if (newAvatar != null && !newAvatar.trim().isEmpty()) p.avatar = newAvatar.trim();
+                if (newAvatar != null && !newAvatar.trim().isEmpty()) {
+                    String avClean = newAvatar.trim();
+                    if (!p.isKids || AvatarCatalog.isKidsSafe(avClean)) p.avatar = avClean;
+                }
             }
             try {
                 JSONObject o = new JSONObject();
@@ -295,7 +306,7 @@ public class ProfileManager {
                     CatalogDb.get(ctx).replaceLiveRecentJson(new JSONArray());
                 }
             } catch (Exception ignored) {
-                CatalogDb.get(ctx).replaceSyncJson(null);
+                try { CatalogDb.get(ctx).replaceSyncJson(null); } catch (Exception ignored2) {}
                 try { CatalogDb.get(ctx).replaceLiveRecentJson(new JSONArray()); } catch (Exception ignored2) {}
             }
         }

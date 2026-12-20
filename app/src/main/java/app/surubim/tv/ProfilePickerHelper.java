@@ -1088,13 +1088,11 @@ public class ProfilePickerHelper {
                             .setDuration(380L)
                             .setInterpolator(easeOut)
                             .withEndAction(() -> {
+                                if (!alive[0] || act.isFinishing() || act.isDestroyed()) return;
                                 spinner.startSpin();
                                 spinner.animate().alpha(1f).setDuration(200L).start();
-                                if (!act.isFinishing() && !act.isDestroyed()) {
-                                    ProfileManager.switchToProfile(act, pr.id, onSelected);
-                                }
-                                flyAvatar.postDelayed(() -> {
-                                    if (act.isFinishing() || act.isDestroyed()) return;
+                                Runnable finishAnim = () -> {
+                                    if (!alive[0] || act.isFinishing() || act.isDestroyed()) return;
                                     spinner.animate().alpha(0f).setDuration(180L).withEndAction(spinner::stopSpin).start();
                                     flyAvatar.animate()
                                             .scaleX(1.70f)
@@ -1109,9 +1107,13 @@ public class ProfilePickerHelper {
                                             .withEndAction(() -> {
                                                 spinner.stopSpin();
                                                 try { if (dlg.isShowing()) dlg.dismiss(); } catch (Exception ignored) {}
+                                                if (!act.isFinishing() && !act.isDestroyed()) {
+                                                    ProfileManager.switchToProfile(act, pr.id, onSelected);
+                                                }
                                             })
                                             .start();
-                                }, 520L);
+                                };
+                                slideHandler.postDelayed(finishAnim, 420L);
                             })
                             .start();
                 });

@@ -358,6 +358,9 @@ public class SettingsActivity extends AppCompatActivity {
 
         // 4. Sistema
         final boolean autoUpdReady = getIntent() != null && getIntent().getBooleanExtra("auto_update_ready", false);
+        if (autoUpdReady && getIntent() != null) {
+            getIntent().removeExtra("auto_update_ready");
+        }
         final boolean openSystemSec = autoUpdReady || (getIntent() != null && getIntent().getBooleanExtra("open_section_system", false));
         final long pendingUpdCode = getIntent() != null ? getIntent().getLongExtra("upd_code", 0L) : 0L;
         final String pendingUpdName = getIntent() != null && getIntent().getStringExtra("upd_name") != null
@@ -851,13 +854,13 @@ public class SettingsActivity extends AppCompatActivity {
         });
         bOk.setOnClickListener(v -> {
             String val = et.getText().toString().trim();
-            dlg.dismiss();
+            try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
             if (onConfirm != null) onConfirm.onConfirm(val);
         });
         btns.addView(bOk, new LinearLayout.LayoutParams(0, dp(42), 1f));
 
         TextView bCancel = makeRightButton("Cancelar", false);
-        bCancel.setOnClickListener(v -> dlg.dismiss());
+        bCancel.setOnClickListener(v -> { try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {} });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, dp(42), 1f);
         clp.leftMargin = dp(10);
         btns.addView(bCancel, clp);
@@ -1009,6 +1012,8 @@ public class SettingsActivity extends AppCompatActivity {
                             .remove("prof_live_p2")
                             .remove("prof_avatar_p1")
                             .remove("prof_avatar_p2")
+                            .remove("single_profile_name")
+                            .remove("single_profile_color")
                             .putBoolean("loaded_0", false)
                             .putBoolean("loaded_1", false)
                             .putBoolean("loaded_2", false)
@@ -1097,7 +1102,7 @@ public class SettingsActivity extends AppCompatActivity {
         infoCol.addView(ver);
 
         TextView btnClose = makeRightButton("Fechar", true);
-        btnClose.setOnClickListener(v -> dlg.dismiss());
+        btnClose.setOnClickListener(v -> { try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {} });
         infoCol.addView(btnClose, new LinearLayout.LayoutParams(dp(148), dp(40)));
 
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1153,6 +1158,7 @@ public class SettingsActivity extends AppCompatActivity {
             ImageLoader.trimMemoryIfInitialized();
             ProCinemaHomeHelper.trimMemoryCaches();
             TmdbClient.trimMemoryCaches();
+            AvatarCatalog.trimMemoryCaches();
         }
     }
 
@@ -1162,5 +1168,6 @@ public class SettingsActivity extends AppCompatActivity {
         ImageLoader.trimMemoryIfInitialized();
         ProCinemaHomeHelper.trimMemoryCaches();
         TmdbClient.trimMemoryCaches();
+        AvatarCatalog.trimMemoryCaches();
     }
 }

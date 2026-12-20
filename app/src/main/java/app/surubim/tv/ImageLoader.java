@@ -11,6 +11,7 @@ import android.widget.ImageView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -53,6 +54,7 @@ public class ImageLoader {
     }
 
     public void load(final String url, final ImageView iv) {
+        if (iv == null) return;
         iv.setTag(url);
         iv.setImageBitmap(null);
         if (url == null || !url.startsWith("http")) return;
@@ -62,13 +64,15 @@ public class ImageLoader {
             iv.setImageBitmap(cached);
             return;
         }
+        final WeakReference<ImageView> ivRef = new WeakReference<>(iv);
         pool.execute(() -> {
-            if (!url.equals(iv.getTag())) return;
+            if (ivRef.get() == null) return;
             Bitmap bmp = loadDiskOrNet(url, key);
             if (bmp != null) {
                 memCache.put(key, bmp);
                 main.post(() -> {
-                    if (url.equals(iv.getTag())) iv.setImageBitmap(bmp);
+                    ImageView target = ivRef.get();
+                    if (target != null && url.equals(target.getTag())) target.setImageBitmap(bmp);
                 });
             }
         });
@@ -78,27 +82,51 @@ public class ImageLoader {
         File f = new File(diskDir, key + ".img");
         if (f.exists() && f.length() > 0) {
             f.setLastModified(System.currentTimeMillis());
-            return decodeSampled(f);
+            Bitmap decoded = decodeSampled(f);
+            if (decoded != null) return decoded;
+            try { f.delete(); } catch (Throwable ignored) {}
         }
         HttpURLConnection c = null;
+        File tmp = new File(diskDir, key + ".tmp." + Thread.currentThread().getId());
         try {
             c = (HttpURLConnection) new URL(urlStr).openConnection();
             c.setConnectTimeout(6000);
             c.setReadTimeout(8000);
             c.setRequestProperty("User-Agent", "SurubimTV/1.0");
             if (c.getResponseCode() != 200) return null;
-            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(f)) {
+            boolean tooLarge = false;
+            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[8192];
                 int n, total = 0;
-                while ((n = in.read(buf)) > 0 && total < 2 * 1024 * 1024) {
-                    out.write(buf, 0, n);
+                while ((n = in.read(buf)) > 0) {
                     total += n;
+                    if (total > 2 * 1024 * 1024) {
+                        tooLarge = true;
+                        break;
+                    }
+                    out.write(buf, 0, n);
+                }
+            }
+            if (tooLarge || !tmp.exists() || tmp.length() == 0) {
+                try { tmp.delete(); } catch (Throwable ignored) {}
+                return null;
+            }
+            if (!tmp.renameTo(f)) {
+                try { f.delete(); } catch (Throwable ignored) {}
+                if (!tmp.renameTo(f)) {
+                    Bitmap fallback = decodeSampled(tmp);
+                    try { tmp.delete(); } catch (Throwable ignored) {}
+                    return fallback;
                 }
             }
             trimDiskIfNeeded();
-            return decodeSampled(f);
+            Bitmap bmp = decodeSampled(f);
+            if (bmp == null) {
+                try { f.delete(); } catch (Throwable ignored) {}
+            }
+            return bmp;
         } catch (Exception e) {
-            if (f.exists()) f.delete();
+            try { if (tmp.exists()) tmp.delete(); } catch (Throwable ignored) {}
             return null;
         } finally {
             if (c != null) c.disconnect();
@@ -123,7 +151,7 @@ public class ImageLoader {
         }
     }
 
-    private void trimDiskIfNeeded() {
+    private synchronized void trimDiskIfNeeded() {
         try {
             File[] files = diskDir.listFiles();
             if (files == null || files.length < 120) return;

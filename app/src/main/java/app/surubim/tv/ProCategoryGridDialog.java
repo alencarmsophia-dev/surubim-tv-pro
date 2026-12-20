@@ -110,7 +110,7 @@ public class ProCategoryGridDialog {
             }
             final int rawSize = rawBatch != null ? rawBatch.size() : 0;
             h.post(() -> {
-                if (!dlg.isShowing()) return;
+                if (act.isFinishing() || act.isDestroyed() || !dlg.isShowing()) return;
                 if (rawSize == 0) {
                     btnMore.setVisibility(View.GONE);
                     return;
@@ -137,6 +137,9 @@ public class ProCategoryGridDialog {
                     card.setOnFocusChangeListener((v, has) -> styleCard(act, card, has));
                     if (colIdx == 4) card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
                     card.setOnClickListener(v -> {
+                        long nowMs = android.os.SystemClock.elapsedRealtime();
+                        if (nowMs - lastGridPickMs < 550L) return;
+                        lastGridPickMs = nowMs;
                         if (onPick != null) onPick.onPick(it);
                     });
 
@@ -152,6 +155,9 @@ public class ProCategoryGridDialog {
                 shownCount[0] += batch.size();
                 offset[0] += rawSize;
                 btnMore.setVisibility(rawSize >= PAGE ? View.VISIBLE : View.GONE);
+                if (shownCount[0] == 0 && rawSize >= PAGE) {
+                    btnMore.requestFocus();
+                }
             });
         });
 
@@ -230,6 +236,9 @@ public class ProCategoryGridDialog {
             final int listCol = i % 5;
             if (listCol == 4) card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
             card.setOnClickListener(v -> {
+                long nowMs = android.os.SystemClock.elapsedRealtime();
+                if (nowMs - lastGridPickMs < 550L) return;
+                lastGridPickMs = nowMs;
                 if (onPick != null) onPick.onPick(it);
             });
 
@@ -255,6 +264,7 @@ public class ProCategoryGridDialog {
         }
     }
 
+    private static long lastGridPickMs = 0L;
     private static float cachedGridDensity = -1f;
     private static android.graphics.drawable.Drawable gridCardFocus;
     private static android.graphics.drawable.Drawable gridCardIdle;
@@ -283,7 +293,9 @@ public class ProCategoryGridDialog {
             gridCardIdle = idle;
         }
         if (Build.VERSION.SDK_INT >= 23) {
-            card.setForeground(focused ? gridCardFocus : gridCardIdle);
+            android.graphics.drawable.Drawable proto = focused ? gridCardFocus : gridCardIdle;
+            android.graphics.drawable.Drawable.ConstantState cs = (proto != null) ? proto.getConstantState() : null;
+            card.setForeground(cs != null ? cs.newDrawable().mutate() : proto);
         }
         card.animate().scaleX(focused ? 1.05f : 1f).scaleY(focused ? 1.05f : 1f).setDuration(160L).start();
         if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 14f : 1f);

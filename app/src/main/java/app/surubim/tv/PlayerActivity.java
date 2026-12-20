@@ -141,6 +141,7 @@ public class PlayerActivity extends AppCompatActivity {
     private List<CatalogDb.Item> seriesEpisodes;
     private int epIndex = -1;
     private int retryCount = 0;
+    private Runnable retryTask;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hideHudTask = this::hideHud;
@@ -1468,7 +1469,8 @@ public class PlayerActivity extends AppCompatActivity {
                     if (currentType != 0) {
                         Toast.makeText(PlayerActivity.this, "Reconectando (" + retryCount + "/" + maxRetries + ")...", Toast.LENGTH_SHORT).show();
                     }
-                    handler.postDelayed(() -> {
+                    if (retryTask != null) handler.removeCallbacks(retryTask);
+                    retryTask = () -> {
                         if (player != null && !isFinishing() && !isDestroyed()) {
                             if (currentType == 0 && currentUrl != null && !currentUrl.isEmpty()) {
                                 player.stop();
@@ -1477,7 +1479,8 @@ public class PlayerActivity extends AppCompatActivity {
                             player.prepare();
                             player.play();
                         }
-                    }, delayMs);
+                    };
+                    handler.postDelayed(retryTask, delayMs);
                 } else {
                     pbBuffering.setVisibility(View.GONE);
                     Toast.makeText(PlayerActivity.this, "Não foi possível reproduzir este canal/vídeo.", Toast.LENGTH_LONG).show();
@@ -1528,6 +1531,7 @@ public class PlayerActivity extends AppCompatActivity {
         currentLogo = logo;
         if (grp != null && !grp.isEmpty()) currentGroup = grp;
         retryCount = 0;
+        if (retryTask != null) { handler.removeCallbacks(retryTask); retryTask = null; }
         playbackStarted = false;
         if (hudVisible) hideHud();
         if (scrubMode) {
@@ -1556,7 +1560,8 @@ public class PlayerActivity extends AppCompatActivity {
                     .putString("last_live_logo", l != null ? l : "")
                     .putString("last_live_group", g != null ? g : "")
                     .apply();
-            AppExecutors.io(() -> CatalogDb.get(this).recordLiveRecent(u, t, l, g));
+            final Context liveAppCtx = getApplicationContext();
+            AppExecutors.io(() -> CatalogDb.get(liveAppCtx).recordLiveRecent(u, t, l, g));
         }
 
         pendingResumeMs = 0L;
@@ -1604,10 +1609,16 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
-        // Enquanto o vídeo ainda não começou a rodar, nenhuma tecla abre o layout (somente Voltar funciona!)
+        // Enquanto o vídeo ainda não começou a rodar, protege o layout mas permite zapping em canais ao vivo travados
         if (!playbackStarted) {
             if (code == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
-            return true;
+            if (currentType == 0 && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+                    || code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_CHANNEL_DOWN
+                    || code == KeyEvent.KEYCODE_DPAD_LEFT)) {
+                // deixa seguir para o zapping/gaveta de canais ao vivo
+            } else {
+                return true;
+            }
         }
         // Teclas dedicadas de midia do controle funcionam SEMPRE (com HUD aberto ou fechado!)
         boolean isMediaToggle = (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
@@ -1820,6 +1831,10 @@ public class PlayerActivity extends AppCompatActivity {
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                if (nextEpCard != null && nextEpCard.getVisibility() == View.VISIBLE && btnNextEpCardGo != null && event.getRepeatCount() == 0) {
+                    btnNextEpCardGo.performClick();
+                    return true;
+                }
                 if (currentType != 0 && player != null && event.getRepeatCount() == 0) {
                     boolean willPause = player.isPlaying();
                     if (willPause) player.pause(); else player.play();
@@ -1929,6 +1944,8 @@ public class PlayerActivity extends AppCompatActivity {
         handler.removeCallbacks(hideHudTask);
         handler.removeCallbacks(pauseSpotlightTask);
         handler.removeCallbacks(dpadSeekCommit);
+        if (retryTask != null) { handler.removeCallbacks(retryTask); retryTask = null; }
+        scrubMode = false;
         savePos();
         if (currentType != 0) CloudSyncHelper.pushAsync(this);
         if (player != null) player.pause();

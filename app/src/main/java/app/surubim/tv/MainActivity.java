@@ -651,9 +651,10 @@ public class MainActivity extends AppCompatActivity {
         tvSyncStage.setText("Preparando " + label);
         if (tvSyncPct != null) tvSyncPct.setText("5%");
 
+        final Context appCtx = getApplicationContext();
         AppExecutors.io(() -> {
             try {
-                ApiClient.ApiResult res = ApiClient.getSignedUrls(this, tok);
+                ApiClient.ApiResult res = ApiClient.getSignedUrls(appCtx, tok);
                 if (res.code == 401 || res.code == 403) {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
@@ -738,8 +739,8 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             runOnUiThread(() -> {
-                loadingPage = false;
                 if (isFinishing() || isDestroyed() || gen != loadGen.get()) return;
+                loadingPage = false;
                 tvCount.setVisibility(View.GONE);
                 groups.clear();
                 groups.addAll(built);
@@ -803,7 +804,7 @@ public class MainActivity extends AppCompatActivity {
             hasMore = false;
             dbExec.execute(() -> {
                 if (gen != loadGen.get()) return;
-                List<CatalogDb.Item> cont = CatalogDb.get(this).getContinueByType(categoryType, 40);
+                List<CatalogDb.Item> cont = filterAdultItems(CatalogDb.get(this).getContinueByType(categoryType, 40));
                 runOnUiThread(() -> {
                     if (gen != loadGen.get() || isFinishing() || isDestroyed()) return;
                     items.addAll(cont);
@@ -839,7 +840,7 @@ public class MainActivity extends AppCompatActivity {
         final int off = currentOffset;
         final boolean capAll = (categoryType != 0);
         final int fetchLimit = capAll ? Math.min(PAGE_SIZE, Math.max(0, CATEGORY_TAB_CAP - off)) : PAGE_SIZE;
-        if (fetchLimit <= 0) { loadingPage = false; hasMore = false; return; }
+        if (fetchLimit <= 0 || dbExec.isShutdown()) { loadingPage = false; hasMore = false; return; }
         dbExec.execute(() -> {
             if (gen != loadGen.get()) return;
             List<CatalogDb.Item> rawPage = filterAdultItems(CatalogDb.get(this).queryPage(categoryType, grp, fetchLimit, off));

@@ -292,6 +292,9 @@ public class ProSearchDialog {
                             return false;
                         });
                         card.setOnClickListener(v -> {
+                            long nowMs = android.os.SystemClock.elapsedRealtime();
+                            if (nowMs - lastPickMs < 550L) return;
+                            lastPickMs = nowMs;
                             if (onPick != null) onPick.onPick(it);
                         });
 
@@ -528,7 +531,7 @@ public class ProSearchDialog {
                 root,
                 () -> { if (firstKeyRef[0] != null) firstKeyRef[0].requestFocus(); },
                 () -> { if (doSearch[0] != null) doSearch[0].run(); },
-                () -> h.removeCallbacksAndMessages(null)
+                () -> { searchEpoch[0]++; h.removeCallbacksAndMessages(null); }
         );
     }
 
@@ -560,6 +563,7 @@ public class ProSearchDialog {
         return tv;
     }
 
+    private static long lastPickMs = 0L;
     private static float cachedDensity = -1f;
     private static GradientDrawable keyBgFocus;
     private static GradientDrawable keyBgIdle;
@@ -615,9 +619,15 @@ public class ProSearchDialog {
         cardFgIdle = idle;
     }
 
+    private static Drawable cloneDrawable(Drawable proto) {
+        if (proto == null) return null;
+        Drawable.ConstantState cs = proto.getConstantState();
+        return (cs != null) ? cs.newDrawable().mutate() : proto;
+    }
+
     private static void styleMinimalKey(Activity act, TextView tv, boolean focused, Interpolator interp) {
         ensureCachedDrawables(act);
-        tv.setBackground(focused ? keyBgFocus : keyBgIdle);
+        tv.setBackground(cloneDrawable(focused ? keyBgFocus : keyBgIdle));
         tv.setTextColor(Color.parseColor(focused ? "#05070C" : "#CBD5E1"));
         tv.animate().scaleX(focused ? 1.12f : 1f).scaleY(focused ? 1.12f : 1f)
                 .setDuration(130L).setInterpolator(interp).start();
@@ -626,13 +636,13 @@ public class ProSearchDialog {
     private static void styleNetflixFilterBtn(Activity act, TextView btn, boolean selected, boolean focused, Interpolator interp) {
         ensureCachedDrawables(act);
         if (focused) {
-            btn.setBackground(filterBgFocus);
+            btn.setBackground(cloneDrawable(filterBgFocus));
             btn.setTextColor(Color.parseColor("#05070C"));
         } else if (selected) {
-            btn.setBackground(filterBgSel);
+            btn.setBackground(cloneDrawable(filterBgSel));
             btn.setTextColor(Color.parseColor("#FFFFFF"));
         } else {
-            btn.setBackground(filterBgIdle);
+            btn.setBackground(cloneDrawable(filterBgIdle));
             btn.setTextColor(Color.parseColor("#94A3B8"));
         }
         btn.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
@@ -642,7 +652,7 @@ public class ProSearchDialog {
     private static void styleCardCinema(Activity act, FrameLayout card, boolean focused, Interpolator interp) {
         ensureCachedDrawables(act);
         if (Build.VERSION.SDK_INT >= 23) {
-            card.setForeground(focused ? cardFgFocus : cardFgIdle);
+            card.setForeground(cloneDrawable(focused ? cardFgFocus : cardFgIdle));
         }
         card.animate().scaleX(focused ? 1.05f : 1f).scaleY(focused ? 1.05f : 1f)
                 .setDuration(180L).setInterpolator(interp).start();

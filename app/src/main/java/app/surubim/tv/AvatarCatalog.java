@@ -555,6 +555,7 @@ public final class AvatarCatalog {
             BitmapFactory.decodeResource(app.getResources(), resId, opts);
             opts.inSampleSize = calcSampleSize(opts.outWidth, opts.outHeight, target);
             opts.inJustDecodeBounds = false;
+            opts.inScaled = false;
             opts.inPreferredConfig = Bitmap.Config.RGB_565;
             return BitmapFactory.decodeResource(app.getResources(), resId, opts);
         } catch (Throwable t) {
@@ -1003,13 +1004,25 @@ public final class AvatarCatalog {
         }
     }
 
+    public static void trimMemoryCaches() {
+        try { if (memCache != null) memCache.evictAll(); } catch (Throwable ignored) {}
+        try { if (logoCache != null) logoCache.evictAll(); } catch (Throwable ignored) {}
+    }
+
     private static String readStreamAsString(InputStream is) throws Exception {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int r;
-        while ((r = is.read(buf)) != -1) bos.write(buf, 0, r);
-        is.close();
-        return bos.toString("UTF-8");
+        try {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int r, total = 0;
+            while ((r = is.read(buf)) != -1) {
+                total += r;
+                if (total > 2 * 1024 * 1024) break;
+                bos.write(buf, 0, r);
+            }
+            return bos.toString("UTF-8");
+        } finally {
+            try { if (is != null) is.close(); } catch (Throwable ignored) {}
+        }
     }
 
     /**

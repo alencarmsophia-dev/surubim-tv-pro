@@ -35,13 +35,13 @@ public class ProfileEditActivity extends AppCompatActivity {
 
     public static final String EXTRA_PROFILE_ID = "profile_id";
     private static final int REQ_PICK_ICON = 4192;
-    private static WeakReference<Runnable> pendingOnSavedRef;
+    private static Runnable pendingOnSaved;
 
     private static final String[] COLOR_KEYS = { "gold", "sapphire", "emerald", "ruby", "amethyst" };
 
     public static void launch(Activity from, String profileId, Runnable onSaved) {
         if (from == null || from.isFinishing() || from.isDestroyed()) return;
-        pendingOnSavedRef = (onSaved != null) ? new WeakReference<>(onSaved) : null;
+        pendingOnSaved = onSaved;
         Intent it = new Intent(from, ProfileEditActivity.class);
         it.putExtra(EXTRA_PROFILE_ID, profileId != null ? profileId : "p1");
         from.startActivity(it);
@@ -94,7 +94,7 @@ public class ProfileEditActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         if (isFinishing()) {
-            pendingOnSavedRef = null;
+            pendingOnSaved = null;
         }
     }
 
@@ -527,8 +527,8 @@ public class ProfileEditActivity extends AppCompatActivity {
             CloudSyncHelper.updateProfileRemoteAsync(this, targetProfile.id, nm, finalColor, selectedAvatar, null);
         }
 
-        Runnable cb = pendingOnSavedRef != null ? pendingOnSavedRef.get() : null;
-        pendingOnSavedRef = null;
+        Runnable cb = pendingOnSaved;
+        pendingOnSaved = null;
         if (cb != null) {
             try { cb.run(); } catch (Throwable ignored) {}
         }
