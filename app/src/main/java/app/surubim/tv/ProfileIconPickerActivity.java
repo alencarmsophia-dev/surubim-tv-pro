@@ -23,11 +23,9 @@ import java.util.List;
 
 /**
  * TELA 3 (TV Pro Beta) — Escolha um ícone (estilo nativo Netflix TV OLED #000000):
- * - Top bar limpa: ic_arrow_back_24 + "Escolha um ícone"
- * - Fileiras horizontais (avatares quadrados 112dp, raio 10dp, gap 14dp, ZERO texto embaixo):
- *   1. Originais SURUBIM
- *   2. Histórico (oculto se vazio)
- *   3. 1 fileira por série icônica com LOGO OFICIAL PNG da série via TMDB + 3 personagens/artes
+ * - Top bar fixa e limpa: ic_arrow_back_24 + "Escolha um ícone" alinhada na guia de 48dp
+ * - Seções unificadas (Header/Logo + Fileira horizontal) com alinhamento exato à esquerda (48dp),
+ *   ritmo vertical constante e rolagem D-Pad inteligente que nunca corta o título da seção
  * - Seguro para TVs de 1 GB de RAM (RGB_565 192px via AvatarCatalog) + foco D-Pad 3dp branco.
  */
 public class ProfileIconPickerActivity extends AppCompatActivity {
@@ -39,12 +37,19 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
     public static final String EXTRA_KIDS_ONLY       = "kids_only";
     public static final String EXTRA_SELECTED_AVATAR = "selected_avatar";
 
+    private static final int EDGE_DP = 48;
+    private static final int TILE_OUTER_DP = 108;
+    private static final int TILE_CREST_DP = 102;
+    private static final int TILE_INSET_DP = (TILE_OUTER_DP - TILE_CREST_DP) / 2; // 3dp
+    private static final int TILE_GAP_DP = 14;
+
     private String profileId;
     private String currentAvatar;
     private String currentColor;
     private String profileName;
     private boolean kidsOnly;
     private View firstIconTile;
+    private ScrollView mainScroll;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -62,7 +67,16 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         if (profileName == null || profileName.isEmpty()) profileName = "Perfil";
 
         setContentView(buildUi());
-        if (firstIconTile != null) firstIconTile.requestFocus();
+        if (firstIconTile != null) {
+            firstIconTile.requestFocus();
+        }
+        if (mainScroll != null) {
+            mainScroll.post(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    mainScroll.scrollTo(0, 0);
+                }
+            });
+        }
     }
 
     @Override
@@ -82,7 +96,8 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(44), dp(24), dp(44), dp(14));
+        topBar.setBackgroundColor(Color.parseColor("#000000"));
+        topBar.setPadding(dp(EDGE_DP), dp(22), dp(EDGE_DP), dp(14));
 
         FrameLayout btnBack = new FrameLayout(this);
         btnBack.setFocusable(true);
@@ -103,6 +118,9 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
             gd.setCornerRadius(dp(10));
             if (has) gd.setStroke(dp(2), Color.WHITE);
             v.setBackground(gd);
+            if (has && mainScroll != null) {
+                mainScroll.smoothScrollTo(0, 0);
+            }
         });
         btnBack.setOnClickListener(v -> finish());
         topBar.addView(btnBack, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -121,23 +139,24 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // ==================== CARROSSÉIS ====================
-        ScrollView scroll = new ScrollView(this);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setClipChildren(false);
-        scroll.setClipToPadding(false);
+        mainScroll = new ScrollView(this);
+        mainScroll.setVerticalScrollBarEnabled(false);
+        mainScroll.setClipChildren(true);
+        mainScroll.setClipToPadding(true);
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setClipChildren(false);
         content.setClipToPadding(false);
-        content.setPadding(0, dp(6), 0, dp(36));
+        content.setPadding(0, dp(4), 0, dp(42));
 
         // 1. Originais SURUBIM
-        addTextHeader(content, "Os clássicos", false);
-        HorizontalScrollView origHsv = createHorizontalRow(content);
+        LinearLayout origSection = createSectionContainer(content, true);
+        addTextHeader(origSection, "Os clássicos");
+        HorizontalScrollView origHsv = createHorizontalRow(origSection);
         LinearLayout origRow = (LinearLayout) origHsv.getChildAt(0);
         for (AvatarCatalog.AvatarOption opt : AvatarCatalog.getOriginals()) {
-            View tile = buildTvIconTile(origHsv, opt.id);
+            View tile = buildTvIconTile(origHsv, origSection, true, opt.id);
             if (firstIconTile == null) firstIconTile = tile;
             origRow.addView(tile, tileLp(origRow.getChildCount() > 0));
         }
@@ -145,33 +164,49 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         // 2. Histórico (oculto se vazio)
         List<String> history = AvatarCatalog.getHistory(this, profileId, kidsOnly);
         if (!history.isEmpty()) {
-            addTextHeader(content, "Histórico", true);
-            HorizontalScrollView histHsv = createHorizontalRow(content);
+            LinearLayout histSection = createSectionContainer(content, false);
+            addTextHeader(histSection, "Histórico");
+            HorizontalScrollView histHsv = createHorizontalRow(histSection);
             LinearLayout histRow = (LinearLayout) histHsv.getChildAt(0);
             for (String avId : history) {
-                histRow.addView(buildTvIconTile(histHsv, avId), tileLp(histRow.getChildCount() > 0));
+                histRow.addView(buildTvIconTile(histHsv, histSection, false, avId),
+                        tileLp(histRow.getChildCount() > 0));
             }
         }
 
-        // 3. Fileiras por série com LOGO OFICIAL PNG (TMDB) + 3 personagens/artes
+        // 3. Fileiras por série com LOGO OFICIAL PNG (TMDB) + personagens/artes
         List<AvatarCatalog.SeriesShelf> shelves = AvatarCatalog.getSeriesShelves(kidsOnly);
         for (AvatarCatalog.SeriesShelf shelf : shelves) {
-            addSeriesLogoHeader(content, shelf);
-            HorizontalScrollView serHsv = createHorizontalRow(content);
+            LinearLayout serSection = createSectionContainer(content, false);
+            addSeriesLogoHeader(serSection, shelf);
+            HorizontalScrollView serHsv = createHorizontalRow(serSection);
             LinearLayout serRow = (LinearLayout) serHsv.getChildAt(0);
             for (AvatarCatalog.AvatarOption opt : shelf.slots) {
-                serRow.addView(buildTvIconTile(serHsv, opt.id), tileLp(serRow.getChildCount() > 0));
+                serRow.addView(buildTvIconTile(serHsv, serSection, false, opt.id),
+                        tileLp(serRow.getChildCount() > 0));
             }
         }
 
-        scroll.addView(content, new FrameLayout.LayoutParams(
+        mainScroll.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new LinearLayout.LayoutParams(
+        root.addView(mainScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return root;
     }
 
-    private void addTextHeader(LinearLayout parent, String text, boolean withTopMargin) {
+    private LinearLayout createSectionContainer(LinearLayout parent, boolean isFirst) {
+        LinearLayout section = new LinearLayout(this);
+        section.setOrientation(LinearLayout.VERTICAL);
+        section.setClipChildren(false);
+        section.setClipToPadding(false);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = dp(isFirst ? 2 : 18);
+        parent.addView(section, sLp);
+        return section;
+    }
+
+    private void addTextHeader(LinearLayout section, String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextColor(Color.WHITE);
@@ -179,20 +214,19 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = dp(44);
-        lp.topMargin = dp(withTopMargin ? 20 : 4);
-        lp.bottomMargin = dp(8);
-        parent.addView(tv, lp);
+        lp.leftMargin = dp(EDGE_DP);
+        lp.rightMargin = dp(EDGE_DP);
+        lp.bottomMargin = dp(2);
+        section.addView(tv, lp);
     }
 
-    private void addSeriesLogoHeader(LinearLayout parent, AvatarCatalog.SeriesShelf shelf) {
+    private void addSeriesLogoHeader(LinearLayout section, AvatarCatalog.SeriesShelf shelf) {
         FrameLayout headerBox = new FrameLayout(this);
         LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
-        hLp.leftMargin = dp(44);
-        hLp.rightMargin = dp(44);
-        hLp.topMargin = dp(20);
-        hLp.bottomMargin = dp(8);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        hLp.leftMargin = dp(EDGE_DP);
+        hLp.rightMargin = dp(EDGE_DP);
+        hLp.bottomMargin = dp(2);
 
         final TextView fallbackTv = new TextView(this);
         fallbackTv.setText(shelf.title.toUpperCase());
@@ -206,11 +240,11 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         final ImageView logoIv = new ImageView(this);
         logoIv.setAdjustViewBounds(true);
         logoIv.setScaleType(ImageView.ScaleType.FIT_START);
-        logoIv.setMaxWidth(dp(230));
-        logoIv.setMaxHeight(dp(32));
+        logoIv.setMaxWidth(dp(240));
+        logoIv.setMaxHeight(dp(34));
         logoIv.setVisibility(View.GONE);
         headerBox.addView(logoIv, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(32), Gravity.START | Gravity.CENTER_VERTICAL));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34), Gravity.START | Gravity.CENTER_VERTICAL));
 
         if (shelf.logoRes != 0) {
             logoIv.setImageResource(shelf.logoRes);
@@ -229,15 +263,16 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
             });
         }
 
-        parent.addView(headerBox, hLp);
+        section.addView(headerBox, hLp);
     }
 
-    private HorizontalScrollView createHorizontalRow(LinearLayout parent) {
+    private HorizontalScrollView createHorizontalRow(LinearLayout section) {
         HorizontalScrollView hsv = new HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
         hsv.setClipChildren(false);
         hsv.setClipToPadding(false);
-        hsv.setPadding(dp(44), dp(8), dp(44), dp(8));
+        // Compensa exatamente o recuo interno de 3dp do anel de foco para alinhar a arte na guia de 48dp
+        hsv.setPadding(dp(EDGE_DP - TILE_INSET_DP), dp(8), dp(EDGE_DP), dp(10));
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -246,18 +281,19 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         row.setClipToPadding(false);
         hsv.addView(row, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        parent.addView(hsv, new LinearLayout.LayoutParams(
+        section.addView(hsv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return hsv;
     }
 
     private LinearLayout.LayoutParams tileLp(boolean addGap) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(116), dp(116));
-        if (addGap) lp.leftMargin = dp(14);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(TILE_OUTER_DP), dp(TILE_OUTER_DP));
+        if (addGap) lp.leftMargin = dp(TILE_GAP_DP);
         return lp;
     }
 
-    private View buildTvIconTile(final HorizontalScrollView hsv, final String avatarId) {
+    private View buildTvIconTile(final HorizontalScrollView hsv, final View sectionBox,
+                                 final boolean isFirstSection, final String avatarId) {
         boolean isSelected = avatarId.equals(currentAvatar);
 
         final FrameLayout box = new FrameLayout(this);
@@ -270,7 +306,7 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
 
         ProfilePickerHelper.AvatarCrestView crest = new ProfilePickerHelper.AvatarCrestView(
                 this, currentColor, profileName, avatarId);
-        box.addView(crest, new FrameLayout.LayoutParams(dp(110), dp(110), Gravity.CENTER));
+        box.addView(crest, new FrameLayout.LayoutParams(dp(TILE_CREST_DP), dp(TILE_CREST_DP), Gravity.CENTER));
 
         final View focusRing = new View(this);
         GradientDrawable fGd = new GradientDrawable();
@@ -279,7 +315,7 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         fGd.setStroke(dp(3), Color.WHITE);
         focusRing.setBackground(fGd);
         focusRing.setAlpha(0f);
-        box.addView(focusRing, new FrameLayout.LayoutParams(dp(116), dp(116), Gravity.CENTER));
+        box.addView(focusRing, new FrameLayout.LayoutParams(dp(TILE_OUTER_DP), dp(TILE_OUTER_DP), Gravity.CENTER));
 
         if (isSelected) {
             FrameLayout chkWrap = new FrameLayout(this);
@@ -291,23 +327,31 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
             ImageView chkIv = new ImageView(this);
             chkIv.setImageResource(R.drawable.ic_check_24);
             chkIv.setColorFilter(Color.BLACK);
-            chkWrap.addView(chkIv, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
+            chkWrap.addView(chkIv, new FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER));
 
             FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(
                     dp(22), dp(22), Gravity.TOP | Gravity.END);
-            cLp.topMargin = dp(8);
-            cLp.rightMargin = dp(8);
+            cLp.topMargin = dp(7);
+            cLp.rightMargin = dp(7);
             box.addView(chkWrap, cLp);
         }
 
         box.setOnFocusChangeListener((v, has) -> {
-            v.animate().scaleX(has ? 1.09f : 1.0f).scaleY(has ? 1.09f : 1.0f).setDuration(150L).start();
-            focusRing.animate().alpha(has ? 1f : 0f).setDuration(130L).start();
+            v.animate().scaleX(has ? 1.06f : 1.0f).scaleY(has ? 1.06f : 1.0f).setDuration(140L).start();
+            focusRing.animate().alpha(has ? 1f : 0f).setDuration(120L).start();
             if (has) {
                 try {
-                    Rect r = new Rect(0, 0, v.getWidth(), v.getHeight());
+                    int pad = dp(14);
+                    Rect r = new Rect(-pad, 0, v.getWidth() + pad, v.getHeight());
                     hsv.requestChildRectangleOnScreen(v, r, false);
                 } catch (Throwable ignored) {}
+                if (mainScroll != null && sectionBox != null) {
+                    mainScroll.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        int targetY = isFirstSection ? 0 : Math.max(0, sectionBox.getTop() - dp(10));
+                        mainScroll.smoothScrollTo(0, targetY);
+                    });
+                }
             }
         });
 

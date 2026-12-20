@@ -789,7 +789,8 @@ public class ProfilePickerHelper {
         bottomDeck.setPadding(dp(act, 44), dp(act, 18), dp(act, 44), dp(act, 44));
 
         final TextView heading = new TextView(act);
-        heading.setText("Escolha o seu perfil");
+        heading.setText("");
+        heading.setVisibility(View.GONE);
         heading.setTextColor(Color.WHITE);
         heading.setTextSize(22f);
         heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -1192,7 +1193,13 @@ public class ProfilePickerHelper {
                 });
             }
 
-            heading.setText(editMode[0] ? "Editar perfis" : "Escolha o seu perfil");
+            if (editMode[0]) {
+                heading.setText("Editar perfis");
+                heading.setVisibility(View.VISIBLE);
+            } else {
+                heading.setText("");
+                heading.setVisibility(View.GONE);
+            }
             int targetIdx = Math.max(0, Math.min(lastProfileFocusIdx[0], focusTiles.size() - 1));
             if (!focusTiles.isEmpty()) focusTiles.get(targetIdx).requestFocus();
         };
