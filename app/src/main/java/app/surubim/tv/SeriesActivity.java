@@ -40,20 +40,23 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Tela de Detalhes de Série — SURUBIM TV Pro (v1.11.19-beta):
- * - Tela única integrada Cinema OLED (Opção 3 + transição suave guiada):
- *   Hero full-bleed sem bolhas redondas, botões horizontais 8dp (Assistir/Continuar + Minha Lista),
- *   abas integradas "Episódios" | "Você também pode gostar" na base que sobem suavemente ao descer,
- *   faixa compacta de temporadas (T1, T2, T3...) e carrossel horizontal 16:9 de episódios 60 fps.
+ * Tela de Detalhes de Série — SURUBIM TV Pro (v1.11.21-beta):
+ * - Layout Cinema OLED fiel à Opção 3 + transição vertical guiada 60 fps:
+ *   Eyebrow "SÉRIE", logo/título alinhado no topo esquerdo, metadados limpos sem bolhas,
+ *   sinopse contida na área escura do scrim, botões horizontais 8dp (Assistir/Continuar + Minha Lista),
+ *   barra de abas com indicador exato na largura do texto, temporadas T1..Tn com debounce 60 fps
+ *   e carrossel horizontal 16:9 de episódios sem corte de anel de foco.
+ * - Pré-carregamento coordenado (episódios + backdrop + logo) antes da revelação suave.
  */
 public class SeriesActivity extends AppCompatActivity {
 
     private static final int C_BG = 0xFF05070C;
     private static final int C_WHITE = 0xFFFFFFFF;
-    private static final int C_TEXT_SUB = 0xFFB8C4D6;
+    private static final int C_TEXT_SUB = 0xFFCBD5E1;
     private static final int C_TEXT_MUTED = 0xFF8A97AB;
     private static final int C_GOLD = 0xFFE8BC66;
     private static final int C_GREEN = 0xFF4ADE80;
+    private static final Object PAYLOAD_BACKDROP = new Object();
     private static final Pattern EP_CODE_RE = Pattern.compile("(?i)\\bS\\d{1,2}\\s*E\\d{1,3}\\b|\\b\\d{1,2}x\\d{1,3}\\b|\\bT\\d{1,2}\\s*E\\d{1,3}\\b");
 
     private String seriesName = "";
@@ -67,9 +70,20 @@ public class SeriesActivity extends AppCompatActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final DecelerateInterpolator smoothInterp = new DecelerateInterpolator(1.8f);
 
+    // Coordenação de pré-carregamento paciente
     private FrameLayout loaderOverlay;
     private boolean revealed = false;
+    private boolean episodesReady = false;
+    private boolean backdropReady = false;
+    private boolean logoReady = false;
+    private boolean initialLoadStarted = false;
+    private final Runnable revealSafetyRunnable = this::revealSeriesSmooth;
+    private final Runnable logoGraceRunnable = this::tryRevealIfCoreReady;
+    private Runnable pendingSeasonBindRunnable = null;
+
+    // Estado de navegação 2 estados (Hero <-> Zona Inferior)
     private boolean inLowerZone = false;
+    private boolean suppressTabFocusSwitch = false;
     private int activeTab = 0; // 0 = Episódios, 1 = Você também pode gostar
     private int selectedSeason = 1;
     private boolean hasSimilar = false;
@@ -77,7 +91,7 @@ public class SeriesActivity extends AppCompatActivity {
 
     private ImageView ivBackdrop;
     private View dimOverlay;
-    private FrameLayout logoContainer;
+    private LinearLayout logoContainer;
     private ImageView ivTitleLogo;
     private TextView tvTitle;
 
@@ -117,21 +131,36 @@ public class SeriesActivity extends AppCompatActivity {
         String lg = getIntent().getStringExtra("logo");
         seriesLogo = lg != null ? lg : "";
 
-        TmdbClient.prefetchTitleLogoAsync(this, 2, seriesName, "");
         buildUi();
+        initialLoadStarted = true;
         loadTmdbDetails();
+        loadEpisodesAsync(true);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        loadEpisodesAsync();
+        if (initialLoadStarted && revealed) {
+            // Ao voltar do PlayerActivity, atualiza progresso/favorito sem destruir os chips nem resetar scroll
+            refreshProgressAndFavOnly();
+        }
     }
 
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (!revealed && loaderOverlay != null && loaderOverlay.getVisibility() == View.VISIBLE) {
+            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                return super.dispatchKeyEvent(event);
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
@@ -146,14 +175,22 @@ public class SeriesActivity extends AppCompatActivity {
     private void buildUi() {
         int sh = getResources().getDisplayMetrics().heightPixels;
         int sw = getResources().getDisplayMetrics().widthPixels;
-        lowerRestingOffsetPx = Math.max(dp(230), Math.round(sh * 0.48f));
+        int safeX = dp(52);
+        int logoTopPx = Math.round(sh * 0.065f);
+        int heroDetailsTopPx = logoTopPx + dp(104);
+        int lowerExpandedTopPx = Math.round(sh * 0.215f);
+        int lowerRestingTopPx = Math.round(sh * 0.80f);
+        lowerRestingOffsetPx = Math.max(dp(180), lowerRestingTopPx - lowerExpandedTopPx);
+        int lowerHeightPx = Math.max(dp(380), sh - lowerExpandedTopPx);
+        int contentHeightPx = Math.max(dp(300), lowerHeightPx - dp(60));
+        int overviewMaxW = Math.min(dp(420), Math.round(sw * 0.44f));
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(C_BG);
         root.setClipChildren(true);
         root.setClipToPadding(true);
 
-        // 1. Backdrop HD full-bleed
+        // 1. Backdrop HD full-bleed + Scrims cinematográficos
         ivBackdrop = new ImageView(this);
         ivBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ivBackdrop.setAlpha(0f);
@@ -165,59 +202,78 @@ public class SeriesActivity extends AppCompatActivity {
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
                         0xFF05070C,
-                        0xF005070C,
-                        0xB405070C,
+                        0xF605070C,
+                        0xB805070C,
                         0x3A05070C,
                         0x0005070C
                 }
         ));
         root.addView(leftScrim, new FrameLayout.LayoutParams(
-                Math.round(sw * 0.72f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+                Math.round(sw * 0.68f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
         View botScrim = new View(this);
         botScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{ 0xF205070C, 0x8A05070C, 0x0005070C }
+                new int[]{ 0xF505070C, 0x8C05070C, 0x0005070C }
         ));
         root.addView(botScrim, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(230), Gravity.BOTTOM));
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(sh * 0.42f), Gravity.BOTTOM));
 
-        // Escurecimento suave ao descer para Episódios / Similares
         dimOverlay = new View(this);
         dimOverlay.setBackgroundColor(C_BG);
         dimOverlay.setAlpha(0f);
         root.addView(dimOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 2. Logo fixo no topo esquerdo (encolhe suavemente ao descer)
-        logoContainer = new FrameLayout(this);
+        // 2. Eyebrow "SÉRIE" + Logo/Título fixo no topo esquerdo (encolhe suavemente ao descer)
+        logoContainer = new LinearLayout(this);
+        logoContainer.setOrientation(LinearLayout.VERTICAL);
         logoContainer.setPivotX(0f);
         logoContainer.setPivotY(0f);
         logoContainer.setClipChildren(false);
+
+        TextView tvEyebrow = new TextView(this);
+        tvEyebrow.setText("SÉRIE");
+        tvEyebrow.setTextColor(0xFFB8C4D6);
+        tvEyebrow.setTextSize(10.5f);
+        tvEyebrow.setLetterSpacing(0.18f);
+        tvEyebrow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        LinearLayout.LayoutParams eyeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        eyeLp.bottomMargin = dp(5);
+        logoContainer.addView(tvEyebrow, eyeLp);
+
+        FrameLayout logoSlot = new FrameLayout(this);
+        logoSlot.setClipChildren(false);
 
         ivTitleLogo = new ImageView(this);
         ivTitleLogo.setScaleType(ImageView.ScaleType.FIT_START);
         ivTitleLogo.setAdjustViewBounds(true);
         ivTitleLogo.setVisibility(View.GONE);
-        logoContainer.addView(ivTitleLogo, new FrameLayout.LayoutParams(dp(370), dp(86), Gravity.START | Gravity.CENTER_VERTICAL));
+        logoSlot.addView(ivTitleLogo, new FrameLayout.LayoutParams(
+                dp(340), dp(76), Gravity.START | Gravity.TOP));
 
         tvTitle = new TextView(this);
         tvTitle.setText(CatalogDb.stripYear2000(seriesName));
         tvTitle.setTextColor(0xFFF8FAFC);
-        tvTitle.setTextSize(32f);
+        tvTitle.setTextSize(30f);
         tvTitle.setMaxLines(2);
         tvTitle.setEllipsize(TextUtils.TruncateAt.END);
         tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvTitle.setShadowLayer(12f, 0f, 3f, 0xCC000000);
-        logoContainer.addView(tvTitle, new FrameLayout.LayoutParams(dp(490), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
+        logoSlot.addView(tvTitle, new FrameLayout.LayoutParams(
+                overviewMaxW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.TOP));
+
+        logoContainer.addView(logoSlot, new LinearLayout.LayoutParams(
+                Math.max(dp(360), overviewMaxW), dp(80)));
 
         FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
-                dp(500), dp(92), Gravity.TOP | Gravity.START);
-        logoLp.leftMargin = dp(58);
-        logoLp.topMargin = dp(38);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        logoLp.leftMargin = safeX;
+        logoLp.topMargin = logoTopPx;
         root.addView(logoContainer, logoLp);
 
-        // 3. Bloco Hero (metadados tipográficos sem bolhas + sinopse + botões 8dp lado a lado)
+        // 3. Bloco Hero (metadados limpos + sinopse na área escura + botões 8dp sem corte)
         heroDetailsBox = new LinearLayout(this);
         heroDetailsBox.setOrientation(LinearLayout.VERTICAL);
         heroDetailsBox.setClipChildren(false);
@@ -226,18 +282,19 @@ public class SeriesActivity extends AppCompatActivity {
         tvMetaLine = new TextView(this);
         tvMetaLine.setText("Série");
         tvMetaLine.setTextColor(C_TEXT_SUB);
-        tvMetaLine.setTextSize(13.5f);
-        tvMetaLine.setLetterSpacing(0.02f);
+        tvMetaLine.setTextSize(13f);
+        tvMetaLine.setLetterSpacing(0.015f);
         tvMetaLine.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvMetaLine.setMaxLines(1);
         tvMetaLine.setEllipsize(TextUtils.TruncateAt.END);
-        heroDetailsBox.addView(tvMetaLine, new LinearLayout.LayoutParams(dp(560), ViewGroup.LayoutParams.WRAP_CONTENT));
+        heroDetailsBox.addView(tvMetaLine, new LinearLayout.LayoutParams(
+                Math.min(dp(480), Math.round(sw * 0.50f)), ViewGroup.LayoutParams.WRAP_CONTENT));
         renderSeriesMetaLine();
 
         tvOverview = new TextView(this);
         tvOverview.setText("");
         tvOverview.setTextColor(0xFFDCE3F0);
-        tvOverview.setTextSize(14f);
+        tvOverview.setTextSize(13.5f);
         tvOverview.setMaxLines(3);
         tvOverview.setEllipsize(TextUtils.TruncateAt.END);
         tvOverview.setLineSpacing(dp(4), 1f);
@@ -261,8 +318,8 @@ public class SeriesActivity extends AppCompatActivity {
             }
             return false;
         });
-        LinearLayout.LayoutParams ovLp = new LinearLayout.LayoutParams(dp(520), ViewGroup.LayoutParams.WRAP_CONTENT);
-        ovLp.topMargin = dp(12);
+        LinearLayout.LayoutParams ovLp = new LinearLayout.LayoutParams(overviewMaxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ovLp.topMargin = dp(11);
         heroDetailsBox.addView(tvOverview, ovLp);
 
         LinearLayout btnRow = new LinearLayout(this);
@@ -277,11 +334,13 @@ public class SeriesActivity extends AppCompatActivity {
             else if (!allEpisodes.isEmpty()) playEpisode(allEpisodes.get(0));
             else Toast.makeText(this, "Carregando episódios...", Toast.LENGTH_SHORT).show();
         });
-        btnRow.addView(btnResume, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+        btnRow.addView(btnResume, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         btnFav = makeActionBtn("+  Minha Lista", false);
         btnFav.setOnClickListener(v -> toggleFav());
-        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         b2Lp.leftMargin = dp(12);
         btnRow.addView(btnFav, b2Lp);
 
@@ -296,12 +355,13 @@ public class SeriesActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, "Progresso da série limpo.", Toast.LENGTH_SHORT).show();
-                    loadEpisodesAsync();
+                    refreshProgressAndFavOnly();
                     btnResume.requestFocus();
                 });
             });
         });
-        LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         b3Lp.leftMargin = dp(12);
         btnRow.addView(btnClear, b3Lp);
 
@@ -337,24 +397,24 @@ public class SeriesActivity extends AppCompatActivity {
 
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(22);
+        rowLp.topMargin = dp(20);
         heroDetailsBox.addView(btnRow, rowLp);
 
         FrameLayout.LayoutParams heroLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        heroLp.leftMargin = dp(58);
-        heroLp.topMargin = dp(142);
+        heroLp.leftMargin = safeX;
+        heroLp.topMargin = heroDetailsTopPx;
         root.addView(heroDetailsBox, heroLp);
 
-        // 4. Zona Inferior Unificada (Abas Episódios | Você também pode gostar + Temporadas T1..Tn + Carrossel 16:9)
+        // 4. Zona Inferior Unificada com altura EXPLÍCITA (garante RecyclerView sempre medido e visível!)
         lowerZone = new LinearLayout(this);
         lowerZone.setOrientation(LinearLayout.VERTICAL);
-        lowerZone.setPadding(dp(58), 0, dp(42), dp(16));
+        lowerZone.setPadding(safeX, 0, safeX, dp(12));
         lowerZone.setClipChildren(false);
         lowerZone.setClipToPadding(false);
         lowerZone.setTranslationY(lowerRestingOffsetPx);
 
-        // Barra de abas limpa (sem bolhas redondas!)
+        // Barra de abas limpa com sublinhado medido exatamente pela largura do texto
         LinearLayout tabsBar = new LinearLayout(this);
         tabsBar.setOrientation(LinearLayout.HORIZONTAL);
         tabsBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -362,67 +422,80 @@ public class SeriesActivity extends AppCompatActivity {
 
         LinearLayout epTabWrap = new LinearLayout(this);
         epTabWrap.setOrientation(LinearLayout.VERTICAL);
+        epTabWrap.setClipChildren(false);
+
         tabEpisodes = new TextView(this);
         tabEpisodes.setText("Episódios");
         tabEpisodes.setTextColor(C_WHITE);
-        tabEpisodes.setTextSize(15f);
+        tabEpisodes.setTextSize(14.5f);
+        tabEpisodes.setSingleLine(true);
         tabEpisodes.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tabEpisodes.setPadding(dp(2), dp(6), dp(2), dp(8));
         tabEpisodes.setFocusable(true);
         tabEpisodes.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tabEpisodes.setDefaultFocusHighlightEnabled(false);
 
+        int epLineW = Math.max(dp(56), Math.round(tabEpisodes.getPaint().measureText("Episódios")) + dp(4));
         tabEpisodesLine = new View(this);
         tabEpisodesLine.setBackground(makeRoundBg(C_WHITE, dp(2), 0, Color.TRANSPARENT));
-        epTabWrap.addView(tabEpisodes);
-        epTabWrap.addView(tabEpisodesLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
-        tabsBar.addView(epTabWrap);
+
+        epTabWrap.addView(tabEpisodes, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        epTabWrap.addView(tabEpisodesLine, new LinearLayout.LayoutParams(epLineW, dp(2)));
+        tabsBar.addView(epTabWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout simTabWrap = new LinearLayout(this);
         simTabWrap.setOrientation(LinearLayout.VERTICAL);
+        simTabWrap.setClipChildren(false);
+
         tabSimilar = new TextView(this);
         tabSimilar.setText("Você também pode gostar");
         tabSimilar.setTextColor(C_TEXT_MUTED);
-        tabSimilar.setTextSize(15f);
+        tabSimilar.setTextSize(14.5f);
+        tabSimilar.setSingleLine(true);
         tabSimilar.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tabSimilar.setPadding(dp(2), dp(6), dp(2), dp(8));
         tabSimilar.setFocusable(true);
         tabSimilar.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tabSimilar.setDefaultFocusHighlightEnabled(false);
 
+        int simLineW = Math.max(dp(120), Math.round(tabSimilar.getPaint().measureText("Você também pode gostar")) + dp(4));
         tabSimilarLine = new View(this);
         tabSimilarLine.setBackground(makeRoundBg(C_WHITE, dp(2), 0, Color.TRANSPARENT));
         tabSimilarLine.setVisibility(View.INVISIBLE);
-        simTabWrap.addView(tabSimilar);
-        simTabWrap.addView(tabSimilarLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
+
+        simTabWrap.addView(tabSimilar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        simTabWrap.addView(tabSimilarLine, new LinearLayout.LayoutParams(simLineW, dp(2)));
         simTabWrap.setVisibility(View.GONE);
         tabSimilarWrap = simTabWrap;
 
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stLp.leftMargin = dp(28);
+        stLp.leftMargin = dp(26);
         tabsBar.addView(simTabWrap, stLp);
 
         lowerZone.addView(tabsBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         View tabDivider = new View(this);
-        tabDivider.setBackgroundColor(0x18FFFFFF);
+        tabDivider.setBackgroundColor(0x1FFFFFFF);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
         divLp.bottomMargin = dp(14);
         lowerZone.addView(tabDivider, divLp);
 
         tabEpisodes.setOnFocusChangeListener((v, has) -> {
-            if (has) {
+            if (has && !suppressTabFocusSwitch) {
                 if (!inLowerZone) enterLowerZone(0);
-                else switchTab(0, true);
+                else if (activeTab != 0) switchTab(0, true);
             }
             refreshTabVisuals();
         });
         tabSimilar.setOnFocusChangeListener((v, has) -> {
-            if (has) {
+            if (has && !suppressTabFocusSwitch) {
                 if (!inLowerZone) enterLowerZone(1);
-                else switchTab(1, true);
+                else if (activeTab != 1) switchTab(1, true);
             }
             refreshTabVisuals();
         });
@@ -447,21 +520,21 @@ public class SeriesActivity extends AppCompatActivity {
             if (kc == KeyEvent.KEYCODE_DPAD_LEFT) { tabEpisodes.requestFocus(); return true; }
             if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
             if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
-                focusFirstSimilar();
+                focusRvItem(rvSimilar, 0, 3);
                 return true;
             }
             return false;
         });
         tabEpisodes.setOnClickListener(v -> {
-            switchTab(0, true);
+            if (activeTab != 0) switchTab(0, true);
             focusActiveSeasonOrFirstEpisode();
         });
         tabSimilar.setOnClickListener(v -> {
-            switchTab(1, true);
-            focusFirstSimilar();
+            if (activeTab != 1) switchTab(1, true);
+            focusRvItem(rvSimilar, 0, 3);
         });
 
-        // Host das duas abas (escondido em alpha=0 enquanto no Hero para nunca cortar na tela!)
+        // Host das duas abas com altura fixa explícita (nunca colapsa em WRAP_CONTENT)
         tabContentHost = new FrameLayout(this);
         tabContentHost.setClipChildren(false);
         tabContentHost.setClipToPadding(false);
@@ -481,11 +554,12 @@ public class SeriesActivity extends AppCompatActivity {
         TextView lblSeason = new TextView(this);
         lblSeason.setText("Temporada");
         lblSeason.setTextColor(C_TEXT_MUTED);
-        lblSeason.setTextSize(13f);
+        lblSeason.setTextSize(12.5f);
+        lblSeason.setSingleLine(true);
         lblSeason.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         LinearLayout.LayoutParams lsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lsLp.rightMargin = dp(14);
+        lsLp.rightMargin = dp(12);
         seasonBar.addView(lblSeason, lsLp);
 
         seasonsScroll = new HorizontalScrollView(this);
@@ -497,14 +571,14 @@ public class SeriesActivity extends AppCompatActivity {
         seasonsRow = new LinearLayout(this);
         seasonsRow.setOrientation(LinearLayout.HORIZONTAL);
         seasonsRow.setGravity(Gravity.CENTER_VERTICAL);
-        seasonsRow.setPadding(dp(2), dp(2), dp(24), dp(2));
+        seasonsRow.setPadding(dp(4), dp(5), dp(28), dp(5));
         seasonsRow.setClipChildren(false);
         seasonsScroll.addView(seasonsRow);
         seasonBar.addView(seasonsScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sbLp.bottomMargin = dp(14);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        sbLp.bottomMargin = dp(10);
         episodesPane.addView(seasonBar, sbLp);
 
         rvEpisodes = new RecyclerView(this);
@@ -514,7 +588,7 @@ public class SeriesActivity extends AppCompatActivity {
                     @NonNull Rect rect, boolean immediate, boolean focusedChildVisible) {
                 int left = child.getLeft();
                 int right = child.getRight();
-                int pad = dp(52);
+                int pad = dp(48);
                 int dx = 0;
                 if (left < pad) dx = left - pad;
                 else if (right > parent.getWidth() - pad) dx = right - (parent.getWidth() - pad);
@@ -535,15 +609,18 @@ public class SeriesActivity extends AppCompatActivity {
         rvEpisodes.setHorizontalScrollBarEnabled(false);
         rvEpisodes.setClipChildren(false);
         rvEpisodes.setClipToPadding(false);
-        rvEpisodes.setPadding(dp(2), dp(6), dp(52), dp(10));
+        // Padding esquerdo generoso compensado por leftMargin negativo: zero corte no anel de foco do card 0!
+        rvEpisodes.setPadding(dp(12), dp(8), dp(52), dp(12));
 
         episodeAdapter = new EpisodeCarouselAdapter();
         rvEpisodes.setAdapter(episodeAdapter);
-        episodesPane.addView(rvEpisodes, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(238)));
+        LinearLayout.LayoutParams rvEpLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(256));
+        rvEpLp.leftMargin = -dp(12);
+        episodesPane.addView(rvEpisodes, rvEpLp);
 
         tabContentHost.addView(episodesPane, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // --- ABA 1: VOCÊ TAMBÉM PODE GOSTAR ---
         rvSimilar = new RecyclerView(this);
@@ -574,33 +651,37 @@ public class SeriesActivity extends AppCompatActivity {
         rvSimilar.setHorizontalScrollBarEnabled(false);
         rvSimilar.setClipChildren(false);
         rvSimilar.setClipToPadding(false);
-        rvSimilar.setPadding(dp(2), dp(8), dp(48), dp(12));
+        rvSimilar.setPadding(dp(12), dp(10), dp(48), dp(14));
         rvSimilar.setVisibility(View.GONE);
 
         similarAdapter = new SimilarSeriesAdapter();
         rvSimilar.setAdapter(similarAdapter);
-        tabContentHost.addView(rvSimilar, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(248)));
+        FrameLayout.LayoutParams rvSimLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(252));
+        rvSimLp.leftMargin = -dp(12);
+        tabContentHost.addView(rvSimilar, rvSimLp);
 
         lowerZone.addView(tabContentHost, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, contentHeightPx));
 
         FrameLayout.LayoutParams lowerLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        lowerLp.topMargin = dp(114);
+                ViewGroup.LayoutParams.MATCH_PARENT, lowerHeightPx, Gravity.TOP | Gravity.START);
+        lowerLp.topMargin = lowerExpandedTopPx;
         root.addView(lowerZone, lowerLp);
 
-        // 5. Overlay de carregamento suave
+        // 5. Overlay de carregamento paciente (intercepta foco enquanto visível)
         loaderOverlay = buildPatientOverlay();
         root.addView(loaderOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
+        loaderOverlay.requestFocus();
     }
 
     private void enterLowerZone(int targetTab) {
         if (!hasSimilar && targetTab == 1) targetTab = 0;
         activeTab = targetTab;
+
         if (!inLowerZone) {
             inLowerZone = true;
 
@@ -608,23 +689,23 @@ public class SeriesActivity extends AppCompatActivity {
             heroDetailsBox.animate().cancel();
             heroDetailsBox.animate()
                     .alpha(0f)
-                    .translationY(-dp(36))
+                    .translationY(-dp(28))
                     .setDuration(210L)
                     .setInterpolator(smoothInterp)
                     .start();
 
             dimOverlay.animate().cancel();
             dimOverlay.animate()
-                    .alpha(0.78f)
+                    .alpha(0.82f)
                     .setDuration(240L)
                     .setInterpolator(smoothInterp)
                     .start();
 
             logoContainer.animate().cancel();
             logoContainer.animate()
-                    .scaleX(0.68f)
-                    .scaleY(0.68f)
-                    .translationY(-dp(10))
+                    .scaleX(0.62f)
+                    .scaleY(0.62f)
+                    .translationY(-dp(8))
                     .setDuration(240L)
                     .setInterpolator(smoothInterp)
                     .start();
@@ -636,21 +717,31 @@ public class SeriesActivity extends AppCompatActivity {
                     .setInterpolator(smoothInterp)
                     .start();
 
+            // Garante visibilidade explícita da aba ativa ANTES do fade-in
+            switchTab(activeTab, false);
+
             tabContentHost.animate().cancel();
-            tabContentHost.setTranslationY(dp(18));
+            tabContentHost.setVisibility(View.VISIBLE);
+            tabContentHost.setTranslationY(dp(16));
             tabContentHost.animate()
                     .alpha(1f)
                     .translationY(0f)
                     .setDuration(240L)
                     .setInterpolator(smoothInterp)
                     .start();
+        } else {
+            switchTab(activeTab, false);
         }
-        switchTab(activeTab, false);
+
+        // Evita re-entrância no OnFocusChangeListener da aba
+        suppressTabFocusSwitch = true;
         if (activeTab == 0) {
             tabEpisodes.requestFocus();
         } else {
             tabSimilar.requestFocus();
         }
+        suppressTabFocusSwitch = false;
+        refreshTabVisuals();
     }
 
     private void exitLowerZone(boolean focusResume) {
@@ -726,6 +817,7 @@ public class SeriesActivity extends AppCompatActivity {
                     .setInterpolator(smoothInterp)
                     .start();
         } else {
+            showView.animate().cancel();
             showView.setAlpha(1f);
             showView.setTranslationY(0f);
         }
@@ -738,12 +830,12 @@ public class SeriesActivity extends AppCompatActivity {
         if (tabEpisodes != null) {
             tabEpisodes.setTextColor((epActive || epFoc) ? C_WHITE : C_TEXT_MUTED);
             tabEpisodesLine.setVisibility(epActive ? View.VISIBLE : View.INVISIBLE);
-            tabEpisodesLine.setAlpha(epFoc ? 1f : 0.65f);
+            tabEpisodesLine.setAlpha(epFoc ? 1f : 0.72f);
         }
         if (tabSimilar != null) {
             tabSimilar.setTextColor((!epActive || simFoc) ? C_WHITE : C_TEXT_MUTED);
             tabSimilarLine.setVisibility(!epActive ? View.VISIBLE : View.INVISIBLE);
-            tabSimilarLine.setAlpha(simFoc ? 1f : 0.65f);
+            tabSimilarLine.setAlpha(simFoc ? 1f : 0.72f);
         }
     }
 
@@ -756,39 +848,23 @@ public class SeriesActivity extends AppCompatActivity {
         }
         if (!seasonChips.isEmpty()) {
             seasonChips.get(0).requestFocus();
-        } else {
-            focusFirstEpisode();
+        } else if (episodeAdapter != null && episodeAdapter.getItemCount() > 0) {
+            focusRvItem(rvEpisodes, 0, 3);
+        } else if (tabEpisodes != null) {
+            tabEpisodes.requestFocus();
         }
     }
 
-    private void focusFirstEpisode() {
-        if (rvEpisodes == null || episodeAdapter == null || episodeAdapter.getItemCount() == 0) return;
-        rvEpisodes.post(() -> {
-            if (isFinishing() || isDestroyed() || !inLowerZone || activeTab != 0) return;
-            RecyclerView.ViewHolder vh = rvEpisodes.findViewHolderForAdapterPosition(0);
-            if (vh != null) vh.itemView.requestFocus();
-            else {
-                rvEpisodes.scrollToPosition(0);
-                rvEpisodes.post(() -> {
-                    RecyclerView.ViewHolder vh2 = rvEpisodes.findViewHolderForAdapterPosition(0);
-                    if (vh2 != null) vh2.itemView.requestFocus();
-                });
-            }
-        });
-    }
-
-    private void focusFirstSimilar() {
-        if (rvSimilar == null || similarAdapter == null || similarAdapter.getItemCount() == 0) return;
-        rvSimilar.post(() -> {
-            if (isFinishing() || isDestroyed() || !inLowerZone || activeTab != 1) return;
-            RecyclerView.ViewHolder vh = rvSimilar.findViewHolderForAdapterPosition(0);
-            if (vh != null) vh.itemView.requestFocus();
-            else {
-                rvSimilar.scrollToPosition(0);
-                rvSimilar.post(() -> {
-                    RecyclerView.ViewHolder vh2 = rvSimilar.findViewHolderForAdapterPosition(0);
-                    if (vh2 != null) vh2.itemView.requestFocus();
-                });
+    private void focusRvItem(final RecyclerView rv, final int pos, final int retriesLeft) {
+        if (rv == null || rv.getAdapter() == null || rv.getAdapter().getItemCount() <= pos) return;
+        rv.post(() -> {
+            if (isFinishing() || isDestroyed() || !inLowerZone) return;
+            RecyclerView.ViewHolder vh = rv.findViewHolderForAdapterPosition(pos);
+            if (vh != null) {
+                vh.itemView.requestFocus();
+            } else if (retriesLeft > 0) {
+                rv.scrollToPosition(pos);
+                focusRvItem(rv, pos, retriesLeft - 1);
             }
         });
     }
@@ -796,6 +872,10 @@ public class SeriesActivity extends AppCompatActivity {
     private FrameLayout buildPatientOverlay() {
         FrameLayout ov = new FrameLayout(this);
         ov.setBackgroundColor(C_BG);
+        ov.setFocusable(true);
+        ov.setClickable(true);
+        if (Build.VERSION.SDK_INT >= 26) ov.setDefaultFocusHighlightEnabled(false);
+
         LinearLayout lBox = new LinearLayout(this);
         lBox.setOrientation(LinearLayout.VERTICAL);
         lBox.setGravity(Gravity.CENTER);
@@ -828,20 +908,49 @@ public class SeriesActivity extends AppCompatActivity {
         return ov;
     }
 
+    private void checkReadyToReveal() {
+        if (revealed || isFinishing() || isDestroyed()) return;
+        if (episodesReady && backdropReady && logoReady) {
+            handler.postDelayed(this::revealSeriesSmooth, 50L);
+        } else if (episodesReady && backdropReady) {
+            // Aguarda no máximo 450ms extras pelo logo para evitar troca brusca de texto -> logo
+            handler.removeCallbacks(logoGraceRunnable);
+            handler.postDelayed(logoGraceRunnable, 450L);
+        }
+    }
+
+    private void tryRevealIfCoreReady() {
+        if (revealed || isFinishing() || isDestroyed()) return;
+        if (episodesReady && backdropReady) {
+            revealSeriesSmooth();
+        }
+    }
+
     private void revealSeriesSmooth() {
         if (revealed || isFinishing() || isDestroyed()) return;
         revealed = true;
+        handler.removeCallbacks(revealSafetyRunnable);
+        handler.removeCallbacks(logoGraceRunnable);
         if (loaderOverlay != null && loaderOverlay.getVisibility() == View.VISIBLE) {
-            loaderOverlay.animate().alpha(0f).setDuration(320L).setInterpolator(smoothInterp).withEndAction(() -> {
-                loaderOverlay.setVisibility(View.GONE);
-                if (btnResume != null) btnResume.requestFocus();
-            }).start();
+            loaderOverlay.animate()
+                    .alpha(0f)
+                    .setDuration(300L)
+                    .setInterpolator(smoothInterp)
+                    .withEndAction(() -> {
+                        loaderOverlay.setVisibility(View.GONE);
+                        if (btnResume != null) btnResume.requestFocus();
+                    })
+                    .start();
+        } else if (btnResume != null) {
+            btnResume.requestFocus();
         }
     }
 
     private void loadTmdbDetails() {
-        handler.postDelayed(this::revealSeriesSmooth, 1800L);
+        // Teto de segurança paciente: nunca trava indefinidamente mesmo em rede lenta
+        handler.postDelayed(revealSafetyRunnable, 2400L);
         ivBackdrop.setAlpha(0f);
+
         TmdbClient.fetchDetails(this, 2, seriesName, entry -> {
             if (isFinishing() || isDestroyed()) return;
             if (entry != null) {
@@ -852,15 +961,21 @@ public class SeriesActivity extends AppCompatActivity {
                 if (entry.backdrop != null && !entry.backdrop.isEmpty()) {
                     seriesBackdropUrl = entry.backdrop;
                     if (episodeAdapter != null && episodeAdapter.getItemCount() > 0) {
-                        episodeAdapter.notifyDataSetChanged();
+                        // Atualiza apenas thumbnails faltantes sem destruir ViewHolders
+                        episodeAdapter.notifyItemRangeChanged(0, episodeAdapter.getItemCount(), PAYLOAD_BACKDROP);
                     }
-                    ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () ->
-                            handler.postDelayed(this::revealSeriesSmooth, 60L));
+                    ProCinemaHomeHelper.loadHdBackdropStatic(this, entry.backdrop, ivBackdrop, false, () -> {
+                        backdropReady = true;
+                        checkReadyToReveal();
+                    });
                     return;
                 }
             }
-            handler.postDelayed(this::revealSeriesSmooth, 80L);
+            backdropReady = true;
+            checkReadyToReveal();
         });
+
+        // Chamada única de logo (sem prefetchTitleLogoAsync duplicado na mesma abertura!)
         TmdbClient.fetchTitleLogoAsync(this, 2, seriesName, "", bmp -> {
             if (isFinishing() || isDestroyed()) return;
             if (bmp != null && !bmp.isRecycled()) {
@@ -868,10 +983,12 @@ public class SeriesActivity extends AppCompatActivity {
                 ivTitleLogo.setVisibility(View.VISIBLE);
                 tvTitle.setVisibility(View.GONE);
             }
+            logoReady = true;
+            checkReadyToReveal();
         });
     }
 
-    private void loadEpisodesAsync() {
+    private void loadEpisodesAsync(final boolean isInitial) {
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(this);
             final List<CatalogDb.Item> eps = db.getEpisodes(seriesName);
@@ -909,72 +1026,128 @@ public class SeriesActivity extends AppCompatActivity {
 
                 progressMap = prog;
                 resumeEpisode = chosen;
+                updateHeroActionLabels(chosen, fHasProg, isFav);
 
                 if (chosen != null) {
-                    String tag = (chosen.season > 0 && chosen.episode > 0)
-                            ? String.format(Locale.US, "T%d E%02d", chosen.season, chosen.episode)
-                            : "E01";
-                    btnResume.setText((fHasProg ? "▶  Continuar " : "▶  Assistir ") + tag);
                     if (!seasonsList.contains(selectedSeason)) {
                         selectedSeason = chosen.season > 0 ? chosen.season : (seasonsList.isEmpty() ? 1 : seasonsList.get(0));
-                    } else if (!inLowerZone && chosen.season > 0) {
+                    } else if (isInitial && chosen.season > 0) {
                         selectedSeason = chosen.season;
                     }
                 } else if (!seasonsList.isEmpty() && !seasonsList.contains(selectedSeason)) {
                     selectedSeason = seasonsList.get(0);
                 }
 
-                btnClear.setVisibility(fHasProg ? View.VISIBLE : View.GONE);
-                btnFav.setText(isFav ? "✓  Na Minha Lista" : "+  Minha Lista");
-
                 rebuildSeasonChips();
                 bindSeasonEpisodes(selectedSeason, false);
+
+                episodesReady = true;
+                checkReadyToReveal();
             });
         });
+    }
+
+    private void refreshProgressAndFavOnly() {
+        AppExecutors.io(() -> {
+            CatalogDb db = CatalogDb.get(this);
+            final Map<String, Long> prog = db.getProgressMapForSeries(seriesName);
+            final boolean isFav = db.isFavorite(buildFavItem(allEpisodes));
+
+            CatalogDb.Item target = !allEpisodes.isEmpty() ? allEpisodes.get(0) : null;
+            boolean hasAnyProg = false;
+            if (prog != null) {
+                for (CatalogDb.Item ep : allEpisodes) {
+                    Long p = prog.get(ep.url);
+                    if (p != null && p > 15000L) {
+                        target = ep;
+                        hasAnyProg = true;
+                    }
+                }
+            }
+            final CatalogDb.Item chosen = target;
+            final boolean fHasProg = hasAnyProg;
+
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                progressMap = prog;
+                resumeEpisode = chosen;
+                updateHeroActionLabels(chosen, fHasProg, isFav);
+                if (episodeAdapter != null && episodeAdapter.getItemCount() > 0) {
+                    episodeAdapter.notifyItemRangeChanged(0, episodeAdapter.getItemCount());
+                }
+            });
+        });
+    }
+
+    private void updateHeroActionLabels(CatalogDb.Item chosen, boolean hasProg, boolean isFav) {
+        if (chosen != null) {
+            String tag = (chosen.season > 0 && chosen.episode > 0)
+                    ? String.format(Locale.US, "T%d E%02d", chosen.season, chosen.episode)
+                    : "E01";
+            btnResume.setText((hasProg ? "▶  Continuar " : "▶  Assistir ") + tag);
+        } else {
+            btnResume.setText("▶  Assistir");
+        }
+        btnClear.setVisibility(hasProg ? View.VISIBLE : View.GONE);
+        btnFav.setText(isFav ? "✓  Na Minha Lista" : "+  Minha Lista");
     }
 
     private void rebuildSeasonChips() {
         seasonsRow.removeAllViews();
         seasonChips.clear();
-        final int strokeW = dp(2);
+        final int strokeIdle = dp(1);
+        final int strokeFocus = dp(2);
 
         for (int i = 0; i < seasonsList.size(); i++) {
             final int sNum = seasonsList.get(i);
             final int chipIdx = i;
             final TextView chip = new TextView(this);
             chip.setText("T" + sNum);
-            chip.setTextSize(13f);
+            chip.setSingleLine(true);
+            chip.setTextSize(12.5f);
             chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             chip.setGravity(Gravity.CENTER);
-            chip.setMinWidth(dp(42));
-            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setMinWidth(dp(38));
+            chip.setPadding(dp(11), dp(5), dp(11), dp(5));
             chip.setFocusable(true);
             chip.setClickable(true);
             if (Build.VERSION.SDK_INT >= 26) chip.setDefaultFocusHighlightEnabled(false);
 
-            final GradientDrawable bgIdle = makeRoundBg(0x00000000, dp(6), strokeW, Color.TRANSPARENT);
-            final GradientDrawable bgSel = makeRoundBg(0x28FFFFFF, dp(6), strokeW, 0x44FFFFFF);
-            final GradientDrawable bgFocus = makeRoundBg(C_WHITE, dp(6), strokeW, C_WHITE);
+            final GradientDrawable bgIdle = makeRoundBg(0x00000000, dp(6), strokeIdle, Color.TRANSPARENT);
+            final GradientDrawable bgSel = makeRoundBg(0x28FFFFFF, dp(6), strokeIdle, 0x48FFFFFF);
+            final GradientDrawable bgFocus = makeRoundBg(C_WHITE, dp(6), strokeFocus, C_WHITE);
             chip.setTag(new GradientDrawable[]{ bgIdle, bgSel, bgFocus });
 
             applySeasonChipVisual(chip, sNum == selectedSeason, false);
 
             chip.setOnFocusChangeListener((v, has) -> {
-                if (has && selectedSeason != sNum) {
-                    selectedSeason = sNum;
-                    refreshAllSeasonChips();
-                    bindSeasonEpisodes(sNum, true);
+                if (has) {
+                    scrollSeasonChipIntoView(chip);
+                    if (selectedSeason != sNum) {
+                        selectedSeason = sNum;
+                        refreshAllSeasonChips();
+                        // Debounce 85ms para não disparar múltiplos reloads de imagens ao segurar o D-Pad
+                        if (pendingSeasonBindRunnable != null) handler.removeCallbacks(pendingSeasonBindRunnable);
+                        pendingSeasonBindRunnable = () -> bindSeasonEpisodes(sNum, true);
+                        handler.postDelayed(pendingSeasonBindRunnable, 85L);
+                    } else {
+                        applySeasonChipVisual(chip, true, true);
+                    }
                 } else {
-                    applySeasonChipVisual(chip, sNum == selectedSeason, has);
+                    applySeasonChipVisual(chip, sNum == selectedSeason, false);
                 }
             });
             chip.setOnClickListener(v -> {
+                if (pendingSeasonBindRunnable != null) {
+                    handler.removeCallbacks(pendingSeasonBindRunnable);
+                    pendingSeasonBindRunnable = null;
+                }
                 if (selectedSeason != sNum) {
                     selectedSeason = sNum;
                     refreshAllSeasonChips();
                     bindSeasonEpisodes(sNum, true);
                 }
-                focusFirstEpisode();
+                focusRvItem(rvEpisodes, 0, 3);
             });
             chip.setOnKeyListener((v, kc, ev) -> {
                 if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
@@ -983,7 +1156,12 @@ public class SeriesActivity extends AppCompatActivity {
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    focusFirstEpisode();
+                    if (pendingSeasonBindRunnable != null) {
+                        handler.removeCallbacks(pendingSeasonBindRunnable);
+                        pendingSeasonBindRunnable = null;
+                        bindSeasonEpisodes(selectedSeason, false);
+                    }
+                    focusRvItem(rvEpisodes, 0, 3);
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_LEFT && chipIdx == 0) return true;
@@ -993,9 +1171,22 @@ public class SeriesActivity extends AppCompatActivity {
 
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) clp.leftMargin = dp(8);
+            if (i > 0) clp.leftMargin = dp(6);
             seasonsRow.addView(chip, clp);
             seasonChips.add(chip);
+        }
+    }
+
+    private void scrollSeasonChipIntoView(View chip) {
+        if (seasonsScroll == null || chip == null) return;
+        int scrollX = seasonsScroll.getScrollX();
+        int width = seasonsScroll.getWidth();
+        if (width <= 0) return;
+        int margin = dp(40);
+        if (chip.getLeft() - margin < scrollX) {
+            seasonsScroll.smoothScrollTo(Math.max(0, chip.getLeft() - margin), 0);
+        } else if (chip.getRight() + margin > scrollX + width) {
+            seasonsScroll.smoothScrollTo(chip.getRight() + margin - width, 0);
         }
     }
 
@@ -1033,6 +1224,9 @@ public class SeriesActivity extends AppCompatActivity {
                     .setDuration(170L)
                     .setInterpolator(smoothInterp)
                     .start();
+        } else {
+            rvEpisodes.setAlpha(1f);
+            rvEpisodes.setTranslationY(0f);
         }
     }
 
@@ -1083,8 +1277,8 @@ public class SeriesActivity extends AppCompatActivity {
             root.setClipToPadding(false);
             if (Build.VERSION.SDK_INT >= 26) root.setDefaultFocusHighlightEnabled(false);
 
-            final int thumbW = dp(256);
-            final int thumbH = dp(144);
+            final int thumbW = dp(264);
+            final int thumbH = dp(148);
 
             final FrameLayout thumbBox = new FrameLayout(SeriesActivity.this);
             thumbBox.setBackgroundColor(0xFF0E1422);
@@ -1104,17 +1298,17 @@ public class SeriesActivity extends AppCompatActivity {
 
             View scrim = new View(SeriesActivity.this);
             scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{ 0x0005070C, 0x2205070C, 0xB805070C }));
+                    new int[]{ 0x0005070C, 0x1805070C, 0xB805070C }));
             thumbBox.addView(scrim, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            // Selo discreto E01 no canto inferior esquerdo (zero bolha de play tampando a cena!)
+            // Selo discreto E01 no canto inferior esquerdo
             TextView tvBadge = new TextView(SeriesActivity.this);
             tvBadge.setTextColor(0xFFF8FAFC);
-            tvBadge.setTextSize(10.5f);
+            tvBadge.setTextSize(10f);
             tvBadge.setLetterSpacing(0.05f);
             tvBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            tvBadge.setPadding(dp(7), dp(2), dp(7), dp(2));
+            tvBadge.setPadding(dp(6), dp(2), dp(6), dp(2));
             tvBadge.setBackground(makeRoundBg(0xCC05070C, dp(4), 0, Color.TRANSPARENT));
             FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
@@ -1133,7 +1327,7 @@ public class SeriesActivity extends AppCompatActivity {
             progFill.setVisibility(View.GONE);
             thumbBox.addView(progFill, new FrameLayout.LayoutParams(0, dp(3), Gravity.BOTTOM | Gravity.START));
 
-            final GradientDrawable fgIdle = makeRoundBg(Color.TRANSPARENT, dp(8), dp(2), 0x1EFFFFFF);
+            final GradientDrawable fgIdle = makeRoundBg(Color.TRANSPARENT, dp(8), dp(1), 0x22FFFFFF);
             final GradientDrawable fgFocus = makeRoundBg(Color.TRANSPARENT, dp(8), dp(3), C_WHITE);
             if (Build.VERSION.SDK_INT >= 23) thumbBox.setForeground(fgIdle);
 
@@ -1141,13 +1335,13 @@ public class SeriesActivity extends AppCompatActivity {
 
             TextView tvName = new TextView(SeriesActivity.this);
             tvName.setTextColor(0xFFE2E8F0);
-            tvName.setTextSize(13.5f);
+            tvName.setTextSize(13f);
             tvName.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             tvName.setMaxLines(2);
             tvName.setEllipsize(TextUtils.TruncateAt.END);
             tvName.setLineSpacing(dp(2), 1f);
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(thumbW, ViewGroup.LayoutParams.WRAP_CONTENT);
-            nlp.topMargin = dp(9);
+            nlp.topMargin = dp(8);
             root.addView(tvName, nlp);
 
             TextView tvSub = new TextView(SeriesActivity.this);
@@ -1175,7 +1369,11 @@ public class SeriesActivity extends AppCompatActivity {
                 if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
                 int pos = vh.getBindingAdapterPosition();
                 if (kc == KeyEvent.KEYCODE_DPAD_UP) {
-                    focusActiveSeasonOrFirstEpisode();
+                    if (!seasonChips.isEmpty()) {
+                        focusActiveSeasonOrFirstEpisode();
+                    } else if (tabEpisodes != null) {
+                        tabEpisodes.requestFocus();
+                    }
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_DOWN) return true;
@@ -1190,34 +1388,51 @@ public class SeriesActivity extends AppCompatActivity {
         }
 
         @Override
+        public void onBindViewHolder(@NonNull VH h, int position, @NonNull List<Object> payloads) {
+            if (payloads.contains(PAYLOAD_BACKDROP)) {
+                CatalogDb.Item ep = items.get(position);
+                if ((ep.logo == null || !ep.logo.startsWith("http")) && seriesBackdropUrl != null && seriesBackdropUrl.startsWith("http")) {
+                    ImageLoader.get(SeriesActivity.this).load(seriesBackdropUrl, h.ivThumb);
+                }
+                return;
+            }
+            onBindViewHolder(h, position);
+        }
+
+        @Override
         public void onBindViewHolder(@NonNull VH h, int position) {
             CatalogDb.Item ep = items.get(position);
             h.bound = ep;
             int epNum = ep.episode > 0 ? ep.episode : (position + 1);
-            h.tvBadge.setText(String.format(Locale.US, "E%02d", epNum));
+            String epCode = String.format(Locale.US, "E%02d", epNum);
+            h.tvBadge.setText(epCode);
 
             String cleanTitle = cleanEpisodeTitle(ep, epNum);
-            h.tvName.setText(String.format(Locale.US, "%d. %s", epNum, cleanTitle));
+            if (cleanTitle.toLowerCase(Locale.ROOT).startsWith("episódio")) {
+                h.tvName.setText(cleanTitle);
+            } else {
+                h.tvName.setText(epCode + " · " + cleanTitle);
+            }
 
             Long saved = progressMap != null ? progressMap.get(ep.url) : null;
             boolean watched = saved != null && saved >= 24L * 60L * 1000L;
             boolean inProg = saved != null && saved > 15000L && !watched;
 
             if (watched) {
-                h.tvSub.setText("✓ Assistido  ·  Temporada " + currentSeasonNum);
+                h.tvSub.setText("✓ Assistido  ·  T" + currentSeasonNum);
                 h.tvSub.setTextColor(C_GREEN);
             } else if (inProg) {
-                h.tvSub.setText("Continuar em " + fmtEpTime(saved) + "  ·  Temporada " + currentSeasonNum);
+                h.tvSub.setText("Continuar " + fmtEpTime(saved) + "  ·  T" + currentSeasonNum);
                 h.tvSub.setTextColor(C_GOLD);
             } else {
-                h.tvSub.setText("Temporada " + currentSeasonNum + "  ·  Episódio " + String.format(Locale.US, "%02d", epNum));
+                h.tvSub.setText("Temporada " + currentSeasonNum + "  ·  Ep. " + String.format(Locale.US, "%02d", epNum));
                 h.tvSub.setTextColor(C_TEXT_MUTED);
             }
 
             if (saved != null && saved > 15000L) {
                 h.progBg.setVisibility(View.VISIBLE);
                 h.progFill.setVisibility(View.VISIBLE);
-                h.progFill.setBackgroundColor(watched ? C_GREEN : C_GOLD);
+                h.progFill.setBackgroundColor(watched ? C_GREEN : C_WHITE);
                 float frac = watched ? 1f : Math.min(0.92f, Math.max(0.14f, saved / 2700000f));
                 ViewGroup.LayoutParams flp = h.progFill.getLayoutParams();
                 flp.width = Math.round(h.thumbW * frac);
@@ -1306,19 +1521,19 @@ public class SeriesActivity extends AppCompatActivity {
             card.addView(iv, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            final GradientDrawable fgIdle = makeRoundBg(Color.TRANSPARENT, dp(8), dp(2), 0x1AFFFFFF);
+            final GradientDrawable fgIdle = makeRoundBg(Color.TRANSPARENT, dp(8), dp(1), 0x1EFFFFFF);
             final GradientDrawable fgFocus = makeRoundBg(Color.TRANSPARENT, dp(8), dp(3), C_WHITE);
             if (Build.VERSION.SDK_INT >= 23) card.setForeground(fgIdle);
 
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(dp(146), dp(216));
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(dp(144), dp(214));
             lp.rightMargin = dp(14);
             card.setLayoutParams(lp);
 
             VH vh = new VH(card, iv, fgIdle, fgFocus);
             card.setOnFocusChangeListener((v, has) -> {
                 if (Build.VERSION.SDK_INT >= 23) card.setForeground(has ? fgFocus : fgIdle);
-                v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f)
-                        .setDuration(160L).setInterpolator(smoothInterp).start();
+                v.animate().scaleX(has ? 1.045f : 1f).scaleY(has ? 1.045f : 1f)
+                        .setDuration(155L).setInterpolator(smoothInterp).start();
             });
             card.setOnKeyListener((v, kc, ev) -> {
                 if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
@@ -1376,16 +1591,11 @@ public class SeriesActivity extends AppCompatActivity {
         }
     }
 
-    /**
-     * Limpa nomes duplicados do servidor (ex: "Tulsa King S01E01 - Tulsa King S01E01")
-     * para exibir apenas o título real do episódio ou "Episódio 01" de forma elegante.
-     */
     private String cleanEpisodeTitle(CatalogDb.Item ep, int epNum) {
         if (ep == null || ep.name == null) return String.format(Locale.US, "Episódio %02d", epNum);
         String raw = CatalogDb.stripYear2000(ep.name).trim();
         if (raw.isEmpty()) return String.format(Locale.US, "Episódio %02d", epNum);
 
-        // Se vier duplicado com " - ", pega a segunda parte se ela for diferente e mais informativa
         if (raw.contains(" - ")) {
             String[] parts = raw.split("\\s+-\\s+", 2);
             if (parts.length == 2) {
@@ -1415,37 +1625,41 @@ public class SeriesActivity extends AppCompatActivity {
         if (lastYear != null && !lastYear.isEmpty()) parts.add(lastYear);
         if (totalSeasons > 0) parts.add(totalSeasons + (totalSeasons == 1 ? " Temporada" : " Temporadas"));
         if (lastRating != null && !lastRating.isEmpty()) parts.add("★ " + lastRating);
-        parts.add("Série");
-        tvMetaLine.setText(TextUtils.join("   ·   ", parts));
+        if (parts.isEmpty()) parts.add("Série");
+        tvMetaLine.setText(TextUtils.join("  ·  ", parts));
     }
 
     private TextView makeActionBtn(String text, final boolean primary) {
         final TextView tv = new TextView(this);
         tv.setText(text);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(22), 0, dp(22), 0);
-        tv.setTextSize(primary ? 14f : 13.5f);
-        tv.setLetterSpacing(0.02f);
+        tv.setMinHeight(dp(42));
+        tv.setPadding(dp(22), dp(9), dp(22), dp(9));
+        tv.setTextSize(primary ? 13.5f : 13f);
+        tv.setLetterSpacing(0.015f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setFocusable(true);
         tv.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
 
-        final int strokeW = dp(2);
+        final int strokeIdle = dp(1);
+        final int strokeFocus = dp(2);
         final GradientDrawable bgIdle = primary
-                ? makeRoundBg(0x2EFFFFFF, dp(8), strokeW, 0x55FFFFFF)
-                : makeRoundBg(0x1EFFFFFF, dp(8), strokeW, 0x24FFFFFF);
+                ? makeRoundBg(0x28FFFFFF, dp(8), strokeIdle, 0x52FFFFFF)
+                : makeRoundBg(0xCC1A1F29, dp(8), strokeIdle, 0x38FFFFFF);
         final GradientDrawable bgFocus = primary
-                ? makeRoundBg(C_WHITE, dp(8), strokeW, C_WHITE)
-                : makeRoundBg(0x34FFFFFF, dp(8), strokeW, C_WHITE);
+                ? makeRoundBg(C_WHITE, dp(8), 0, Color.TRANSPARENT)
+                : makeRoundBg(0x38FFFFFF, dp(8), strokeFocus, C_WHITE);
 
         tv.setBackground(bgIdle);
-        tv.setTextColor(primary ? C_WHITE : 0xFFD8E1EE);
+        tv.setTextColor(primary ? C_WHITE : 0xFFE2E8F0);
         tv.setOnFocusChangeListener((v, has) -> {
             tv.setBackground(has ? bgFocus : bgIdle);
-            tv.setTextColor((primary && has) ? C_BG : (has ? C_WHITE : (primary ? C_WHITE : 0xFFD8E1EE)));
-            tv.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
-                    .setDuration(160L).setInterpolator(smoothInterp).start();
+            tv.setTextColor((primary && has) ? C_BG : (has ? C_WHITE : (primary ? C_WHITE : 0xFFE2E8F0)));
+            tv.animate().scaleX(has ? 1.035f : 1f).scaleY(has ? 1.035f : 1f)
+                    .setDuration(150L).setInterpolator(smoothInterp).start();
         });
         return tv;
     }
