@@ -263,8 +263,8 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-        { "Novo visual de Filmes e Séries", "Tela única Cinema OLED sem bolhas genéricas, com abas que deslizam suavemente para Episódios e Similares." },
-        { "Temporadas T1..Tn e carrossel 16:9", "Episódios limpos sem título duplicado, foco guiado em todas as direções e retorno suave ao topo." }
+        { "Otimização total para 1 GB de RAM", "Gestão automática de memória em todas as telas e zero alocação no foco da busca e das grades." },
+        { "Novo visual Cinema OLED de Filmes e Séries", "Transição suave guiada para Episódios e Similares, temporadas T1..Tn e carrossel 16:9 limpo." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -282,7 +282,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.19");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.20");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }

@@ -882,4 +882,22 @@ public class MovieDetailActivity extends AppCompatActivity {
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            ImageLoader.trimMemoryIfInitialized();
+            ProCinemaHomeHelper.trimMemoryCaches();
+            TmdbClient.trimMemoryCaches();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        ImageLoader.trimMemoryIfInitialized();
+        ProCinemaHomeHelper.trimMemoryCaches();
+        TmdbClient.trimMemoryCaches();
+    }
 }

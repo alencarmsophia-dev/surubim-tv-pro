@@ -1057,7 +1057,6 @@ public class ProfilePickerHelper {
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
                     final AvatarCrestView flyAvatar = new AvatarCrestView(act, pr.color, pr.name, pr.avatar);
-                    flyAvatar.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                     FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(avW, avH, Gravity.TOP | Gravity.START);
                     flyAvatar.setTranslationX(startX);
                     flyAvatar.setTranslationY(startY);

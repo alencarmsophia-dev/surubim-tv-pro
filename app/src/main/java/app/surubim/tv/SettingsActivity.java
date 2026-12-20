@@ -1111,4 +1111,22 @@ public class SettingsActivity extends AppCompatActivity {
         btnClose.requestFocus();
     }
 
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            ImageLoader.trimMemoryIfInitialized();
+            ProCinemaHomeHelper.trimMemoryCaches();
+            TmdbClient.trimMemoryCaches();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        ImageLoader.trimMemoryIfInitialized();
+        ProCinemaHomeHelper.trimMemoryCaches();
+        TmdbClient.trimMemoryCaches();
+    }
 }
