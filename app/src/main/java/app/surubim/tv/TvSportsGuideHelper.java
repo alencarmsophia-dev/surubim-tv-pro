@@ -81,6 +81,10 @@ public class TvSportsGuideHelper {
         public List<String> channels = new ArrayList<>();
         private String cachedChannelsText;
 
+        public void invalidateChannelsCache() {
+            cachedChannelsText = null;
+        }
+
         public String channelsText() {
             if (cachedChannelsText != null) return cachedChannelsText;
             if (channels == null || channels.isEmpty()) {
