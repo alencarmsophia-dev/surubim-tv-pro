@@ -35,6 +35,7 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -347,21 +348,11 @@ public class PlayerActivity extends AppCompatActivity {
             nxtLp.leftMargin = dp(16);
             btnRow.addView(btnNextEp, nxtLp);
         } else {
-            btnPlayPause = makeMinimalIconBtn(R.drawable.ic_tv_pause, 42, 8, true);
-            btnPlayPause.setContentDescription("Pausar ou continuar");
-            btnPlayPause.setOnClickListener(v -> {
-                if (player != null) {
-                    if (player.isPlaying()) player.pause(); else player.play();
-                    updatePlayPauseLabel();
-                    updateFocusedActionLabel();
-                }
-                resetHudTimer();
-            });
-            btnRow.addView(btnPlayPause);
+            btnPlayPause = null;
 
             btnChannels = makeHudBtn("Canais", 1);
             btnChannels.setOnClickListener(v -> openChannelDrawer());
-            addWithMargin(btnRow, btnChannels);
+            btnRow.addView(btnChannels);
 
             btnPrevCh = makeHudBtn("Anterior", 1);
             btnPrevCh.setVisibility(View.GONE);
@@ -781,6 +772,10 @@ public class PlayerActivity extends AppCompatActivity {
             applySeekBarFocusVisual(true);
         } else if (btnPlayPause != null) {
             btnPlayPause.requestFocus();
+        } else if (btnChannels != null) {
+            btnChannels.requestFocus();
+        } else if (btnChannels != null) {
+            btnChannels.requestFocus();
         }
     }
 
@@ -1212,7 +1207,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (focusControls) {
             if (currentType != 0 && btnRestart != null) btnRestart.requestFocus();
-            else if (btnPlayPause != null) btnPlayPause.requestFocus();
+            else if (btnPlayPause != null) btnPlayPause.requestFocus(); else if (btnChannels != null) btnChannels.requestFocus();
         } else if (currentType != 0 && seekBar != null) {
             seekBar.requestFocus();
         }
@@ -1318,37 +1313,40 @@ public class PlayerActivity extends AppCompatActivity {
         boolean isLive = (currentType == 0);
         int minB, maxB, playB, rebufB, bufBytes;
         if (isLive) {
-            minB = bufProf == 2 ? 20000 : (bufProf == 1 ? 15000 : 12000);
-            maxB = bufProf == 2 ? 40000 : (bufProf == 1 ? 30000 : 25000);
-            playB = bufProf == 2 ? 2500 : 2000;
-            rebufB = bufProf == 2 ? 4500 : 3500;
-            bufBytes = (AppExecutors.isLowMemoryDevice() ? 14 : (bufProf == 2 ? 24 : 16)) * 1024 * 1024;
+            // Ao Vivo anti-oscilação: colchão real de 3.2s-4.5s + teto seguro de RAM para TVs de 1 GB
+            minB = bufProf == 2 ? 28000 : (bufProf == 1 ? 22000 : 18000);
+            maxB = bufProf == 2 ? 50000 : (bufProf == 1 ? 42000 : 35000);
+            playB = bufProf == 2 ? 4500 : (bufProf == 1 ? 3800 : 3200);
+            rebufB = bufProf == 2 ? 6500 : (bufProf == 1 ? 5500 : 4800);
+            bufBytes = (AppExecutors.isLowMemoryDevice() ? 16 : (bufProf == 2 ? 28 : 20)) * 1024 * 1024;
         } else {
-            // Filmes e Séries: inicia rápido (2s) e pré-carrega 25s-50s com teto seguro de 32-40 MB (zero OOM na Fire TV!)
-            minB = bufProf == 2 ? 35000 : (bufProf == 1 ? 30000 : 25000);
-            maxB = bufProf == 2 ? 70000 : (bufProf == 1 ? 60000 : 50000);
-            playB = 2000;
-            rebufB = 3500;
+            // Filmes e Séries: colchão anti-queda com teto seguro de 20-40 MB (zero OOM em TVs 1 GB!)
+            minB = bufProf == 2 ? 40000 : (bufProf == 1 ? 32000 : 28000);
+            maxB = bufProf == 2 ? 75000 : (bufProf == 1 ? 65000 : 55000);
+            playB = bufProf == 2 ? 3000 : (bufProf == 1 ? 2500 : 2200);
+            rebufB = bufProf == 2 ? 5000 : (bufProf == 1 ? 4200 : 3800);
             bufBytes = (AppExecutors.isLowMemoryDevice() ? (bufProf == 2 ? 24 : 20) : (bufProf == 2 ? 40 : 32)) * 1024 * 1024;
         }
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(minB, maxB, playB, rebufB)
                 .setTargetBufferBytes(bufBytes)
-                .setBackBuffer(isLive ? 0 : 8000, false)
+                .setBackBuffer(isLive ? 0 : 12000, false)
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
 
         DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
+                .setKeepPostFor302Redirects(true)
                 .setConnectTimeoutMs(10000)
-                .setReadTimeoutMs(15000)
+                .setReadTimeoutMs(18000)
                 .setUserAgent("Mozilla/5.0 (Linux; Android TV) SurubimTV/2.5");
 
         androidx.media3.exoplayer.DefaultRenderersFactory renderersFactory =
                 new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true);
         player = new ExoPlayer.Builder(this, renderersFactory)
                 .setLoadControl(loadControl)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory)
+                        .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(8)))
                 .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
                         .setUsage(androidx.media3.common.C.USAGE_MEDIA)
                         .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -1425,7 +1423,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
-                int maxRetries = (currentType == 0) ? 4 : 2;
+                int maxRetries = (currentType == 0) ? 7 : 4;
                 if (retryCount < maxRetries) {
                     retryCount++;
                     long delayMs = (currentType == 0) ? (retryCount * 2000L) : 1800L;
@@ -1437,7 +1435,7 @@ public class PlayerActivity extends AppCompatActivity {
                         if (player != null && !isFinishing() && !isDestroyed()) {
                             if (currentType == 0 && currentUrl != null && !currentUrl.isEmpty()) {
                                 player.stop();
-                                player.setMediaItem(MediaItem.fromUri(ProfileManager.rewriteUrl(PlayerActivity.this, currentUrl)));
+                                player.setMediaItem(buildCinemaMediaItem(currentUrl));
                             }
                             player.prepare();
                             player.play();
@@ -1537,7 +1535,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
             pendingResumeMs = startPosMs;
         }
-        MediaItem mediaItem = MediaItem.fromUri(ProfileManager.rewriteUrl(PlayerActivity.this, url));
+        MediaItem mediaItem = buildCinemaMediaItem(url);
         if (startPosMs >= 5000L) {
             player.setMediaItem(mediaItem, startPosMs);
         } else {
@@ -1762,6 +1760,7 @@ public class PlayerActivity extends AppCompatActivity {
                 }
             }
             if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                if (currentType == 0) { showHud(); return true; }
                 if (player != null) {
                     if (player.isPlaying()) player.pause(); else player.play();
                 }
@@ -1995,4 +1994,19 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
+
+    private MediaItem buildCinemaMediaItem(String rawUrl) {
+        String resolved = ProfileManager.rewriteUrl(PlayerActivity.this, rawUrl);
+        MediaItem.Builder mb = new MediaItem.Builder().setUri(resolved);
+        if (currentType == 0) {
+            mb.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(6000L)
+                    .setMinOffsetMs(3500L)
+                    .setMaxOffsetMs(15000L)
+                    .setMinPlaybackSpeed(0.97f)
+                    .setMaxPlaybackSpeed(1.03f)
+                    .build());
+        }
+        return mb.build();
+    }
 }
