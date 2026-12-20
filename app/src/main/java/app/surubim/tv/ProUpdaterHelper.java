@@ -263,8 +263,8 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-        { "Foco inteligente no perfil ativo", "O seletor lembra seu último perfil ao abrir o app, trocar perfil ou editar, sem voltar para o primeiro." },
-        { "Navegação D-Pad mais precisa", "Ícone atual já focado na escolha de avatar, retorno direto à categoria ativa e rolagem fluida nas listas." }
+        { "Central de Esportes ainda mais limpa", "Eliminadas piscadas nos campeonatos durante a rolagem e linhas brancas fantasmas na agenda e nos botões." },
+        { "Foco inteligente em todo o app", "Seletor sempre focado no seu último perfil ativo e navegação D-Pad mais firme em todos os menus." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -282,7 +282,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.17");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.18");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }

@@ -423,8 +423,8 @@ public class TvSportsHubHelper {
         btnSearch.setClickable(true);
         disableDefaultHighlight(btnSearch);
 
-        final GradientDrawable searchBgIdle = makeRoundBg(C_SEARCH_BG, dp(d, 10), dp(d, 1), C_BTN_STROKE);
-        final GradientDrawable searchBgFocus = makeRoundBg(C_BTN_FOCUS, dp(d, 10), dpF(d, 1.5f), C_WHITE);
+        final GradientDrawable searchBgIdle = makeRoundBg(C_SEARCH_BG, dp(d, 10), dp(d, 2), C_BTN_STROKE);
+        final GradientDrawable searchBgFocus = makeRoundBg(C_BTN_FOCUS, dp(d, 10), dp(d, 2), C_WHITE);
         btnSearch.setBackground(searchBgIdle);
 
         ImageView ivSearch = new ImageView(act);
@@ -458,14 +458,17 @@ public class TvSportsHubHelper {
         final LinearLayout daysRow = new LinearLayout(act);
         daysRow.setOrientation(LinearLayout.HORIZONTAL);
         daysRow.setGravity(Gravity.CENTER_VERTICAL);
-        daysRow.setClipChildren(false);
-        daysRow.setClipToPadding(false);
+        daysRow.setPadding(dp(d, 2), dp(d, 2), dp(d, 2), dp(d, 2));
+        daysRow.setClipChildren(true);
+        daysRow.setClipToPadding(true);
 
         final View[] dayViews = new View[7];
         final View[] dayUnderlines = new View[7];
         final TextView[] dayTopTexts = new TextView[7];
         final TextView[] dayNumTexts = new TextView[7];
-        final GradientDrawable[] dayBgs = new GradientDrawable[7];
+        final GradientDrawable[] dayBgsIdle = new GradientDrawable[7];
+        final GradientDrawable[] dayBgsSel = new GradientDrawable[7];
+        final GradientDrawable[] dayBgsFocus = new GradientDrawable[7];
 
         LinearLayout.LayoutParams daysRowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         daysRowLp.bottomMargin = dp(d, 18);
@@ -605,7 +608,7 @@ public class TvSportsHubHelper {
                         View btn = nextItem.findViewWithTag("channel_btn");
                         if (btn != null) return btn;
                     }
-                    scrollToPositionWithOffset(nextPos, Math.max(0, rvMatches.getHeight() / 3));
+                    scrollToPosition(nextPos);
                     rvMatches.post(() -> {
                         RecyclerView.ViewHolder vh = rvMatches.findViewHolderForAdapterPosition(nextPos);
                         if (vh instanceof MatchRowAdapter.VH) {
@@ -624,7 +627,7 @@ public class TvSportsHubHelper {
                         View btn = prevItem.findViewWithTag("channel_btn");
                         if (btn != null) return btn;
                     }
-                    scrollToPositionWithOffset(prevPos, Math.max(0, rvMatches.getHeight() / 4));
+                    scrollToPosition(prevPos);
                     rvMatches.post(() -> {
                         RecyclerView.ViewHolder vh = rvMatches.findViewHolderForAdapterPosition(prevPos);
                         if (vh instanceof MatchRowAdapter.VH) {
@@ -636,11 +639,15 @@ public class TvSportsHubHelper {
                 return super.onInterceptFocusSearch(focused, direction);
             }
         };
+        rvLm.setInitialPrefetchItemCount(8);
         rvMatches.setLayoutManager(rvLm);
+        rvMatches.setFocusable(true);
+        rvMatches.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        disableDefaultHighlight(rvMatches);
         rvMatches.setItemAnimator(null); // Zero flicker/ghosting em TVs 1 GB RAM
         rvMatches.setHasFixedSize(true);
-        rvMatches.setItemViewCacheSize(14);
-        rvMatches.getRecycledViewPool().setMaxRecycledViews(0, 16);
+        rvMatches.setItemViewCacheSize(20);
+        rvMatches.getRecycledViewPool().setMaxRecycledViews(0, 20);
         rvMatches.setOverScrollMode(View.OVER_SCROLL_NEVER);
         rvMatches.setVerticalScrollBarEnabled(false);
         rvMatches.setClipChildren(true);
@@ -695,16 +702,14 @@ public class TvSportsHubHelper {
         final Runnable[] renderAllRef = {null};
         final Runnable[] refreshDataRef = {null};
 
-        final int dp1Cache = dp(d, 1);
-        final int dpFocusCache = dpF(d, 1.5f);
+        final int dpStrokeUniform = dp(d, 2);
         final Runnable updateDayStripVisuals = () -> {
             int sel = selectedDayIdx[0];
             boolean searching = !searchQuery[0].isEmpty();
             for (int i = 0; i < 7; i++) {
                 boolean isSel = (!searching && i == sel);
                 boolean isFoc = dayViews[i].hasFocus();
-                dayBgs[i].setColor(isFoc ? C_BTN_FOCUS : (isSel ? C_DAY_SEL : C_DAY_IDLE));
-                dayBgs[i].setStroke(isFoc ? dpFocusCache : dp1Cache, isFoc ? C_WHITE : C_DAY_STROKE);
+                dayViews[i].setBackground(isFoc ? dayBgsFocus[i] : (isSel ? dayBgsSel[i] : dayBgsIdle[i]));
                 dayUnderlines[i].setVisibility(isSel ? View.VISIBLE : View.INVISIBLE);
                 dayTopTexts[i].setTextColor(isSel || isFoc ? C_WHITE : C_TEXT_SUB);
                 dayNumTexts[i].setTextColor(isSel || isFoc ? C_WHITE : 0xFFB5C0D0);
@@ -732,13 +737,15 @@ public class TvSportsHubHelper {
             dayCard.setNextFocusLeftId(i == 0 ? dayIds[0] : dayIds[i - 1]);
             dayCard.setNextFocusRightId(i == 6 ? searchBtnId : dayIds[i + 1]);
 
-            GradientDrawable bg = makeRoundBg(i == 0 ? C_DAY_SEL : C_DAY_IDLE, dp(d, 10), dp(d, 1), C_DAY_STROKE);
-            dayCard.setBackground(bg);
+            GradientDrawable dIdle = makeRoundBg(C_DAY_IDLE, dp(d, 10), dpStrokeUniform, C_DAY_STROKE);
+            GradientDrawable dSel = makeRoundBg(C_DAY_SEL, dp(d, 10), dpStrokeUniform, C_DAY_STROKE);
+            GradientDrawable dFocus = makeRoundBg(C_BTN_FOCUS, dp(d, 10), dpStrokeUniform, C_WHITE);
+            dayCard.setBackground(i == 0 ? dSel : dIdle);
 
             LinearLayout innerDay = new LinearLayout(act);
             innerDay.setOrientation(LinearLayout.VERTICAL);
             innerDay.setGravity(Gravity.CENTER);
-            innerDay.setPadding(dp(d, 18), dp(d, 7), dp(d, 18), dp(d, 6));
+            innerDay.setPadding(dp(d, 14), dp(d, 7), dp(d, 14), dp(d, 4));
 
             TextView tvWd = new TextView(act);
             tvWd.setText(slot.weekdayShort);
@@ -760,20 +767,24 @@ public class TvSportsHubHelper {
             dayCard.addView(innerDay, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             View underline = new View(act);
-            underline.setBackgroundColor(C_WHITE);
+            underline.setBackground(makeRoundBg(C_WHITE, dp(d, 2), 0, Color.TRANSPARENT));
             underline.setVisibility(i == 0 ? View.VISIBLE : View.INVISIBLE);
-            dayCard.addView(underline, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(d, 2)));
+            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(d, 28), dp(d, 2));
+            ulp.gravity = Gravity.CENTER_HORIZONTAL;
+            ulp.bottomMargin = dp(d, 4);
+            dayCard.addView(underline, ulp);
 
             dayViews[i] = dayCard;
             dayUnderlines[i] = underline;
             dayTopTexts[i] = tvWd;
             dayNumTexts[i] = tvNum;
-            dayBgs[i] = bg;
+            dayBgsIdle[i] = dIdle;
+            dayBgsSel[i] = dSel;
+            dayBgsFocus[i] = dFocus;
 
             dayCard.setOnFocusChangeListener((v, has) -> {
                 boolean isSel = (searchQuery[0].isEmpty() && dayIdx == selectedDayIdx[0]);
-                dayBgs[dayIdx].setColor(has ? C_BTN_FOCUS : (isSel ? C_DAY_SEL : C_DAY_IDLE));
-                dayBgs[dayIdx].setStroke(has ? dpFocusCache : dp1Cache, has ? C_WHITE : C_DAY_STROKE);
+                v.setBackground(has ? dayBgsFocus[dayIdx] : (isSel ? dayBgsSel[dayIdx] : dayBgsIdle[dayIdx]));
                 dayTopTexts[dayIdx].setTextColor(isSel || has ? C_WHITE : C_TEXT_SUB);
                 dayNumTexts[dayIdx].setTextColor(isSel || has ? C_WHITE : 0xFFB5C0D0);
             });
@@ -1024,7 +1035,9 @@ public class TvSportsHubHelper {
                     activeLeagueRowRef[0] = null;
                     firstLeagueRowRef[0] = null;
                     final List<LinearLayout> leagueRows = new ArrayList<>(buckets.size());
-                    final List<GradientDrawable> leagueBgs = new ArrayList<>(buckets.size());
+                    final List<GradientDrawable> leagueBgsIdle = new ArrayList<>(buckets.size());
+                    final List<GradientDrawable> leagueBgsSel = new ArrayList<>(buckets.size());
+                    final List<GradientDrawable> leagueBgsFocus = new ArrayList<>(buckets.size());
                     final List<String> leagueKeys = new ArrayList<>(buckets.size());
                     final List<TextView> leagueNameTvs = new ArrayList<>(buckets.size());
                     final List<TextView> leagueCntTvs = new ArrayList<>(buckets.size());
@@ -1033,9 +1046,7 @@ public class TvSportsHubHelper {
                         for (int i = 0; i < leagueRows.size(); i++) {
                             boolean isSel = leagueKeys.get(i).equals(selectedLeagueKey[0]);
                             boolean isFoc = leagueRows.get(i).hasFocus();
-                            GradientDrawable bg = leagueBgs.get(i);
-                            bg.setColor(isFoc ? C_LEAGUE_FOCUS : (isSel ? C_LEAGUE_SEL : Color.TRANSPARENT));
-                            bg.setStroke(isFoc ? dpFocusCache : 0, isFoc ? C_WHITE : Color.TRANSPARENT);
+                            leagueRows.get(i).setBackground(isFoc ? leagueBgsFocus.get(i) : (isSel ? leagueBgsSel.get(i) : leagueBgsIdle.get(i)));
                             leagueNameTvs.get(i).setTextColor(isSel || isFoc ? C_WHITE : 0xFFD0D9E6);
                             leagueNameTvs.get(i).setTypeface(isSel ? TF_BOLD : TF_MED);
                             leagueCntTvs.get(i).setTextColor(isSel || isFoc ? C_WHITE : C_TEXT_MUTED);
@@ -1053,8 +1064,10 @@ public class TvSportsHubHelper {
                 disableDefaultHighlight(row);
 
                 boolean isSel = lb.key.equals(selectedLeagueKey[0]);
-                GradientDrawable rbg = makeRoundBg(isSel ? C_LEAGUE_SEL : Color.TRANSPARENT, dp(d, 10), 0, Color.TRANSPARENT);
-                row.setBackground(rbg);
+                final GradientDrawable rbgIdle = makeRoundBg(Color.TRANSPARENT, dp(d, 10), dpStrokeUniform, Color.TRANSPARENT);
+                final GradientDrawable rbgSel = makeRoundBg(C_LEAGUE_SEL, dp(d, 10), dpStrokeUniform, Color.TRANSPARENT);
+                final GradientDrawable rbgFocus = makeRoundBg(C_LEAGUE_FOCUS, dp(d, 10), dpStrokeUniform, C_WHITE);
+                row.setBackground(isSel ? rbgSel : rbgIdle);
 
                 if ("__ALL__".equals(lb.key)) {
                     ImageView ivAll = new ImageView(act);
@@ -1087,7 +1100,9 @@ public class TvSportsHubHelper {
                 row.addView(tvCnt);
 
                 leagueRows.add(row);
-                leagueBgs.add(rbg);
+                leagueBgsIdle.add(rbgIdle);
+                leagueBgsSel.add(rbgSel);
+                leagueBgsFocus.add(rbgFocus);
                 leagueKeys.add(lb.key);
                 leagueNameTvs.add(tvName);
                 leagueCntTvs.add(tvCnt);
@@ -1105,8 +1120,7 @@ public class TvSportsHubHelper {
                 final int rowIdx = i;
                 row.setOnFocusChangeListener((v, has) -> {
                     boolean selNow = leagueKeys.get(rowIdx).equals(selectedLeagueKey[0]);
-                    rbg.setColor(has ? C_LEAGUE_FOCUS : (selNow ? C_LEAGUE_SEL : Color.TRANSPARENT));
-                    rbg.setStroke(has ? dpFocusCache : 0, has ? C_WHITE : Color.TRANSPARENT);
+                    v.setBackground(has ? rbgFocus : (selNow ? rbgSel : rbgIdle));
                     tvName.setTextColor(selNow || has ? C_WHITE : 0xFFD0D9E6);
                     tvCnt.setTextColor(selNow || has ? C_WHITE : C_TEXT_MUTED);
                 });
@@ -1583,8 +1597,8 @@ public class TvSportsHubHelper {
             btnChannel.setPadding(dp(d, 14), dp(d, 7), dp(d, 14), dp(d, 7));
             disableDefaultHighlight(btnChannel);
 
-            GradientDrawable btnBgIdle = makeRoundBg(C_BTN_IDLE, dp(d, 8), dp(d, 1), C_BTN_STROKE);
-            GradientDrawable btnBgFocus = makeRoundBg(C_BTN_FOCUS, dp(d, 8), dpF(d, 1.5f), C_WHITE);
+            GradientDrawable btnBgIdle = makeRoundBg(C_BTN_IDLE, dp(d, 8), dp(d, 2), C_BTN_STROKE);
+            GradientDrawable btnBgFocus = makeRoundBg(C_BTN_FOCUS, dp(d, 8), dp(d, 2), C_WHITE);
             btnChannel.setBackground(btnBgIdle);
 
             TextView tvCh = new TextView(act);
@@ -2003,8 +2017,9 @@ public class TvSportsHubHelper {
             row.setClickable(true);
             disableDefaultHighlight(row);
 
-            final GradientDrawable rbg = makeRoundBg(C_CARD_BG, dp(d, 11), dp1, C_CARD_STROKE);
-            row.setBackground(rbg);
+            final GradientDrawable rbgIdle = makeRoundBg(C_CARD_BG, dp(d, 11), dp(d, 2), C_CARD_STROKE);
+            final GradientDrawable rbgFocus = makeRoundBg(C_BTN_FOCUS, dp(d, 11), dp(d, 2), C_WHITE);
+            row.setBackground(rbgIdle);
 
             FrameLayout logoFrame = new FrameLayout(act);
             logoFrame.setBackground(makeRoundBg(C_CREST_BG, dp(d, 8), dp1, C_CARD_STROKE));
@@ -2072,8 +2087,7 @@ public class TvSportsHubHelper {
             row.addView(ivPlay, new LinearLayout.LayoutParams(dp(d, 16), dp(d, 16)));
 
             row.setOnFocusChangeListener((v, has) -> {
-                rbg.setColor(has ? C_BTN_FOCUS : C_CARD_BG);
-                rbg.setStroke(has ? dpFocus : dp1, has ? C_WHITE : C_CARD_STROKE);
+                v.setBackground(has ? rbgFocus : rbgIdle);
                 ivPlay.setAlpha(has ? 1f : 0.55f);
             });
 
