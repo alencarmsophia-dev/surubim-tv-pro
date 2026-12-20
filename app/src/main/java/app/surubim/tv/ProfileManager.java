@@ -319,5 +319,6 @@ if (!p.user.isEmpty() && !p.pass.isEmpty()) out.add(p);
             String clean = avatarId != null ? avatarId.trim() : "";
             ApiClient.prefs(ctx).edit().putString("prof_avatar_" + profileId, clean).apply();
         } catch (Exception ignored) {}
+        try { AvatarCatalog.recordHistory(ctx, profileId, avatarId); } catch (Throwable ignored) {}
     }
 }
