@@ -75,6 +75,8 @@ public class MainActivity extends AppCompatActivity {
     private final AtomicInteger loadGen = new AtomicInteger(0);
     private final ExecutorService dbExec = Executors.newSingleThreadExecutor();
     private final Handler searchHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingCtxBar;
+    private long lastOpenItemMs = 0L;
     private final AtomicInteger searchSeq = new AtomicInteger(0);
     private Runnable pendingSearch;
 
@@ -338,6 +340,7 @@ public class MainActivity extends AppCompatActivity {
 
         rvGroups = new RecyclerView(this);
         rvGroups.setItemAnimator(null);
+        rvGroups.setHasFixedSize(true);
         rvGroups.setItemViewCacheSize(16);
         rvGroups.setLayoutManager(new LinearLayoutManager(this) {
             @Override
@@ -375,6 +378,7 @@ public class MainActivity extends AppCompatActivity {
 
         rvGrid = new RecyclerView(this);
         rvGrid.setItemAnimator(null);
+        rvGrid.setHasFixedSize(true);
         rvGrid.setItemViewCacheSize(24);
         int cols = (categoryType == 0) ? 2 : 5;
         GridLayoutManager glm = new GridLayoutManager(this, cols) {
@@ -649,6 +653,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadGroupsAndFirstPage() {
+        if (categoryType == 0) {
+            TvEpgHelper.ensureLoaded(() -> {
+                if (!isFinishing() && !isDestroyed() && gridAdapter != null) gridAdapter.notifyDataSetChanged();
+            });
+        }
         final boolean hideAdult = ApiClient.prefs(this).getBoolean("pref_hide_adult", false);
         loadingPage = true;
         AppExecutors.io(() -> {
@@ -952,6 +961,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openItem(CatalogDb.Item it) {
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        if (nowMs - lastOpenItemMs < 550L) return;
+        lastOpenItemMs = nowMs;
         if (it.type == 2) {
             Intent i = new Intent(this, SeriesActivity.class);
             i.putExtra("series_name", it.seriesName != null && !it.seriesName.isEmpty() ? it.seriesName : it.name);
@@ -973,6 +985,7 @@ public class MainActivity extends AppCompatActivity {
             i.putExtra("logo", it.logo);
             if (it.type == 2) i.putExtra("series_name", it.seriesName);
             startActivity(i);
+            try { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out); } catch (Throwable ignored) {}
         }
     }
 
@@ -1119,6 +1132,7 @@ public class MainActivity extends AppCompatActivity {
             final TextView qual;
             final TextView playArrow;
             final GradientDrawable liveBg;
+            CatalogDb.Item boundItem;
             VH(FrameLayout b, ImageView i, ProgressBar l, TextView t, TextView e, TextView m, TextView q, TextView pa, GradientDrawable bg) {
                 super(b); box = b; img = i; loader = l; title = t; epg = e; mono = m; qual = q; playArrow = pa; liveBg = bg;
             }
@@ -1225,7 +1239,39 @@ public class MainActivity extends AppCompatActivity {
                 ProgressBar pb = new ProgressBar(p.getContext(), null, android.R.attr.progressBarStyleSmall);
                 pb.setVisibility(View.GONE);
                 box.addView(pb, new FrameLayout.LayoutParams(dp(1), dp(1)));
-                return new VH(box, iv, pb, tv, tvEpg, tvMono, tvQual, tvPlay, cardBg);
+                final VH vh = new VH(box, iv, pb, tv, tvEpg, tvMono, tvQual, tvPlay, cardBg);
+                final int dpFocus = Math.max(2, Math.round(1.5f * getResources().getDisplayMetrics().density));
+                box.setOnFocusChangeListener((v, has) -> {
+                    cardBg.setColor(has ? 0xFF1A2232 : 0xFF0D1016);
+                    cardBg.setStroke(has ? dpFocus : dp1, has ? 0xFFFFFFFF : 0x18FFFFFF);
+                    tvPlay.setTextColor(has ? 0xFFFFFFFF : 0xFF475569);
+                    if (has && vh.boundItem != null) {
+                        final CatalogDb.Item snap = vh.boundItem;
+                        if (pendingCtxBar != null) searchHandler.removeCallbacks(pendingCtxBar);
+                        pendingCtxBar = () -> {
+                            if (!isFinishing() && !isDestroyed()) updateLiveContextBar(snap);
+                        };
+                        searchHandler.postDelayed(pendingCtxBar, 110);
+                    }
+                });
+                box.setOnClickListener(v -> {
+                    if (vh.boundItem != null) openItem(vh.boundItem);
+                });
+                box.setOnLongClickListener(v -> {
+                    final CatalogDb.Item snap = vh.boundItem;
+                    if (snap == null) return true;
+                    AppExecutors.io(() -> {
+                        boolean fav = CatalogDb.get(MainActivity.this).toggleFavorite(snap);
+                        CloudSyncHelper.pushAsync(MainActivity.this);
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            Toast.makeText(MainActivity.this, fav ? "Salvo em Favoritos" : "Removido dos Favoritos", Toast.LENGTH_SHORT).show();
+                            if (SPECIAL_FAV.equals(currentGroup)) loadCurrentSelection();
+                        });
+                    });
+                    return true;
+                });
+                return vh;
             }
 
             int cardH = dp(216);
@@ -1269,11 +1315,30 @@ public class MainActivity extends AppCompatActivity {
             txtCol.addView(tvEpg);
 
             box.addView(txtCol, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-            return new VH(box, iv, pb, tv, tvEpg, null, null, null, null);
+            final VH vh = new VH(box, iv, pb, tv, tvEpg, null, null, null, null);
+            box.setOnClickListener(v -> {
+                if (vh.boundItem != null) openItem(vh.boundItem);
+            });
+            box.setOnLongClickListener(v -> {
+                final CatalogDb.Item snap = vh.boundItem;
+                if (snap == null) return true;
+                AppExecutors.io(() -> {
+                    boolean fav = CatalogDb.get(MainActivity.this).toggleFavorite(snap);
+                    CloudSyncHelper.pushAsync(MainActivity.this);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(MainActivity.this, fav ? "Salvo em Favoritos" : "Removido dos Favoritos", Toast.LENGTH_SHORT).show();
+                        if (SPECIAL_FAV.equals(currentGroup)) loadCurrentSelection();
+                    });
+                });
+                return true;
+            });
+            return vh;
         }
         @Override
         public void onBindViewHolder(@NonNull VH h, int pos) {
             final CatalogDb.Item it = items.get(pos);
+            h.boundItem = it;
             if (categoryType == 0) {
                 if (pos == 0 && liveContextBar != null && tvCtxTitle != null && "Selecione um canal".equals(tvCtxTitle.getText().toString())) {
                     updateLiveContextBar(it);
@@ -1307,7 +1372,6 @@ public class MainActivity extends AppCompatActivity {
                         h.qual.setTextColor(qc);
                     }
                 }
-                TvEpgHelper.ensureLoaded(() -> { if (gridAdapter != null) gridAdapter.notifyDataSetChanged(); });
                 String nowEpg = TvEpgHelper.getNow(it.name);
                 if (!nowEpg.isEmpty()) {
                     h.epg.setText("●  " + nowEpg);
@@ -1318,16 +1382,6 @@ public class MainActivity extends AppCompatActivity {
                     h.epg.setTextColor(0xFF8A94A6);
                     h.epg.setVisibility(View.VISIBLE);
                 }
-                final int dp1 = dp(1);
-                final int dpFocus = Math.max(2, Math.round(1.5f * getResources().getDisplayMetrics().density));
-                h.box.setOnFocusChangeListener((v, has) -> {
-                    if (h.liveBg != null) {
-                        h.liveBg.setColor(has ? 0xFF1A2232 : 0xFF0D1016);
-                        h.liveBg.setStroke(has ? dpFocus : dp1, has ? 0xFFFFFFFF : 0x18FFFFFF);
-                    }
-                    if (h.playArrow != null) h.playArrow.setTextColor(has ? 0xFFFFFFFF : 0xFF475569);
-                    if (has) updateLiveContextBar(it);
-                });
             } else {
                 h.title.setText(it.name);
                 h.epg.setVisibility(View.GONE);
@@ -1335,19 +1389,7 @@ public class MainActivity extends AppCompatActivity {
                 TmdbClient.loadProPoster(MainActivity.this, it.type, tmdbTitle, it.grp, it.logo, h.img);
                 h.loader.setVisibility(View.GONE);
             }
-            h.box.setOnClickListener(v -> openItem(it));
-            h.box.setOnLongClickListener(v -> {
-                AppExecutors.io(() -> {
-                    boolean fav = CatalogDb.get(MainActivity.this).toggleFavorite(it);
-                    CloudSyncHelper.pushAsync(MainActivity.this);
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        Toast.makeText(MainActivity.this, fav ? "Salvo em Favoritos" : "Removido dos Favoritos", Toast.LENGTH_SHORT).show();
-                        if (SPECIAL_FAV.equals(currentGroup)) loadCurrentSelection();
-                    });
-                });
-                return true;
-            });
+
         }
         @Override public int getItemCount() { return items.size(); }
     }

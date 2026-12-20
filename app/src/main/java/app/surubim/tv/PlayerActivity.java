@@ -584,6 +584,11 @@ public class PlayerActivity extends AppCompatActivity {
 
             rvDrawer = new RecyclerView(this);
             rvDrawer.setLayoutManager(new LinearLayoutManager(this));
+            rvDrawer.setItemAnimator(null);
+            rvDrawer.setHasFixedSize(true);
+            rvDrawer.setItemViewCacheSize(14);
+            rvDrawer.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            rvDrawer.setVerticalScrollBarEnabled(false);
             drawerAdapter = new DrawerAdapter();
             rvDrawer.setAdapter(drawerAdapter);
             channelDrawer.addView(rvDrawer, new LinearLayout.LayoutParams(
@@ -1236,7 +1241,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         hideHud();
         channelDrawer.setVisibility(View.VISIBLE);
-        if (drawerAdapter != null) drawerAdapter.notifyDataSetChanged();
+        if (drawerAdapter != null) drawerAdapter.refreshActiveItem();
         final int target = Math.max(0, liveIndex);
         rvDrawer.scrollToPosition(target);
         rvDrawer.post(() -> {
@@ -1787,8 +1792,19 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private class DrawerAdapter extends RecyclerView.Adapter<DrawerAdapter.VH> {
+        private int lastHighlightedIdx = -1;
+        void refreshActiveItem() {
+            int cur = liveIndex;
+            if (lastHighlightedIdx == cur) return;
+            int prev = lastHighlightedIdx;
+            lastHighlightedIdx = cur;
+            if (prev >= 0 && prev < getItemCount()) notifyItemChanged(prev);
+            if (cur >= 0 && cur < getItemCount()) notifyItemChanged(cur);
+        }
         class VH extends RecyclerView.ViewHolder {
             final TextView tv;
+            CatalogDb.Item boundItem;
+            int boundPos = -1;
             VH(TextView t) { super(t); tv = t; }
         }
         @NonNull @Override
@@ -1800,24 +1816,30 @@ public class PlayerActivity extends AppCompatActivity {
             tv.setPadding(dp(12), dp(10), dp(12), dp(10));
             tv.setBackgroundResource(R.drawable.bg_nav);
             tv.setFocusable(true);
+            if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(4);
             tv.setLayoutParams(lp);
-            return new VH(tv);
+            final VH vh = new VH(tv);
+            tv.setOnClickListener(v -> {
+                if (vh.boundItem != null) {
+                    switchLiveTo(vh.boundItem.name, vh.boundItem.url, vh.boundItem.logo, vh.boundItem.grp, vh.boundPos);
+                    closeChannelDrawer();
+                }
+            });
+            return vh;
         }
         @Override
         public void onBindViewHolder(@NonNull VH h, int pos) {
             CatalogDb.Item it = liveChannels.get(pos);
+            h.boundItem = it;
+            h.boundPos = pos;
             boolean active = (pos == liveIndex);
             h.tv.setText(it.name);
             h.tv.setSelected(active);
             h.tv.setTextColor(active ? Color.parseColor("#D9A441") : Color.parseColor("#E6EAF2"));
             h.tv.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
-            h.tv.setOnClickListener(v -> {
-                switchLiveTo(it.name, it.url, it.logo, it.grp, pos);
-                closeChannelDrawer();
-            });
         }
         @Override
         public int getItemCount() { return liveChannels != null ? liveChannels.size() : 0; }

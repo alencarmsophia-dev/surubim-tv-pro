@@ -4,7 +4,10 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -47,6 +50,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
@@ -101,20 +105,37 @@ public class TvSportsHubHelper {
     private static final Pattern RE_HAS_DIGIT  = Pattern.compile(".*\\d.*");
     private static final Pattern RE_HD_WORD    = Pattern.compile("\\bHD\\b");
     private static final Pattern RE_SD_WORD    = Pattern.compile("\\bSD\\b");
+    private static final Pattern RE_TEAM_NOISE = Pattern.compile("\\b(fc|sc|ac|ec|cd|cf|ca|se|cr|sp|ud|rc|rcd|real|sporting|club|clube|atletico|borussia|sv|tsv|vfb|vfl|1\\.|04|05|96)\\b");
+
+    private static final String[] GIANT_CLUBS = {
+            "real madrid", "barcelona", "atletico madrid", "atlético de madrid", "atlético madrid",
+            "flamengo", "palmeiras", "corinthians", "são paulo", "sao paulo", "botafogo", "fluminense",
+            "vasco", "grêmio", "gremio", "internacional", "atlético-mg", "atletico-mg", "atletico mineiro",
+            "cruzeiro", "santos", "manchester city", "arsenal", "liverpool", "chelsea", "manchester united",
+            "tottenham", "bayern", "dortmund", "paris saint", "psg", "inter de mil", "internazionale",
+            "ac milan", "milan", "juventus", "napoli", "benfica", "porto", "sporting",
+            "boca juniors", "river plate", "brasil", "argentina", "espanha", "frança", "inglaterra", "portugal"
+    };
 
     private static volatile boolean openingChannels = false;
+    private static volatile long lastLaunchPlayerMs = 0L;
+    private static final long LIVE_INDEX_TTL_MS = 5L * 60L * 1000L;
+    private static volatile List<IndexedLiveChannel> sLiveIndexCache = null;
+    private static volatile long sLiveIndexCacheAt = 0L;
 
     private static final class IndexedLiveChannel {
         final CatalogDb.Item item;
         final String lowName;
         final String compName;
         final String baseKey;
+        final String grpLow;
 
-        IndexedLiveChannel(CatalogDb.Item item, String lowName, String compName, String baseKey) {
+        IndexedLiveChannel(CatalogDb.Item item, String lowName, String compName, String baseKey, String grpLow) {
             this.item = item;
             this.lowName = lowName;
             this.compName = compName;
             this.baseKey = baseKey;
+            this.grpLow = grpLow;
         }
     }
 
@@ -153,9 +174,9 @@ public class TvSportsHubHelper {
      * e zero alocacao em onDraw() (60fps garantido em TVs de 1 GB RAM).
      */
     private static final class NightStadiumBgView extends View {
-        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
-        private final Paint pitchPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
-        private final Paint vignettePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+        private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+        private final Rect dstRect = new Rect();
+        private Bitmap bakedBg;
 
         NightStadiumBgView(Context ctx) {
             super(ctx);
@@ -166,39 +187,73 @@ public class TvSportsHubHelper {
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
             if (w <= 0 || h <= 0) return;
-            // Luz sutil de refletores de estadio noturno no quadrante superior direito
-            glowPaint.setShader(new RadialGradient(
-                    w * 0.78f, h * 0.14f, Math.max(w, h) * 0.56f,
-                    new int[]{0x22263A54, 0x12162336, 0x0005070C},
-                    new float[]{0f, 0.48f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            // Reflexo esmeralda ultra-sutil de gramado distante a direita
-            pitchPaint.setShader(new RadialGradient(
-                    w * 0.80f, h * 0.34f, Math.max(w, h) * 0.38f,
-                    new int[]{0x141F4A2E, 0x06102619, 0x0005070C},
-                    new float[]{0f, 0.52f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            // Fusao total para preto OLED nas bordas e base
-            vignettePaint.setShader(new LinearGradient(
-                    0f, 0f, 0f, h,
-                    new int[]{0x0005070C, 0x5505070C, 0xF205070C, 0xFF05070C},
-                    new float[]{0f, 0.36f, 0.72f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
+            dstRect.set(0, 0, w, h);
+            recycleBaked();
+            // Pre-renderiza os 3 gradientes UMA vez em textura leve 240x135 RGB_565 (~64 KB):
+            // visual 100% identico via filtro bilinear de GPU, eliminando 4x overdraw de shader por frame!
+            int bw = 240;
+            int bh = Math.max(120, Math.round(bw * (h / (float) w)));
+            try {
+                Bitmap b = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565);
+                Canvas c = new Canvas(b);
+                c.drawColor(C_BG_OLED);
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+                p.setShader(new RadialGradient(
+                        bw * 0.78f, bh * 0.14f, Math.max(bw, bh) * 0.56f,
+                        new int[]{0x22263A54, 0x12162336, 0x0005070C},
+                        new float[]{0f, 0.48f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                c.drawRect(0f, 0f, bw, bh, p);
+                p.setShader(new RadialGradient(
+                        bw * 0.80f, bh * 0.34f, Math.max(bw, bh) * 0.38f,
+                        new int[]{0x141F4A2E, 0x06102619, 0x0005070C},
+                        new float[]{0f, 0.52f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                c.drawRect(0f, 0f, bw, bh, p);
+                p.setShader(new LinearGradient(
+                        0f, 0f, 0f, bh,
+                        new int[]{0x0005070C, 0x5505070C, 0xF205070C, 0xFF05070C},
+                        new float[]{0f, 0.36f, 0.72f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                c.drawRect(0f, 0f, bw, bh, p);
+                bakedBg = b;
+            } catch (Throwable ignored) {
+                bakedBg = null;
+            }
+        }
+
+        private void recycleBaked() {
+            if (bakedBg != null) {
+                if (!bakedBg.isRecycled()) bakedBg.recycle();
+                bakedBg = null;
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            recycleBaked();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            canvas.drawColor(C_BG_OLED);
-            canvas.drawRect(0f, 0f, getWidth(), getHeight(), glowPaint);
-            canvas.drawRect(0f, 0f, getWidth(), getHeight(), pitchPaint);
-            canvas.drawRect(0f, 0f, getWidth(), getHeight(), vignettePaint);
+            if (bakedBg != null && !bakedBg.isRecycled()) {
+                canvas.drawBitmap(bakedBg, null, dstRect, bmpPaint);
+            } else {
+                canvas.drawColor(C_BG_OLED);
+            }
         }
     }
 
     private static List<IndexedLiveChannel> buildLiveIndex(Context appCtx) {
+        long now = System.currentTimeMillis();
+        List<IndexedLiveChannel> cached = sLiveIndexCache;
+        if (cached != null && !cached.isEmpty() && (now - sLiveIndexCacheAt) < LIVE_INDEX_TTL_MS) {
+            return cached;
+        }
         List<IndexedLiveChannel> idx = new ArrayList<>(1024);
         try {
             List<CatalogDb.Item> raw = CatalogDb.get(appCtx).queryPage(0, null, 6000, 0);
@@ -211,10 +266,14 @@ public class TvSportsHubHelper {
                     if (grpLow.contains("24h") || grpLow.contains("24 horas") || grpLow.contains("infantil") || grpLow.contains("religios")) continue;
                     String compName = RE_NON_ALNUM.matcher(lowName).replaceAll("");
                     String baseKey = RE_SPACES.matcher(RE_QUAL_WORDS.matcher(lowName).replaceAll("")).replaceAll(" ").trim();
-                    idx.add(new IndexedLiveChannel(it, lowName, compName, baseKey));
+                    idx.add(new IndexedLiveChannel(it, lowName, compName, baseKey, grpLow));
                 }
             }
         } catch (Exception ignored) {}
+        if (!idx.isEmpty()) {
+            sLiveIndexCache = idx;
+            sLiveIndexCacheAt = now;
+        }
         return idx;
     }
 
@@ -438,8 +497,7 @@ public class TvSportsHubHelper {
         leagueScroll.setFocusable(false);
         leagueScroll.setClipChildren(true);
         leagueScroll.setClipToPadding(true);
-        leagueScroll.setVerticalFadingEdgeEnabled(true);
-        leagueScroll.setFadingEdgeLength(dp(d, 14));
+        leagueScroll.setVerticalFadingEdgeEnabled(false);
 
         final LinearLayout leagueListCol = new LinearLayout(act);
         leagueListCol.setOrientation(LinearLayout.VERTICAL);
@@ -579,13 +637,13 @@ public class TvSportsHubHelper {
         rvMatches.setLayoutManager(rvLm);
         rvMatches.setItemAnimator(null); // Zero flicker/ghosting em TVs 1 GB RAM
         rvMatches.setHasFixedSize(true);
-        rvMatches.setItemViewCacheSize(10);
+        rvMatches.setItemViewCacheSize(14);
+        rvMatches.getRecycledViewPool().setMaxRecycledViews(0, 16);
         rvMatches.setOverScrollMode(View.OVER_SCROLL_NEVER);
         rvMatches.setVerticalScrollBarEnabled(false);
         rvMatches.setClipChildren(true);
         rvMatches.setClipToPadding(true);
-        rvMatches.setVerticalFadingEdgeEnabled(true);
-        rvMatches.setFadingEdgeLength(dp(d, 16));
+        rvMatches.setVerticalFadingEdgeEnabled(false);
         rvMatches.setPadding(dp(d, 2), dp(d, 2), dp(d, 2), dp(d, 24));
         listFrame.addView(rvMatches, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -635,6 +693,8 @@ public class TvSportsHubHelper {
         final Runnable[] renderAllRef = {null};
         final Runnable[] refreshDataRef = {null};
 
+        final int dp1Cache = dp(d, 1);
+        final int dpFocusCache = dpF(d, 1.5f);
         final Runnable updateDayStripVisuals = () -> {
             int sel = selectedDayIdx[0];
             boolean searching = !searchQuery[0].isEmpty();
@@ -642,7 +702,7 @@ public class TvSportsHubHelper {
                 boolean isSel = (!searching && i == sel);
                 boolean isFoc = dayViews[i].hasFocus();
                 dayBgs[i].setColor(isFoc ? C_BTN_FOCUS : (isSel ? C_DAY_SEL : C_DAY_IDLE));
-                dayBgs[i].setStroke(isFoc ? dpF(d, 1.5f) : dp(d, 1), isFoc ? C_WHITE : C_DAY_STROKE);
+                dayBgs[i].setStroke(isFoc ? dpFocusCache : dp1Cache, isFoc ? C_WHITE : C_DAY_STROKE);
                 dayUnderlines[i].setVisibility(isSel ? View.VISIBLE : View.INVISIBLE);
                 dayTopTexts[i].setTextColor(isSel || isFoc ? C_WHITE : C_TEXT_SUB);
                 dayNumTexts[i].setTextColor(isSel || isFoc ? C_WHITE : 0xFFB5C0D0);
@@ -708,7 +768,13 @@ public class TvSportsHubHelper {
             dayNumTexts[i] = tvNum;
             dayBgs[i] = bg;
 
-            dayCard.setOnFocusChangeListener((v, has) -> updateDayStripVisuals.run());
+            dayCard.setOnFocusChangeListener((v, has) -> {
+                boolean isSel = (searchQuery[0].isEmpty() && dayIdx == selectedDayIdx[0]);
+                dayBgs[dayIdx].setColor(has ? C_BTN_FOCUS : (isSel ? C_DAY_SEL : C_DAY_IDLE));
+                dayBgs[dayIdx].setStroke(has ? dpFocusCache : dp1Cache, has ? C_WHITE : C_DAY_STROKE);
+                dayTopTexts[dayIdx].setTextColor(isSel || has ? C_WHITE : C_TEXT_SUB);
+                dayNumTexts[dayIdx].setTextColor(isSel || has ? C_WHITE : 0xFFB5C0D0);
+            });
 
             dayCard.setOnClickListener(v -> {
                 if (!searchQuery[0].isEmpty()) {
@@ -746,50 +812,28 @@ public class TvSportsHubHelper {
             daysRow.addView(dayCard, dcLp);
         }
 
-        // Helper para coletar todos os jogos validos (sem encerrados) para um dia ou busca global
+        // Cache do pool ja filtrado/deduplicado para o dia/busca atual (evita reprocessar em dobro)
+        final List<TvSportsGuideHelper.Match>[] currentDayPoolHolder = new List[]{new ArrayList<>()};
+        final AtomicInteger renderGen = new AtomicInteger(0);
+
         final Runnable renderMatchesOnly = () -> {
             if (destroyed[0]) return;
-            TvSportsGuideHelper.DaySlot activeSlot = daySlots.get(selectedDayIdx[0]);
-            String qNorm = normalizeText(searchQuery[0]);
-            boolean searching = !qNorm.isEmpty();
+            final TvSportsGuideHelper.DaySlot activeSlot = daySlots.get(selectedDayIdx[0]);
+            final String qRaw = searchQuery[0];
+            final boolean searching = !qRaw.trim().isEmpty();
+            final String leagueFilter = selectedLeagueKey[0];
+            final List<TvSportsGuideHelper.Match> dayPool = currentDayPoolHolder[0];
 
-            List<TvSportsGuideHelper.Match> dayPool = collectMatchesForView(
-                    todayDataHolder[0], weekDataHolder[0], activeSlot.dateKey, todayKey, searching, qNorm);
-
-            // Aplica filtro de campeonato
-            List<TvSportsGuideHelper.Match> visible = new ArrayList<>();
+            // Aplica filtro de campeonato sobre o pool ja deduplicado e pre-ordenado
+            List<TvSportsGuideHelper.Match> visible = new ArrayList<>(dayPool.size());
             int liveCount = 0;
             for (TvSportsGuideHelper.Match m : dayPool) {
                 if (TvSportsGuideHelper.isEnded(m)) continue;
-                String lgKey = normalizeLeagueKey(m.league);
-                if ("__ALL__".equals(selectedLeagueKey[0]) || selectedLeagueKey[0].equals(lgKey)) {
+                if ("__ALL__".equals(leagueFilter) || leagueFilter.equals(normalizeLeagueKey(m.league))) {
                     visible.add(m);
                     if (TvSportsGuideHelper.isLive(m)) liveCount++;
                 }
             }
-
-            // Ordena: Futebol sempre primeiro -> ao vivo -> principais ligas (Champions, Libertadores, La Liga, Premier, Brasileirao) -> gigantes -> horario
-            Collections.sort(visible, (a, b) -> {
-                boolean nfa = isNonFootballSport(a.sport, a.league);
-                boolean nfb = isNonFootballSport(b.sport, b.league);
-                if (nfa != nfb) return nfa ? 1 : -1;
-                boolean la = TvSportsGuideHelper.isLive(a);
-                boolean lb = TvSportsGuideHelper.isLive(b);
-                if (la != lb) return la ? -1 : 1;
-                int ra = leaguePriorityRank(a.sport, a.league);
-                int rb = leaguePriorityRank(b.sport, b.league);
-                if (ra != rb) return Integer.compare(ra, rb);
-                int ca = bigClubBoost(a.home, a.away);
-                int cb = bigClubBoost(b.home, b.away);
-                if (ca != cb) return Integer.compare(ca, cb);
-                String da = a.dateKey != null ? a.dateKey : "99999999";
-                String db = b.dateKey != null ? b.dateKey : "99999999";
-                int dc = da.compareTo(db);
-                if (dc != 0) return dc;
-                String ta = a.timeBrt != null ? a.timeBrt : "99:99";
-                String tb = b.timeBrt != null ? b.timeBrt : "99:99";
-                return ta.compareTo(tb);
-            });
 
             // Atualiza cabecalho de status
             if (searching) {
@@ -878,89 +922,123 @@ public class TvSportsHubHelper {
 
         renderAllRef[0] = () -> {
             if (destroyed[0]) return;
-            TvSportsGuideHelper.DaySlot activeSlot = daySlots.get(selectedDayIdx[0]);
-            String qNorm = normalizeText(searchQuery[0]);
-            boolean searching = !qNorm.isEmpty();
+            final int myGen = renderGen.incrementAndGet();
+            final TvSportsGuideHelper.DaySlot activeSlot = daySlots.get(selectedDayIdx[0]);
+            final String qNorm = normalizeText(searchQuery[0]);
+            final boolean searching = !qNorm.isEmpty();
+            final TvSportsGuideHelper.GuideData snapToday = todayDataHolder[0];
+            final List<TvSportsGuideHelper.Match> snapWeek = weekDataHolder[0];
 
-            List<TvSportsGuideHelper.Match> dayPool = collectMatchesForView(
-                    todayDataHolder[0], weekDataHolder[0], activeSlot.dateKey, todayKey, searching, qNorm);
+            AppExecutors.io(() -> {
+                if (destroyed[0] || renderGen.get() != myGen) return;
 
-            // Monta coluna esquerda CAMPEONATOS
-            Map<String, Integer> counts = new LinkedHashMap<>();
-            Map<String, Integer> liveCounts = new LinkedHashMap<>();
-            Map<String, String> labels = new LinkedHashMap<>();
-            Map<String, String> logos = new LinkedHashMap<>();
+                final List<TvSportsGuideHelper.Match> dayPool = collectMatchesForView(
+                        snapToday, snapWeek, activeSlot.dateKey, todayKey, searching, qNorm);
 
-            for (TvSportsGuideHelper.Match m : dayPool) {
-                if (TvSportsGuideHelper.isEnded(m)) continue;
-                String rawLg = (m.league != null && !m.league.trim().isEmpty()) ? m.league.trim() : "Esportes";
-                String lgName = canonicalLeagueLabel(rawLg);
-                String k = normalizeLeagueKey(lgName);
-                Integer prev = counts.get(k);
-                counts.put(k, prev == null ? 1 : prev + 1);
-                if (TvSportsGuideHelper.isLive(m)) {
-                    Integer lp = liveCounts.get(k);
-                    liveCounts.put(k, lp == null ? 1 : lp + 1);
-                }
-                if (!labels.containsKey(k)) labels.put(k, lgName);
-                if ((!logos.containsKey(k) || logos.get(k).isEmpty()) && m.leagueLogo != null && m.leagueLogo.startsWith("http")) {
-                    logos.put(k, m.leagueLogo);
-                }
-            }
+                // Ordena UMA unica vez em background: Futebol primeiro -> ao vivo -> principais ligas -> gigantes -> horario
+                Collections.sort(dayPool, (a, b) -> {
+                    boolean nfa = isNonFootballSport(a.sport, a.league);
+                    boolean nfb = isNonFootballSport(b.sport, b.league);
+                    if (nfa != nfb) return nfa ? 1 : -1;
+                    boolean la = TvSportsGuideHelper.isLive(a);
+                    boolean lb = TvSportsGuideHelper.isLive(b);
+                    if (la != lb) return la ? -1 : 1;
+                    int ra = leaguePriorityRank(a.sport, a.league);
+                    int rb = leaguePriorityRank(b.sport, b.league);
+                    if (ra != rb) return Integer.compare(ra, rb);
+                    int ca = bigClubBoost(a.home, a.away);
+                    int cb = bigClubBoost(b.home, b.away);
+                    if (ca != cb) return Integer.compare(ca, cb);
+                    String da = a.dateKey != null ? a.dateKey : "99999999";
+                    String db = b.dateKey != null ? b.dateKey : "99999999";
+                    int dc = da.compareTo(db);
+                    if (dc != 0) return dc;
+                    String ta = a.timeBrt != null ? a.timeBrt : "99:99";
+                    String tb = b.timeBrt != null ? b.timeBrt : "99:99";
+                    return ta.compareTo(tb);
+                });
 
-            List<LeagueBucket> buckets = new ArrayList<>();
-            int totalLive = 0;
-            for (Integer lv : liveCounts.values()) totalLive += lv;
-            buckets.add(new LeagueBucket("__ALL__", "Todos", "", dayPool.size(), totalLive));
+                // Monta coluna esquerda CAMPEONATOS em background
+                Map<String, Integer> counts = new LinkedHashMap<>();
+                Map<String, Integer> liveCounts = new LinkedHashMap<>();
+                Map<String, String> labels = new LinkedHashMap<>();
+                Map<String, String> logos = new LinkedHashMap<>();
 
-            List<LeagueBucket> leagueOnly = new ArrayList<>();
-            for (String k : counts.keySet()) {
-                int lv = liveCounts.containsKey(k) ? liveCounts.get(k) : 0;
-                leagueOnly.add(new LeagueBucket(k, labels.get(k), logos.containsKey(k) ? logos.get(k) : "", counts.get(k), lv));
-            }
-            Collections.sort(leagueOnly, (a, b) -> {
-                int ra = leaguePriorityRank("", a.label);
-                int rb = leaguePriorityRank("", b.label);
-                if (ra != rb) return Integer.compare(ra, rb);
-                if (a.liveCount != b.liveCount) return Integer.compare(b.liveCount, a.liveCount);
-                if (a.count != b.count) return Integer.compare(b.count, a.count);
-                return a.label.compareToIgnoreCase(b.label);
-            });
-            buckets.addAll(leagueOnly);
-
-            // Valida se a liga selecionada ainda existe neste dia
-            boolean keyStillExists = "__ALL__".equals(selectedLeagueKey[0]);
-            if (!keyStillExists) {
-                for (LeagueBucket lb : buckets) {
-                    if (lb.key.equals(selectedLeagueKey[0])) {
-                        keyStillExists = true;
-                        break;
+                for (TvSportsGuideHelper.Match m : dayPool) {
+                    if (TvSportsGuideHelper.isEnded(m)) continue;
+                    String rawLg = (m.league != null && !m.league.trim().isEmpty()) ? m.league.trim() : "Esportes";
+                    String lgName = canonicalLeagueLabel(rawLg);
+                    String k = normalizeLeagueKey(lgName);
+                    Integer prev = counts.get(k);
+                    counts.put(k, prev == null ? 1 : prev + 1);
+                    if (TvSportsGuideHelper.isLive(m)) {
+                        Integer lp = liveCounts.get(k);
+                        liveCounts.put(k, lp == null ? 1 : lp + 1);
+                    }
+                    if (!labels.containsKey(k)) labels.put(k, lgName);
+                    if ((!logos.containsKey(k) || logos.get(k).isEmpty()) && m.leagueLogo != null && m.leagueLogo.startsWith("http")) {
+                        logos.put(k, m.leagueLogo);
                     }
                 }
-            }
-            if (!keyStillExists) selectedLeagueKey[0] = "__ALL__";
 
-            leagueListCol.removeAllViews();
-            activeLeagueRowRef[0] = null;
-            firstLeagueRowRef[0] = null;
-            final List<LinearLayout> leagueRows = new ArrayList<>(buckets.size());
-            final List<GradientDrawable> leagueBgs = new ArrayList<>(buckets.size());
-            final List<String> leagueKeys = new ArrayList<>(buckets.size());
-            final List<TextView> leagueNameTvs = new ArrayList<>(buckets.size());
-            final List<TextView> leagueCntTvs = new ArrayList<>(buckets.size());
+                final List<LeagueBucket> buckets = new ArrayList<>();
+                int totalLive = 0;
+                for (Integer lv : liveCounts.values()) totalLive += lv;
+                buckets.add(new LeagueBucket("__ALL__", "Todos", "", dayPool.size(), totalLive));
 
-            final Runnable updateLeagueVisuals = () -> {
-                for (int i = 0; i < leagueRows.size(); i++) {
-                    boolean isSel = leagueKeys.get(i).equals(selectedLeagueKey[0]);
-                    boolean isFoc = leagueRows.get(i).hasFocus();
-                    GradientDrawable bg = leagueBgs.get(i);
-                    bg.setColor(isFoc ? C_LEAGUE_FOCUS : (isSel ? C_LEAGUE_SEL : Color.TRANSPARENT));
-                    bg.setStroke(isFoc ? dpF(d, 1.5f) : 0, isFoc ? C_WHITE : Color.TRANSPARENT);
-                    leagueNameTvs.get(i).setTextColor(isSel || isFoc ? C_WHITE : 0xFFD0D9E6);
-                    leagueNameTvs.get(i).setTypeface(isSel || isFoc ? TF_BOLD : TF_MED);
-                    leagueCntTvs.get(i).setTextColor(isSel || isFoc ? C_WHITE : C_TEXT_MUTED);
+                List<LeagueBucket> leagueOnly = new ArrayList<>();
+                for (String k : counts.keySet()) {
+                    int lv = liveCounts.containsKey(k) ? liveCounts.get(k) : 0;
+                    leagueOnly.add(new LeagueBucket(k, labels.get(k), logos.containsKey(k) ? logos.get(k) : "", counts.get(k), lv));
                 }
-            };
+                Collections.sort(leagueOnly, (a, b) -> {
+                    int ra = leaguePriorityRank("", a.label);
+                    int rb = leaguePriorityRank("", b.label);
+                    if (ra != rb) return Integer.compare(ra, rb);
+                    if (a.liveCount != b.liveCount) return Integer.compare(b.liveCount, a.liveCount);
+                    if (a.count != b.count) return Integer.compare(b.count, a.count);
+                    return a.label.compareToIgnoreCase(b.label);
+                });
+                buckets.addAll(leagueOnly);
+
+                if (destroyed[0] || renderGen.get() != myGen) return;
+                h.post(() -> {
+                    if (destroyed[0] || renderGen.get() != myGen) return;
+                    currentDayPoolHolder[0] = dayPool;
+
+                    // Valida se a liga selecionada ainda existe neste dia
+                    boolean keyStillExists = "__ALL__".equals(selectedLeagueKey[0]);
+                    if (!keyStillExists) {
+                        for (LeagueBucket lb : buckets) {
+                            if (lb.key.equals(selectedLeagueKey[0])) {
+                                keyStillExists = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!keyStillExists) selectedLeagueKey[0] = "__ALL__";
+
+                    leagueListCol.removeAllViews();
+                    activeLeagueRowRef[0] = null;
+                    firstLeagueRowRef[0] = null;
+                    final List<LinearLayout> leagueRows = new ArrayList<>(buckets.size());
+                    final List<GradientDrawable> leagueBgs = new ArrayList<>(buckets.size());
+                    final List<String> leagueKeys = new ArrayList<>(buckets.size());
+                    final List<TextView> leagueNameTvs = new ArrayList<>(buckets.size());
+                    final List<TextView> leagueCntTvs = new ArrayList<>(buckets.size());
+
+                    final Runnable updateLeagueVisuals = () -> {
+                        for (int i = 0; i < leagueRows.size(); i++) {
+                            boolean isSel = leagueKeys.get(i).equals(selectedLeagueKey[0]);
+                            boolean isFoc = leagueRows.get(i).hasFocus();
+                            GradientDrawable bg = leagueBgs.get(i);
+                            bg.setColor(isFoc ? C_LEAGUE_FOCUS : (isSel ? C_LEAGUE_SEL : Color.TRANSPARENT));
+                            bg.setStroke(isFoc ? dpFocusCache : 0, isFoc ? C_WHITE : Color.TRANSPARENT);
+                            leagueNameTvs.get(i).setTextColor(isSel || isFoc ? C_WHITE : 0xFFD0D9E6);
+                            leagueNameTvs.get(i).setTypeface(isSel ? TF_BOLD : TF_MED);
+                            leagueCntTvs.get(i).setTextColor(isSel || isFoc ? C_WHITE : C_TEXT_MUTED);
+                        }
+                    };
 
             for (int i = 0; i < buckets.size(); i++) {
                 final LeagueBucket lb = buckets.get(i);
@@ -1022,7 +1100,14 @@ public class TvSportsHubHelper {
                 }
                 if (isSel) activeLeagueRowRef[0] = row;
 
-                row.setOnFocusChangeListener((v, has) -> updateLeagueVisuals.run());
+                final int rowIdx = i;
+                row.setOnFocusChangeListener((v, has) -> {
+                    boolean selNow = leagueKeys.get(rowIdx).equals(selectedLeagueKey[0]);
+                    rbg.setColor(has ? C_LEAGUE_FOCUS : (selNow ? C_LEAGUE_SEL : Color.TRANSPARENT));
+                    rbg.setStroke(has ? dpFocusCache : 0, has ? C_WHITE : Color.TRANSPARENT);
+                    tvName.setTextColor(selNow || has ? C_WHITE : 0xFFD0D9E6);
+                    tvCnt.setTextColor(selNow || has ? C_WHITE : C_TEXT_MUTED);
+                });
 
                 row.setOnKeyListener((v, keyCode, event) -> {
                     if (event.getAction() == KeyEvent.ACTION_DOWN) {
@@ -1063,6 +1148,8 @@ public class TvSportsHubHelper {
             }
 
             renderMatchesOnly.run();
+                });
+            });
         };
 
         // Busca nativa por controle remoto
@@ -1113,7 +1200,8 @@ public class TvSportsHubHelper {
 
         dlg.setContentView(root);
         if (dlg.getWindow() != null) {
-            dlg.getWindow().setFormat(PixelFormat.RGBA_8888);
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(C_BG_OLED));
+            dlg.getWindow().setFormat(PixelFormat.OPAQUE);
             dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         }
         if (act.isFinishing() || act.isDestroyed()) return;
@@ -1251,7 +1339,7 @@ public class TvSportsHubHelper {
 
     private static String normalizeTeamCore(String s) {
         String n = normalizeText(s);
-        n = n.replaceAll("\\b(fc|sc|ac|ec|cd|cf|ca|se|cr|sp|ud|rc|rcd|real|sporting|club|clube|atletico|borussia|sv|tsv|vfb|vfl|1\\.|04|05|96)\\b", " ");
+        n = RE_TEAM_NOISE.matcher(n).replaceAll(" ");
         return RE_SPACES.matcher(n).replaceAll(" ").trim();
     }
 
@@ -1344,6 +1432,7 @@ public class TvSportsHubHelper {
             final ImageView ivChevron;
             final GradientDrawable btnBgIdle;
             final GradientDrawable btnBgFocus;
+            TvSportsGuideHelper.Match boundMatch;
 
             VH(LinearLayout root,
                TextView tvLivePill, TextView tvTime,
@@ -1499,7 +1588,7 @@ public class TvSportsHubHelper {
             TextView tvCh = new TextView(act);
             tvCh.setTextColor(0xFFE4ECF7);
             tvCh.setTextSize(12.5f);
-            tvCh.setTypeface(TF_MED);
+            tvCh.setTypeface(TF_BOLD);
             tvCh.setMaxLines(1);
             tvCh.setMaxWidth(dp(d, 175));
             tvCh.setEllipsize(TextUtils.TruncateAt.END);
@@ -1522,8 +1611,10 @@ public class TvSportsHubHelper {
             btnChannel.setOnFocusChangeListener((v, has) -> {
                 btnChannel.setBackground(has ? btnBgFocus : btnBgIdle);
                 tvCh.setTextColor(has ? C_WHITE : 0xFFE4ECF7);
-                tvCh.setTypeface(has ? TF_BOLD : TF_MED);
                 ivChev.setAlpha(has ? 1f : 0.55f);
+            });
+            btnChannel.setOnClickListener(v -> {
+                if (onPick != null && vh.boundMatch != null) onPick.onPick(vh.boundMatch);
             });
 
             return vh;
@@ -1562,9 +1653,7 @@ public class TvSportsHubHelper {
             h.tvChannelLabel.setText(m.channelsText());
             h.btnChannel.setBackground(h.btnChannel.hasFocus() ? h.btnBgFocus : h.btnBgIdle);
             h.ivChevron.setAlpha(h.btnChannel.hasFocus() ? 1f : 0.55f);
-            h.btnChannel.setOnClickListener(v -> {
-                if (onPick != null) onPick.onPick(m);
-            });
+            h.boundMatch = m;
         }
 
         @Override
@@ -1794,8 +1883,7 @@ public class TvSportsHubHelper {
                     String[] sportSeeds = {"jogos do dia", "sportv", "premiere", "espn", "disney", "cazetv", "dazn", "tnt", "bandsports", "combate"};
                     for (String seed : sportSeeds) {
                         for (IndexedLiveChannel ch : liveIdx) {
-                            String gNorm = normalizeText(ch.item.grp);
-                            if (!ch.lowName.contains(seed) && !gNorm.contains(seed)) continue;
+                            if (!ch.lowName.contains(seed) && !ch.grpLow.contains(seed)) continue;
                             if (!seenNames.add(ch.baseKey) || !seen.add(ch.item.url)) continue;
                             found.add(ch.item);
                             if (found.size() >= 16) break;
@@ -1814,6 +1902,7 @@ public class TvSportsHubHelper {
                             : ((ch.grp != null && !ch.grp.trim().isEmpty()) ? ch.grp.trim() : "Transmissão ao vivo");
                     options.add(new ChannelOption(ch, cleanName, qual, sub));
                 }
+                Collections.sort(options, (a, b) -> Integer.compare(qualitySortRank(a.qualityBadge), qualitySortRank(b.qualityBadge)));
 
                 act.runOnUiThread(() -> {
                     openingChannels = false;
@@ -1984,6 +2073,9 @@ public class TvSportsHubHelper {
             });
 
             row.setOnClickListener(v -> {
+                long nowMs = android.os.SystemClock.elapsedRealtime();
+                if (nowMs - lastLaunchPlayerMs < 550L) return;
+                lastLaunchPlayerMs = nowMs;
                 pick.dismiss();
                 Intent i = new Intent(act, PlayerActivity.class);
                 i.putExtra("title", ch.name);
@@ -1992,6 +2084,7 @@ public class TvSportsHubHelper {
                 i.putExtra("group", ch.grp != null ? ch.grp : "");
                 i.putExtra("logo", ch.logo != null ? ch.logo : "");
                 act.startActivity(i);
+                try { act.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out); } catch (Throwable ignored) {}
             });
 
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2009,7 +2102,8 @@ public class TvSportsHubHelper {
             pick.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
             pick.getWindow().setLayout(dp(d, 560), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
-        pick.show();
+        if (act.isFinishing() || act.isDestroyed()) return;
+        try { pick.show(); } catch (Throwable ignored) { return; }
         if (firstBtn != null) firstBtn.requestFocus();
     }
 
@@ -2184,19 +2278,19 @@ public class TvSportsHubHelper {
         return 4;
     }
 
+    private static int qualitySortRank(String badge) {
+        if ("FHD".equals(badge)) return 0;
+        if ("4K".equals(badge)) return 1;
+        if ("H265".equals(badge)) return 2;
+        if ("HD".equals(badge)) return 3;
+        if ("SD".equals(badge)) return 4;
+        return 5;
+    }
+
     private static int bigClubBoost(String home, String away) {
         String h = ((home != null ? home : "") + " " + (away != null ? away : "")).toLowerCase(Locale.ROOT);
-        String[] giants = {
-                "real madrid", "barcelona", "atletico madrid", "atlético de madrid", "atlético madrid",
-                "flamengo", "palmeiras", "corinthians", "são paulo", "sao paulo", "botafogo", "fluminense",
-                "vasco", "grêmio", "gremio", "internacional", "atlético-mg", "atletico-mg", "atletico mineiro",
-                "cruzeiro", "santos", "manchester city", "arsenal", "liverpool", "chelsea", "manchester united",
-                "tottenham", "bayern", "dortmund", "paris saint", "psg", "inter de mil", "internazionale",
-                "ac milan", "milan", "juventus", "napoli", "benfica", "porto", "sporting",
-                "boca juniors", "river plate", "brasil", "argentina", "espanha", "frança", "inglaterra", "portugal"
-        };
         int hits = 0;
-        for (String g : giants) {
+        for (String g : GIANT_CLUBS) {
             if (h.contains(g)) hits++;
         }
         if (hits >= 2) return 0; // clássico entre gigantes
