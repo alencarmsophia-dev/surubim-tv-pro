@@ -50,6 +50,7 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
     private boolean kidsOnly;
     private View firstIconTile;
     private ScrollView mainScroll;
+    private Runnable pendingScrollTask;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -112,12 +113,13 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
         ivBack.setImageResource(R.drawable.ic_arrow_back_24);
         ivBack.setColorFilter(Color.WHITE);
         btnBack.addView(ivBack, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        final GradientDrawable backGd = new GradientDrawable();
+        backGd.setColor(0xFF161618);
+        backGd.setCornerRadius(dp(10));
+        btnBack.setBackground(backGd);
         btnBack.setOnFocusChangeListener((v, has) -> {
-            GradientDrawable gd = new GradientDrawable();
-            gd.setColor(Color.parseColor(has ? "#2C2C2E" : "#161618"));
-            gd.setCornerRadius(dp(10));
-            if (has) gd.setStroke(dp(2), Color.WHITE);
-            v.setBackground(gd);
+            backGd.setColor(has ? 0xFF2C2C2E : 0xFF161618);
+            backGd.setStroke(has ? dp(2) : 0, has ? Color.WHITE : 0);
             if (has && mainScroll != null) {
                 mainScroll.smoothScrollTo(0, 0);
             }
@@ -346,16 +348,19 @@ public class ProfileIconPickerActivity extends AppCompatActivity {
                     hsv.requestChildRectangleOnScreen(v, r, false);
                 } catch (Throwable ignored) {}
                 if (mainScroll != null && sectionBox != null) {
-                    mainScroll.post(() -> {
+                    if (pendingScrollTask != null) mainScroll.removeCallbacks(pendingScrollTask);
+                    pendingScrollTask = () -> {
                         if (isFinishing() || isDestroyed()) return;
                         int targetY = isFirstSection ? 0 : Math.max(0, sectionBox.getTop() - dp(10));
                         mainScroll.smoothScrollTo(0, targetY);
-                    });
+                    };
+                    mainScroll.post(pendingScrollTask);
                 }
             }
         });
 
         box.setOnClickListener(v -> {
+            if (kidsOnly && !AvatarCatalog.isKidsSafe(avatarId)) return;
             Intent res = new Intent();
             res.putExtra(EXTRA_SELECTED_AVATAR, avatarId);
             setResult(RESULT_OK, res);

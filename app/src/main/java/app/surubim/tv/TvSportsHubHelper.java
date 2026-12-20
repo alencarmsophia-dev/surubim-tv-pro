@@ -1,5 +1,6 @@
 package app.surubim.tv;
 
+import java.lang.ref.WeakReference;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -120,7 +121,7 @@ public class TvSportsHubHelper {
     private static volatile boolean openingChannels = false;
     private static volatile long lastLaunchPlayerMs = 0L;
     private static final long LIVE_INDEX_TTL_MS = 5L * 60L * 1000L;
-    private static volatile List<IndexedLiveChannel> sLiveIndexCache = null;
+    private static volatile WeakReference<List<IndexedLiveChannel>> sLiveIndexCacheRef = null;
     private static volatile long sLiveIndexCacheAt = 0L;
 
     private static final class IndexedLiveChannel {
@@ -250,7 +251,8 @@ public class TvSportsHubHelper {
 
     private static List<IndexedLiveChannel> buildLiveIndex(Context appCtx) {
         long now = System.currentTimeMillis();
-        List<IndexedLiveChannel> cached = sLiveIndexCache;
+        WeakReference<List<IndexedLiveChannel>> ref = sLiveIndexCacheRef;
+        List<IndexedLiveChannel> cached = ref != null ? ref.get() : null;
         if (cached != null && !cached.isEmpty() && (now - sLiveIndexCacheAt) < LIVE_INDEX_TTL_MS) {
             return cached;
         }
@@ -271,7 +273,7 @@ public class TvSportsHubHelper {
             }
         } catch (Exception ignored) {}
         if (!idx.isEmpty()) {
-            sLiveIndexCache = idx;
+            sLiveIndexCacheRef = new WeakReference<>(idx);
             sLiveIndexCacheAt = now;
         }
         return idx;
@@ -1661,7 +1663,12 @@ public class TvSportsHubHelper {
             if (position < 0 || position >= items.size()) return RecyclerView.NO_ID;
             TvSportsGuideHelper.Match m = items.get(position);
             String k = (m.dateKey != null ? m.dateKey : "") + "|" + (m.home != null ? m.home : "") + "|" + (m.away != null ? m.away : "");
-            return k.hashCode();
+            long h64 = 0xcbf29ce484222325L;
+            for (int i = 0; i < k.length(); i++) {
+                h64 ^= k.charAt(i);
+                h64 *= 0x100000001b3L;
+            }
+            return h64;
         }
 
         @Override
@@ -1756,11 +1763,7 @@ public class TvSportsHubHelper {
             return false;
         });
 
-        et.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable s) {}
-        });
+
 
         dlg.setContentView(box);
         if (dlg.getWindow() != null) {
@@ -1908,7 +1911,9 @@ public class TvSportsHubHelper {
                     openingChannels = false;
                     if (act.isFinishing() || act.isDestroyed()) return;
                     if (options.isEmpty()) {
-                        parentDlg.dismiss();
+                        if (parentDlg != null && parentDlg.isShowing()) {
+                            try { parentDlg.dismiss(); } catch (Throwable ignored) {}
+                        }
                         Toast.makeText(act, "Abrindo canais Ao Vivo...", Toast.LENGTH_SHORT).show();
                         Intent i = new Intent(act, MainActivity.class);
                         i.putExtra("category_type", 0);

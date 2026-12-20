@@ -1,5 +1,6 @@
 package app.surubim.tv;
 
+import java.lang.ref.WeakReference;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
@@ -34,13 +35,13 @@ public class ProfileEditActivity extends AppCompatActivity {
 
     public static final String EXTRA_PROFILE_ID = "profile_id";
     private static final int REQ_PICK_ICON = 4192;
-    private static Runnable pendingOnSaved;
+    private static WeakReference<Runnable> pendingOnSavedRef;
 
     private static final String[] COLOR_KEYS = { "gold", "sapphire", "emerald", "ruby", "amethyst" };
 
     public static void launch(Activity from, String profileId, Runnable onSaved) {
         if (from == null || from.isFinishing() || from.isDestroyed()) return;
-        pendingOnSaved = onSaved;
+        pendingOnSavedRef = (onSaved != null) ? new WeakReference<>(onSaved) : null;
         Intent it = new Intent(from, ProfileEditActivity.class);
         it.putExtra(EXTRA_PROFILE_ID, profileId != null ? profileId : "p1");
         from.startActivity(it);
@@ -93,7 +94,7 @@ public class ProfileEditActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         if (isFinishing()) {
-            pendingOnSaved = null;
+            pendingOnSavedRef = null;
         }
     }
 
@@ -111,7 +112,11 @@ public class ProfileEditActivity extends AppCompatActivity {
         if (requestCode == REQ_PICK_ICON && resultCode == RESULT_OK && data != null) {
             String picked = data.getStringExtra(ProfileIconPickerActivity.EXTRA_SELECTED_AVATAR);
             if (picked != null && !picked.trim().isEmpty()) {
-                selectedAvatar = picked.trim();
+                String clean = picked.trim();
+                if (targetProfile != null && targetProfile.isKids && !AvatarCatalog.isKidsSafe(clean)) {
+                    clean = "orig:panda";
+                }
+                selectedAvatar = clean;
                 refreshPreview();
             }
         }
@@ -303,13 +308,13 @@ public class ProfileEditActivity extends AppCompatActivity {
                         return;
                     }
                     if (tvSyncSubtitle != null) tvSyncSubtitle.setText("Sincronizando...");
-                    CloudSyncHelper.updateProfileRemoteAsync(this, targetProfile.id, currentNameText(), targetProfile.isKids ? "kids" : selectedColor, selectedAvatar, null);
-                    v.postDelayed(() -> {
-                        if (!isFinishing() && !isDestroyed() && tvSyncSubtitle != null) {
-                            tvSyncSubtitle.setText("Sincronizado na TV e no celular");
+                    CloudSyncHelper.updateProfileRemoteAsync(this, targetProfile.id, currentNameText(), targetProfile.isKids ? "kids" : selectedColor, selectedAvatar, ok -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (tvSyncSubtitle != null) {
+                            tvSyncSubtitle.setText(ok ? "Sincronizado na TV e no celular" : "Sem conexão · salvo localmente");
                         }
-                    }, 900L);
-                    Toast.makeText(this, "Perfil sincronizado na conta", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, ok ? "Perfil sincronizado na conta" : "Sem conexão no momento · salvo nesta TV", Toast.LENGTH_SHORT).show();
+                    });
                 }
         );
         tvSyncSubtitle = (TextView) cardSync.getTag();
@@ -510,14 +515,15 @@ public class ProfileEditActivity extends AppCompatActivity {
 
         saving = true;
         final String finalColor = targetProfile.isKids ? "kids" : selectedColor;
+        if (targetProfile.isKids && !AvatarCatalog.isKidsSafe(selectedAvatar)) selectedAvatar = "orig:panda";
         ProfileManager.updateProfileLocal(this, targetProfile.id, nm, finalColor, selectedAvatar);
         AvatarCatalog.recordHistory(this, targetProfile.id, selectedAvatar);
         if (isCloudAvailable()) {
             CloudSyncHelper.updateProfileRemoteAsync(this, targetProfile.id, nm, finalColor, selectedAvatar, null);
         }
 
-        Runnable cb = pendingOnSaved;
-        pendingOnSaved = null;
+        Runnable cb = pendingOnSavedRef != null ? pendingOnSavedRef.get() : null;
+        pendingOnSavedRef = null;
         if (cb != null) {
             try { cb.run(); } catch (Throwable ignored) {}
         }

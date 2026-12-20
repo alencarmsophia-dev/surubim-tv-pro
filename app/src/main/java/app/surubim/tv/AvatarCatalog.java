@@ -114,7 +114,13 @@ public final class AvatarCatalog {
     };
     private static final AtomicInteger keyCursor = new AtomicInteger(0);
 
-    private static final ExecutorService EXEC = Executors.newFixedThreadPool(3);
+    private static final ExecutorService EXEC = Executors.newFixedThreadPool(3, r -> {
+        Thread t = new Thread(() -> {
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
+            r.run();
+        }, "surubim-avatar-bg");
+        return t;
+    });
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile LruCache<String, Bitmap> memCache;
     private static volatile LruCache<String, Bitmap> logoCache;
@@ -256,7 +262,12 @@ public final class AvatarCatalog {
 
     private static synchronized LruCache<String, Bitmap> getMemCache(Context ctx) {
         if (memCache == null) {
-            int maxKb = isLowRamDevice(ctx) ? 4096 : 10240; // 2 MB TV 1 GB | 6 MB Mobile
+            int memClass = 192;
+            try {
+                ActivityManager am = (ActivityManager) ctx.getApplicationContext().getSystemService(Context.ACTIVITY_SERVICE);
+                if (am != null) memClass = am.getMemoryClass();
+            } catch (Throwable ignored) {}
+            int maxKb = isLowRamDevice(ctx) ? 2048 : (memClass <= 192 ? 4096 : 6144);
             memCache = new LruCache<String, Bitmap>(maxKb) {
                 @Override protected int sizeOf(String key, Bitmap bmp) {
                     return Math.max(1, bmp.getByteCount() / 1024);
@@ -544,7 +555,7 @@ public final class AvatarCatalog {
             BitmapFactory.decodeResource(app.getResources(), resId, opts);
             opts.inSampleSize = calcSampleSize(opts.outWidth, opts.outHeight, target);
             opts.inJustDecodeBounds = false;
-            opts.inPreferredConfig = lowRam ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
             return BitmapFactory.decodeResource(app.getResources(), resId, opts);
         } catch (Throwable t) {
             return null;
@@ -628,6 +639,10 @@ public final class AvatarCatalog {
         if (bytes == null || bytes.length < 400) return null;
 
         BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+        opts.inSampleSize = calcSampleSize(opts.outWidth, opts.outHeight, 320);
+        opts.inJustDecodeBounds = false;
         opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
         Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
         if (bmp == null) return null;
@@ -976,7 +991,7 @@ public final class AvatarCatalog {
             int total = 0;
             while ((r = is.read(buf)) != -1) {
                 total += r;
-                if (total > 4 * 1024 * 1024) { is.close(); return null; }
+                if (total > 1024 * 1024) { is.close(); return null; }
                 bos.write(buf, 0, r);
             }
             is.close();
@@ -1022,26 +1037,29 @@ public final class AvatarCatalog {
             int y = (int) ((h - side) * topWeight);
             y = Math.max(0, Math.min(y, h - side));
 
-            Bitmap out = Bitmap.createBitmap(targetPx, targetPx,
-                    lowRam ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(out);
+            Bitmap out;
+            try {
+                out = Bitmap.createBitmap(targetPx, targetPx, Bitmap.Config.RGB_565);
+                Canvas canvas = new Canvas(out);
 
-            // Contraste sutil (+10%) para rosto mais nítido em tela OLED
-            float contrast = 1.10f;
-            float translate = (-0.5f * contrast + 0.5f) * 255f;
-            ColorMatrix cm = new ColorMatrix(new float[] {
-                    contrast, 0, 0, 0, translate,
-                    0, contrast, 0, 0, translate,
-                    0, 0, contrast, 0, translate,
-                    0, 0, 0, 1, 0
-            });
-            Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            imgPaint.setColorFilter(new ColorMatrixColorFilter(cm));
+                // Contraste sutil (+10%) para rosto mais nítido em tela OLED
+                float contrast = 1.10f;
+                float translate = (-0.5f * contrast + 0.5f) * 255f;
+                ColorMatrix cm = new ColorMatrix(new float[] {
+                        contrast, 0, 0, 0, translate,
+                        0, contrast, 0, 0, translate,
+                        0, 0, contrast, 0, translate,
+                        0, 0, 0, 1, 0
+                });
+                Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                imgPaint.setColorFilter(new ColorMatrixColorFilter(cm));
 
-            Rect src = new Rect(x, y, x + side, y + side);
-            Rect dst = new Rect(0, 0, targetPx, targetPx);
-            canvas.drawBitmap(raw, src, dst, imgPaint);
-            raw.recycle();
+                Rect src = new Rect(x, y, x + side, y + side);
+                Rect dst = new Rect(0, 0, targetPx, targetPx);
+                canvas.drawBitmap(raw, src, dst, imgPaint);
+            } finally {
+                if (!raw.isRecycled()) raw.recycle();
+            }
 
             // Vinheta radial sutil nas bordas para destacar o rosto no centro
             Paint vigPaint = new Paint(Paint.ANTI_ALIAS_FLAG);

@@ -69,7 +69,7 @@ public class ProfilePickerHelper {
     private static final String KEY_ITEMS = "items_logo_json";
     private static final String KEY_TS = "items_ts";
     private static final long SHOWCASE_TTL_MS = 12L * 60L * 60L * 1000L;
-    private static final int MAX_IMG_BYTES = 6 * 1024 * 1024;
+    private static final int MAX_IMG_BYTES = 2 * 1024 * 1024;
     private static final String[] TMDB_KEYS = {
             "1924847c6443ccece618e3d11fd1157c",
             "2e4bd757fb3c9abfc765e99a37fd8cec",
@@ -187,8 +187,7 @@ public class ProfilePickerHelper {
                 loadedBmp = null;
                 return;
             }
-            Bitmap cached = AvatarCatalog.getLocalBitmapSync(getContext(), avatarId);
-            if (cached == null) cached = AvatarCatalog.getCachedBitmap(avatarId);
+            Bitmap cached = AvatarCatalog.getCachedBitmap(avatarId);
             if (cached != null && !cached.isRecycled()) {
                 loadedBmp = cached;
                 return;
@@ -894,7 +893,9 @@ public class ProfilePickerHelper {
             curIdx[0] = (curIdx[0] + 1) % items.size();
 
             AppExecutors.io(() -> {
+                if (!alive[0]) return;
                 final Bitmap bgBmp = downloadBitmap(nextItem.backdropUrl, Bitmap.Config.RGB_565);
+                if (!alive[0]) return;
                 final Bitmap logoBmp = (bgBmp != null && nextItem.logoUrl != null && !nextItem.logoUrl.isEmpty())
                         ? downloadBitmap(nextItem.logoUrl, Bitmap.Config.ARGB_8888) : null;
                 slideHandler.post(() -> {
@@ -1011,7 +1012,7 @@ public class ProfilePickerHelper {
                     boolean isFirstAccess = !stateSp.getBoolean("has_completed_first_load", false);
                     if (isFirstAccess) {
                         stateSp.edit().putBoolean("has_completed_first_load", true).apply();
-                        dlg.dismiss();
+                        try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
                         showSwitchOverlayAndRun(act, pr, onSelected, isStartup);
                         return;
                     }
@@ -1080,6 +1081,7 @@ public class ProfilePickerHelper {
                                     ProfileManager.switchToProfile(act, pr.id, onSelected);
                                 }
                                 flyAvatar.postDelayed(() -> {
+                                    if (act.isFinishing() || act.isDestroyed()) return;
                                     spinner.animate().alpha(0f).setDuration(180L).withEndAction(spinner::stopSpin).start();
                                     flyAvatar.animate()
                                             .scaleX(1.70f)
@@ -1211,6 +1213,9 @@ public class ProfilePickerHelper {
             if (activeFadeOut[0] != null) { activeFadeOut[0].cancel(); activeFadeOut[0] = null; }
             imgA.animate().cancel();
             imgB.animate().cancel();
+            imgA.setImageDrawable(null);
+            imgB.setImageDrawable(null);
+            ivTitleLogo.setImageDrawable(null);
             spotBox.animate().cancel();
             for (android.animation.ValueAnimator va : allAuraPulses) {
                 try { va.cancel(); } catch (Exception ignored) {}

@@ -1,5 +1,6 @@
 package app.surubim.tv;
 
+import java.net.URLEncoder;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,11 +22,33 @@ public class CloudSyncHelper {
         void onRemoteCast(JSONObject cmd);
     }
 
-    private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
+    private static final int MAX_RESP_BYTES = 2 * 1024 * 1024;
+    private static final ExecutorService EXEC = Executors.newFixedThreadPool(3, r -> {
+        Thread t = new Thread(r, "surubim-cloud-sync");
+        t.setPriority(Thread.MIN_PRIORITY + 1);
+        return t;
+    });
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static long lastPushMs = 0L;
-    private static long lastPullMs = 0L;
+    private static volatile long lastPushMs = 0L;
+    private static volatile long lastPullMs = 0L;
     private static volatile boolean hasPulledOnce = false;
+
+    private static String readBounded(java.io.InputStream is) throws Exception {
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream(4096);
+        byte[] buf = new byte[4096];
+        int n, total = 0;
+        while ((n = is.read(buf)) > 0) {
+            if (total + n > MAX_RESP_BYTES) throw new java.io.IOException("Resposta acima do limite");
+            baos.write(buf, 0, n);
+            total += n;
+        }
+        return baos.toString("UTF-8");
+    }
+
+    private static String encPid(String pid) {
+        if (pid == null || pid.isEmpty()) return "";
+        try { return URLEncoder.encode(pid, "UTF-8"); } catch (Exception e) { return pid; }
+    }
 
     public static void pullAsync(final Context ctx) {
         pullAsync(ctx, null);
@@ -39,7 +62,6 @@ public class CloudSyncHelper {
     public static void pullAsync(final Context ctx, final Runnable onUpdated) {
         final long now = System.currentTimeMillis();
         if (hasPulledOnce && now - lastPullMs < 20000L) return;
-        lastPullMs = now;
         final Context app = ctx.getApplicationContext();
         final String tok = ApiClient.prefs(app).getString("token", "");
         if (tok.isEmpty()) return;
@@ -47,18 +69,17 @@ public class CloudSyncHelper {
         EXEC.execute(() -> {
             HttpURLConnection c = null;
             try {
-                String urlStr = ApiClient.SITE + "/api/sync" + (pid.isEmpty() ? "" : ("?profile_id=" + pid));
+                String urlStr = ApiClient.SITE + "/api/sync" + (pid.isEmpty() ? "" : ("?profile_id=" + encPid(pid)));
                 c = (HttpURLConnection) new URL(urlStr).openConnection();
                 c.setRequestMethod("GET");
                 c.setConnectTimeout(7000);
                 c.setReadTimeout(8000);
                 c.setRequestProperty("Authorization", "Bearer " + tok);
                 if (c.getResponseCode() != 200) return;
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line; while ((line = br.readLine()) != null) sb.append(line);
-                }
-                JSONObject j = new JSONObject(sb.toString());
+                String raw;
+                try (java.io.InputStream is = c.getInputStream()) { raw = readBounded(is); }
+                lastPullMs = System.currentTimeMillis();
+                JSONObject j = new JSONObject(raw);
                 JSONArray profs = j.optJSONArray("profiles");
                 boolean hadDual = ProfileManager.hasDualProfiles(app);
                 if (j.has("profiles")) {
@@ -90,7 +111,6 @@ public class CloudSyncHelper {
     private static void pushInternal(final Context ctx, final boolean force) {
         final long now = System.currentTimeMillis();
         if (!force && now - lastPushMs < 6000L) return;
-        lastPushMs = now;
         final Context app = ctx.getApplicationContext();
         final String tok = ApiClient.prefs(app).getString("token", "");
         if (tok.isEmpty()) return;
@@ -110,9 +130,10 @@ public class CloudSyncHelper {
                 c.setRequestProperty("Authorization", "Bearer " + tok);
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
-                c.getResponseCode();
+                int code = c.getResponseCode();
+                if (code >= 200 && code < 300) lastPushMs = System.currentTimeMillis();
             } catch (Exception ignored) {
-            } finally { if (c != null) c.disconnect(); }
+            } finally { if (c != null) try { c.disconnect(); } catch (Exception ignored) {} }
         });
     }
 
@@ -122,7 +143,7 @@ public class CloudSyncHelper {
     }
 
 
-    private static long lastStatusMs = 0L;
+    private static volatile long lastStatusMs = 0L;
     public static void reportTvStatusAsync(final Context ctx, final boolean playing, final boolean paused,
                                            final String title, final long posMs, final long durMs, final int type, final boolean force) {
         long now = System.currentTimeMillis();
@@ -161,12 +182,14 @@ public class CloudSyncHelper {
     }
 
     public static void fetchTvCodeAsync(final Context ctx, final boolean renew, final TvCodeCallback cb) {
+        if (ctx == null) { if (cb != null) MAIN.post(() -> cb.onCode("")); return; }
+        final Context app = ctx.getApplicationContext();
         EXEC.execute(() -> {
             HttpURLConnection c = null;
             try {
-                String tok = ApiClient.prefs(ctx).getString("token", "");
+                String tok = ApiClient.prefs(app).getString("token", "");
                 if (tok == null || tok.isEmpty()) {
-                    new Handler(Looper.getMainLooper()).post(() -> cb.onCode(""));
+                    if (cb != null) MAIN.post(() -> cb.onCode(""));
                     return;
                 }
                 if (renew) {
@@ -190,19 +213,16 @@ public class CloudSyncHelper {
                 }
                 int codeHttp = c.getResponseCode();
                 if (codeHttp >= 200 && codeHttp < 300) {
-                    java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-                    try (java.io.InputStream is = c.getInputStream()) {
-                        byte[] buf = new byte[2048]; int n;
-                        while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
-                    }
-                    JSONObject j = new JSONObject(baos.toString("UTF-8"));
+                    String raw;
+                    try (java.io.InputStream is = c.getInputStream()) { raw = readBounded(is); }
+                    JSONObject j = new JSONObject(raw);
                     final String tvCode = j.optString("tv_code", "");
-                    new Handler(Looper.getMainLooper()).post(() -> cb.onCode(tvCode));
+                    if (cb != null) MAIN.post(() -> cb.onCode(tvCode));
                 } else {
-                    new Handler(Looper.getMainLooper()).post(() -> cb.onCode(""));
+                    if (cb != null) MAIN.post(() -> cb.onCode(""));
                 }
             } catch (Exception e) {
-                new Handler(Looper.getMainLooper()).post(() -> cb.onCode(""));
+                if (cb != null) MAIN.post(() -> cb.onCode(""));
             } finally {
                 if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
             }
@@ -252,13 +272,13 @@ public class CloudSyncHelper {
 
     public static void updateProfileRemoteAsync(final Context ctx, final String profileId, final String name, final String color, final String avatar, final ProfileSyncCallback cb) {
         if (ctx == null) {
-            if (cb != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> cb.onDone(false));
+            if (cb != null) MAIN.post(() -> cb.onDone(false));
             return;
         }
         final Context app = ctx.getApplicationContext();
         final String tok = ApiClient.prefs(app).getString("token", "");
         if (tok.isEmpty()) {
-            if (cb != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> cb.onDone(false));
+            if (cb != null) MAIN.post(() -> cb.onDone(false));
             return;
         }
         EXEC.execute(() -> {
@@ -287,7 +307,7 @@ public class CloudSyncHelper {
             finally { if (c != null) try { c.disconnect(); } catch (Exception ignored) {} }
             final boolean finalOk = ok;
             if (cb != null) {
-                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> cb.onDone(finalOk));
+                MAIN.post(() -> cb.onDone(finalOk));
             }
         });
     }
@@ -315,7 +335,7 @@ public class CloudSyncHelper {
                 try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
                 c.getResponseCode();
             } catch (Exception ignored) {
-            } finally { if (c != null) c.disconnect(); }
+            } finally { if (c != null) try { c.disconnect(); } catch (Exception ignored) {} }
         });
     }
 
@@ -327,18 +347,16 @@ public class CloudSyncHelper {
         EXEC.execute(() -> {
             HttpURLConnection c = null;
             try {
-                String urlStr = ApiClient.SITE + "/api/sync" + (targetPid != null && !targetPid.isEmpty() ? ("?profile_id=" + targetPid) : "");
+                String urlStr = ApiClient.SITE + "/api/sync" + (targetPid != null && !targetPid.isEmpty() ? ("?profile_id=" + encPid(targetPid)) : "");
                 c = (HttpURLConnection) new URL(urlStr).openConnection();
                 c.setRequestMethod("GET");
                 c.setConnectTimeout(7000);
                 c.setReadTimeout(8000);
                 c.setRequestProperty("Authorization", "Bearer " + tok);
                 if (c.getResponseCode() != 200) return;
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line; while ((line = br.readLine()) != null) sb.append(line);
-                }
-                JSONObject j = new JSONObject(sb.toString());
+                String raw;
+                try (java.io.InputStream is = c.getInputStream()) { raw = readBounded(is); }
+                JSONObject j = new JSONObject(raw);
                 JSONArray profs = j.optJSONArray("profiles");
                 if (profs != null && profs.length() >= 2) {
                     ProfileManager.saveProfilesFromJson(app, profs);

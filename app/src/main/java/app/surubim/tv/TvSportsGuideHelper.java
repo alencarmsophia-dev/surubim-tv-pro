@@ -1,5 +1,7 @@
 package app.surubim.tv;
 
+import java.util.concurrent.atomic.AtomicInteger;
+import java.io.ByteArrayOutputStream;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
@@ -330,27 +332,20 @@ public class TvSportsGuideHelper {
                 }
             }
 
-            // 2. Busca direta na ESPN publica (dias +1 a +6, zero custo no Vercel)
+            // 2. Busca direta na ESPN publica (dias +1 a +6, zero custo no Vercel, sem bloquear pool de IO)
             if (result == null) {
                 List<DaySlot> slots = build7DaySlots();
-                final List<Match> gathered = Collections.synchronizedList(new ArrayList<>());
-                final CountDownLatch latch = new CountDownLatch(6);
+                final List<Match> gathered = new ArrayList<>();
+                final long deadlineMs = System.currentTimeMillis() + 14000L;
                 for (int i = 1; i <= 6; i++) {
+                    if (System.currentTimeMillis() > deadlineMs) break;
                     final DaySlot slot = slots.get(i);
-                    AppExecutors.io(() -> {
-                        try {
-                            gathered.addAll(fetchEspnDay("soccer/all", slot, "futebol"));
-                            gathered.addAll(fetchEspnDay("basketball/nba", slot, "basquete"));
-                            gathered.addAll(fetchEspnDay("mma/ufc", slot, "lutas"));
-                        } catch (Exception ignored) {
-                        } finally {
-                            latch.countDown();
-                        }
-                    });
+                    try {
+                        gathered.addAll(fetchEspnDay("soccer/all", slot, "futebol"));
+                        gathered.addAll(fetchEspnDay("basketball/nba", slot, "basquete"));
+                        gathered.addAll(fetchEspnDay("mma/ufc", slot, "lutas"));
+                    } catch (Exception ignored) {}
                 }
-                try {
-                    latch.await(11, TimeUnit.SECONDS);
-                } catch (InterruptedException ignored) {}
 
                 // Deduplica e ordena por data + horario
                 Map<String, Match> dedup = new LinkedHashMap<>();
@@ -868,10 +863,16 @@ public class TvSportsGuideHelper {
         try {
             File f = new File(ctx.getCacheDir(), name);
             if (!f.exists() || f.length() == 0) return null;
-            byte[] buf = new byte[(int) Math.min(f.length(), 1024 * 1024)];
             try (FileInputStream fis = new FileInputStream(f)) {
-                int r = fis.read(buf);
-                if (r > 0) return new String(buf, 0, r, StandardCharsets.UTF_8);
+                ByteArrayOutputStream bos = new ByteArrayOutputStream((int) Math.min(f.length(), 256 * 1024));
+                byte[] chunk = new byte[8192];
+                int n, total = 0;
+                while ((n = fis.read(chunk)) != -1) {
+                    if (total + n > 1024 * 1024) break;
+                    bos.write(chunk, 0, n);
+                    total += n;
+                }
+                if (total > 0) return bos.toString("UTF-8");
             }
         } catch (Exception ignored) {}
         return null;

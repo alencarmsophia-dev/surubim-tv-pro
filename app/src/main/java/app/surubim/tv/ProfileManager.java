@@ -63,7 +63,10 @@ public class ProfileManager {
     public static void saveProfilesFromJson(Context ctx, JSONArray arr) {
         SharedPreferences sp = ApiClient.prefs(ctx);
         if (arr == null || arr.length() < 2) {
-            sp.edit().remove("dual_profiles_json").remove("active_profile_id").remove("prof_avatar_p2").apply();
+            sp.edit().remove("dual_profiles_json").remove("active_profile_id")
+                    .remove("prof_avatar_p2").remove("prof_snap_p2").remove("prof_live_p2").apply();
+            cachedProfilesRaw = null;
+            cachedProfilesBase = null;
             return;
         }
         SharedPreferences.Editor ed = sp.edit().putString("dual_profiles_json", arr.toString());
@@ -94,26 +97,47 @@ public class ProfileManager {
         ed.apply();
     }
 
+    private static volatile String cachedProfilesRaw = null;
+    private static volatile List<Profile> cachedProfilesBase = null;
+
     public static List<Profile> getProfiles(Context ctx) {
         List<Profile> out = new ArrayList<>();
         try {
             String raw = ApiClient.prefs(ctx).getString("dual_profiles_json", "");
             if (raw == null || !raw.startsWith("[")) return out;
-            JSONArray arr = new JSONArray(raw);
-            for (int i = 0; i < arr.length() && i < 2; i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                Profile p = new Profile();
-                p.id = o.optString("id", i == 0 ? "p1" : "p2");
-                p.name = o.optString("name", "Perfil " + (i + 1));
-                p.color = o.optString("color", i == 0 ? "gold" : "sapphire");
-                p.user = o.optString("u", "");
-                p.pass = o.optString("p", "");
-                p.isBase = o.optBoolean("is_base", i == 0);
-                p.isKids = o.optBoolean("is_kids", false);
-                if (p.isKids) p.color = "kids";
-                p.avatar = getAvatarId(ctx, p.id);
-if (!p.user.isEmpty() && !p.pass.isEmpty()) out.add(p);
+            List<Profile> base = (raw.equals(cachedProfilesRaw)) ? cachedProfilesBase : null;
+            if (base == null) {
+                List<Profile> parsed = new ArrayList<>(2);
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length() && i < 2; i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    Profile p = new Profile();
+                    p.id = o.optString("id", i == 0 ? "p1" : "p2");
+                    p.name = o.optString("name", "Perfil " + (i + 1));
+                    p.color = o.optString("color", i == 0 ? "gold" : "sapphire");
+                    p.user = o.optString("u", "");
+                    p.pass = o.optString("p", "");
+                    p.isBase = o.optBoolean("is_base", i == 0);
+                    p.isKids = o.optBoolean("is_kids", false);
+                    if (p.isKids) p.color = "kids";
+                    if (!p.user.isEmpty() && !p.pass.isEmpty()) parsed.add(p);
+                }
+                cachedProfilesRaw = raw;
+                cachedProfilesBase = parsed;
+                base = parsed;
+            }
+            for (Profile src : base) {
+                Profile copy = new Profile();
+                copy.id = src.id;
+                copy.name = src.name;
+                copy.color = src.color;
+                copy.user = src.user;
+                copy.pass = src.pass;
+                copy.isBase = src.isBase;
+                copy.isKids = src.isKids;
+                copy.avatar = getAvatarId(ctx, src.id);
+                out.add(copy);
             }
         } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
         return out;
@@ -190,10 +214,17 @@ if (!p.user.isEmpty() && !p.pass.isEmpty()) out.add(p);
     }
 
     public static void updateProfileLocal(Context ctx, String profileId, String newName, String newColor, String newAvatar) {
-        if (newAvatar != null && !newAvatar.trim().isEmpty()) {
-            setAvatarId(ctx, profileId, newAvatar.trim());
-        }
         List<Profile> list = getProfiles(ctx);
+        boolean targetIsKids = false;
+        for (Profile pr : list) {
+            if (pr.id != null && pr.id.equals(profileId)) { targetIsKids = pr.isKids; break; }
+        }
+        if (newAvatar != null && !newAvatar.trim().isEmpty()) {
+            String avClean = newAvatar.trim();
+            if (!targetIsKids || AvatarCatalog.isKidsSafe(avClean)) {
+                setAvatarId(ctx, profileId, avClean);
+            }
+        }
         if (list.size() < 2) {
             SharedPreferences.Editor ed = ApiClient.prefs(ctx).edit();
             if (newName != null && !newName.trim().isEmpty()) ed.putString("single_profile_name", newName.trim());
@@ -260,9 +291,12 @@ if (!p.user.isEmpty() && !p.pass.isEmpty()) out.add(p);
                 String savedLive = sp.getString("prof_live_" + targetPid, "");
                 if (!savedLive.isEmpty() && savedLive.startsWith("[")) {
                     CatalogDb.get(ctx).replaceLiveRecentJson(new JSONArray(savedLive));
+                } else {
+                    CatalogDb.get(ctx).replaceLiveRecentJson(new JSONArray());
                 }
             } catch (Exception ignored) {
                 CatalogDb.get(ctx).replaceSyncJson(null);
+                try { CatalogDb.get(ctx).replaceLiveRecentJson(new JSONArray()); } catch (Exception ignored2) {}
             }
         }
 

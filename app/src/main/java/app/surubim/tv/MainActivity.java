@@ -1,5 +1,6 @@
 package app.surubim.tv;
 
+import android.util.LruCache;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -113,6 +114,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         searchHandler.removeCallbacksAndMessages(null);
+        try { dbExec.shutdownNow(); } catch (Throwable ignored) {}
     }
 
     private String categoryLabel() {
@@ -142,13 +144,13 @@ public class MainActivity extends AppCompatActivity {
         btnBack.setScaleType(ImageView.ScaleType.CENTER);
         btnBack.setFocusable(true);
         if (Build.VERSION.SDK_INT >= 26) btnBack.setDefaultFocusHighlightEnabled(false);
+        final GradientDrawable backBg = new GradientDrawable();
+        backBg.setCornerRadius(dp(99));
+        btnBack.setBackground(backBg);
         final Runnable paintBack = () -> {
             boolean f = btnBack.hasFocus();
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(99));
-            g.setColor(Color.parseColor(f ? "#38FFFFFF" : "#16FFFFFF"));
-            g.setStroke(dp(1), Color.parseColor(f ? "#F1F5F9" : "#26FFFFFF"));
-            btnBack.setBackground(g);
+            backBg.setColor(f ? 0x38FFFFFF : 0x16FFFFFF);
+            backBg.setStroke(dp(1), f ? 0xFFF1F5F9 : 0x26FFFFFF);
         };
         paintBack.run();
         btnBack.setOnFocusChangeListener((v, has) -> paintBack.run());
@@ -613,6 +615,7 @@ public class MainActivity extends AppCompatActivity {
                 ApiClient.ApiResult res = ApiClient.getSignedUrls(this, tok);
                 if (res.code == 401 || res.code == 403) {
                     runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         Toast.makeText(this, res.error != null ? res.error : "Acesso encerrado.", Toast.LENGTH_LONG).show();
                         finish();
                     });
@@ -627,6 +630,7 @@ public class MainActivity extends AppCompatActivity {
                         categoryType,
                         cat.optLong("size", 0),
                         (n, pct) -> runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
                             int pShow = Math.max(8, pct);
                             pbSync.setProgress(pShow);
                             if (tvSyncPct != null) tvSyncPct.setText(pShow + "%");
@@ -635,6 +639,7 @@ public class MainActivity extends AppCompatActivity {
                 sp.edit().putBoolean("loaded_" + categoryType, true)
                         .putInt("version", res.json.optInt("version", sp.getInt("version", 1))).apply();
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     syncBox.setVisibility(View.GONE);
                     searchControlsBox.setVisibility(View.VISIBLE);
                     bodySplit.setVisibility(View.VISIBLE);
@@ -643,6 +648,7 @@ public class MainActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     syncBox.setVisibility(View.GONE);
                     searchControlsBox.setVisibility(View.VISIBLE);
                     bodySplit.setVisibility(View.VISIBLE);
@@ -658,6 +664,7 @@ public class MainActivity extends AppCompatActivity {
                 if (!isFinishing() && !isDestroyed() && gridAdapter != null) gridAdapter.notifyDataSetChanged();
             });
         }
+        final int gen = loadGen.incrementAndGet();
         final boolean hideAdult = ApiClient.prefs(this).getBoolean("pref_hide_adult", false);
         loadingPage = true;
         AppExecutors.io(() -> {
@@ -691,7 +698,7 @@ public class MainActivity extends AppCompatActivity {
             }
             runOnUiThread(() -> {
                 loadingPage = false;
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen.get()) return;
                 tvCount.setVisibility(View.GONE);
                 groups.clear();
                 groups.addAll(built);
@@ -855,7 +862,7 @@ public class MainActivity extends AppCompatActivity {
             final boolean wantTmdb = (categoryType != 0) && (q.length() >= 3) && found.isEmpty();
 
             runOnUiThread(() -> {
-                if (seq != searchSeq.get()) return;
+                if (isFinishing() || isDestroyed() || seq != searchSeq.get()) return;
                 items.clear();
                 items.addAll(found);
                 hasMore = false;
@@ -891,7 +898,7 @@ public class MainActivity extends AppCompatActivity {
                     final boolean added = found2.size() > found.size();
                     final String aliasLabel = aliases.get(0);
                     runOnUiThread(() -> {
-                        if (seq != searchSeq.get()) return;
+                        if (isFinishing() || isDestroyed() || seq != searchSeq.get()) return;
                         items.clear();
                         items.addAll(found2);
                         hasMore = false;
@@ -911,7 +918,7 @@ public class MainActivity extends AppCompatActivity {
                     });
                 } else if (found.isEmpty()) {
                     runOnUiThread(() -> {
-                        if (seq != searchSeq.get()) return;
+                        if (isFinishing() || isDestroyed() || seq != searchSeq.get()) return;
                         if (tvCount != null) { tvCount.setText("Nenhum resultado"); tvCount.setVisibility(View.VISIBLE); }
                         if (focusResults) {
                             Toast.makeText(this, "Nenhum resultado para \"" + q + "\".", Toast.LENGTH_SHORT).show();
@@ -989,26 +996,70 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private static final Typeface TF_GRP_BOLD = Typeface.create("sans-serif-medium", Typeface.BOLD);
+    private static final Typeface TF_GRP_NORM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+
     private class GroupAdapter extends RecyclerView.Adapter<GroupAdapter.VH> {
         class VH extends RecyclerView.ViewHolder {
             final TextView tv;
-            VH(TextView t) { super(t); tv = t; }
+            final GradientDrawable bg;
+            String boundGroup;
+            boolean boundSel;
+            VH(TextView t, GradientDrawable gd) {
+                super(t);
+                tv = t;
+                bg = gd;
+                tv.setOnFocusChangeListener((v, has) -> paintState(has));
+                tv.setOnClickListener(v -> {
+                    String g = boundGroup;
+                    if (g == null) return;
+                    int oldIdx = groups.indexOf(currentGroup);
+                    int newIdx = getBindingAdapterPosition();
+                    currentGroup = g;
+                    activeSearchQuery = "";
+                    searchSeq.incrementAndGet();
+                    suppressWatcher = true;
+                    etSearch.setText("");
+                    suppressWatcher = false;
+                    if (oldIdx >= 0 && oldIdx != newIdx) notifyItemChanged(oldIdx);
+                    if (newIdx >= 0) notifyItemChanged(newIdx);
+                    v.requestFocus();
+                    loadCurrentSelection();
+                });
+            }
+            void paintState(boolean f) {
+                if (f) {
+                    bg.setColor(0xFFFFFFFF);
+                    bg.setStroke(0, 0);
+                    tv.setTextColor(0xFF05070C);
+                } else if (boundSel) {
+                    bg.setColor(0x24FFFFFF);
+                    bg.setStroke(dp(1), 0x66FFFFFF);
+                    tv.setTextColor(0xFFFFFFFF);
+                } else {
+                    bg.setColor(0xFF0F1522);
+                    bg.setStroke(0, 0);
+                    tv.setTextColor(0xFFB8C4D4);
+                }
+            }
         }
         @NonNull @Override
         public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
             TextView tv = new TextView(p.getContext());
-            tv.setTextColor(Color.parseColor("#DCE2EE"));
+            tv.setTextColor(0xFFDCE2EE);
             tv.setTextSize(13);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setPadding(dp(14), dp(10), dp(12), dp(10));
-            tv.setBackgroundResource(R.drawable.bg_nav);
+            GradientDrawable gd = new GradientDrawable();
+            gd.setCornerRadius(dp(10));
+            tv.setBackground(gd);
             tv.setFocusable(true);
             if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(4);
             tv.setLayoutParams(lp);
-            return new VH(tv);
+            return new VH(tv, gd);
         }
         @Override
         public void onBindViewHolder(@NonNull VH h, int pos) {
@@ -1017,66 +1068,46 @@ public class MainActivity extends AppCompatActivity {
                     : SPECIAL_RECENT.equals(g) ? "Recentes"
                     : SPECIAL_CONT.equals(g) ? "Continuar assistindo"
                     : cleanGroupLabel(g);
+            h.boundGroup = g;
+            h.boundSel = g.equals(currentGroup) && activeSearchQuery.isEmpty();
             h.tv.setText(label);
-            final boolean sel = g.equals(currentGroup) && activeSearchQuery.isEmpty();
-            h.tv.setSelected(sel);
-            h.tv.setTypeface(Typeface.create("sans-serif-medium", (SPECIAL_FAV.equals(g) || SPECIAL_RECENT.equals(g) || SPECIAL_CONT.equals(g) || sel) ? Typeface.BOLD : Typeface.NORMAL));
-            final Runnable paintGrp = () -> {
-                boolean f = h.tv.hasFocus();
-                GradientDrawable gd = new GradientDrawable();
-                gd.setCornerRadius(dp(10));
-                if (f) {
-                    gd.setColor(Color.parseColor("#FFFFFF"));
-                    h.tv.setTextColor(Color.parseColor("#05070C"));
-                } else if (sel) {
-                    gd.setColor(Color.parseColor("#24FFFFFF"));
-                    gd.setStroke(dp(1), Color.parseColor("#66FFFFFF"));
-                    h.tv.setTextColor(Color.parseColor("#FFFFFF"));
-                } else {
-                    gd.setColor(Color.parseColor("#0F1522"));
-                    h.tv.setTextColor(Color.parseColor("#B8C4D4"));
-                }
-                h.tv.setBackground(gd);
-            };
-            paintGrp.run();
-            h.tv.setOnFocusChangeListener((v, has) -> paintGrp.run());
-            h.tv.setOnClickListener(v -> {
-                int oldIdx = groups.indexOf(currentGroup);
-                int newIdx = h.getBindingAdapterPosition();
-                currentGroup = g;
-                activeSearchQuery = "";
-                searchSeq.incrementAndGet();
-                suppressWatcher = true;
-                etSearch.setText("");
-                suppressWatcher = false;
-                if (oldIdx >= 0 && oldIdx != newIdx) notifyItemChanged(oldIdx);
-                if (newIdx >= 0) notifyItemChanged(newIdx);
-                v.requestFocus();
-                loadCurrentSelection();
-            });
+            h.tv.setSelected(h.boundSel);
+            h.tv.setTypeface((SPECIAL_FAV.equals(g) || SPECIAL_RECENT.equals(g) || SPECIAL_CONT.equals(g) || h.boundSel) ? TF_GRP_BOLD : TF_GRP_NORM);
+            h.paintState(h.tv.hasFocus());
         }
         @Override public int getItemCount() { return groups.size(); }
     }
 
+    private static final LruCache<String, String> LIVE_QUAL_CACHE = new LruCache<>(512);
+    private static final LruCache<String, String> LIVE_TITLE_CACHE = new LruCache<>(512);
+
     private static String extractLiveQuality(String rawName) {
         if (rawName == null) return "";
+        String cached = LIVE_QUAL_CACHE.get(rawName);
+        if (cached != null) return cached;
         String up = rawName.toUpperCase(Locale.ROOT);
-        if (up.contains("4K") || up.contains("UHD")) return "4K";
-        if (up.contains("FHD") || up.contains("1080P") || up.contains("FULL HD")) return "FHD";
-        if (up.contains("H265") || up.contains("HEVC")) return "H265";
-        if (RE_LIVE_HD.matcher(up).find() || up.contains("720P")) return "HD";
-        if (RE_LIVE_SD.matcher(up).find()) return "SD";
-        return "";
+        String res = "";
+        if (up.contains("4K") || up.contains("UHD")) res = "4K";
+        else if (up.contains("FHD") || up.contains("1080P") || up.contains("FULL HD")) res = "FHD";
+        else if (up.contains("H265") || up.contains("HEVC")) res = "H265";
+        else if (RE_LIVE_HD.matcher(up).find() || up.contains("720P")) res = "HD";
+        else if (RE_LIVE_SD.matcher(up).find()) res = "SD";
+        LIVE_QUAL_CACHE.put(rawName, res);
+        return res;
     }
 
     private static String cleanLiveTitle(String rawName) {
         if (rawName == null) return "";
+        String cached = LIVE_TITLE_CACHE.get(rawName);
+        if (cached != null) return cached;
         String cleaned = RE_LIVE_CLEAN_TAG.matcher(rawName).replaceAll(" ");
         cleaned = RE_LIVE_SPACES.matcher(cleaned).replaceAll(" ").trim();
         while (cleaned.endsWith("-") || cleaned.endsWith("|") || cleaned.endsWith(":")) {
             cleaned = cleaned.substring(0, cleaned.length() - 1).trim();
         }
-        return cleaned.isEmpty() ? rawName.trim() : cleaned;
+        String res = cleaned.isEmpty() ? rawName.trim() : cleaned;
+        LIVE_TITLE_CACHE.put(rawName, res);
+        return res;
     }
 
     private void updateLiveContextBar(CatalogDb.Item it) {

@@ -22,7 +22,7 @@ android {
         minSdk 21
         targetSdk 34
         versionCode = runNumber + 100
-        versionName isBeta ? "1.11.15-beta" : "1.11.15"
+        versionName isBeta ? "1.11.16-beta" : "1.11.16"
         manifestPlaceholders = [appLabel: isBeta ? "Surubim Beta" : "Surubim TV Pro"]
     }
 

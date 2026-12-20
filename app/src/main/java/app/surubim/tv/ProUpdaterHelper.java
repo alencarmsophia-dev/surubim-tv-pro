@@ -1,5 +1,8 @@
 package app.surubim.tv;
 
+import android.content.Context;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.lang.ref.WeakReference;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.widget.Toast;
@@ -70,6 +73,7 @@ public class ProUpdaterHelper {
     }
     private static final Pattern NAME_BUILD_RE = Pattern.compile("build\\s+(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern TAG_BUILD_RE = Pattern.compile("-b(\\d+)$");
+    private static final AtomicBoolean CHECKING = new AtomicBoolean(false);
 
     public static void checkAuto(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
@@ -119,9 +123,13 @@ public class ProUpdaterHelper {
     }
 
     private static void fetchLatest(final Activity act, final boolean manual) {
-        final SharedPreferences sp = ApiClient.prefs(act);
+        if (!manual && !CHECKING.compareAndSet(false, true)) return;
+        if (manual) CHECKING.set(true);
+        final Context appCtx = act.getApplicationContext();
+        final WeakReference<Activity> actRef = new WeakReference<>(act);
+        final SharedPreferences sp = ApiClient.prefs(appCtx);
         final long now = System.currentTimeMillis();
-        final boolean beta = isBetaApp(act);
+        final boolean beta = isBetaApp(appCtx);
         final String apiUrl = beta ? RELEASES_API_BETA : RELEASES_API_PROD;
         final String htmlUrl = beta ? RELEASES_HTML_BETA : RELEASES_HTML_PROD;
         final String fallbackUrl = beta ? FALLBACK_APK_BETA : FALLBACK_APK_PROD;
@@ -155,11 +163,12 @@ public class ProUpdaterHelper {
                     c.setRequestProperty("User-Agent", "SurubimTVPro");
                     lastHttp = c.getResponseCode();
                     if (lastHttp != 200) {
-                        if (lastHttp == 429 || (lastHttp >= 500 && lastHttp < 600)) {
+                        if (lastHttp == 403 || lastHttp == 429 || (lastHttp >= 500 && lastHttp < 600)) {
                             sp.edit().putLong("pro_upd_last", now).apply();
                         }
                         final int codeShow = lastHttp;
-                        if (manual) runOnUiSafe(act, () -> Toast.makeText(act, "Não foi possível verificar agora (HTTP " + codeShow + ").", Toast.LENGTH_SHORT).show());
+                        Activity a = actRef.get();
+                        if (manual && a != null) runOnUiSafe(a, () -> Toast.makeText(a, "Não foi possível verificar agora (HTTP " + codeShow + ").", Toast.LENGTH_SHORT).show());
                         return;
                     }
                     StringBuilder sb = new StringBuilder(16384);
@@ -198,11 +207,12 @@ public class ProUpdaterHelper {
                 }
 
                 if (remoteCode <= 0L) {
-                    if (manual) runOnUiSafe(act, () -> Toast.makeText(act, "Nenhuma atualização publicada ainda.", Toast.LENGTH_SHORT).show());
+                    Activity a0 = actRef.get();
+                    if (manual && a0 != null) runOnUiSafe(a0, () -> Toast.makeText(a0, "Nenhuma atualização publicada ainda.", Toast.LENGTH_SHORT).show());
                     return;
                 }
                 sp.edit().putLong("pro_upd_last", now).apply();
-                long localCode = AppUpdater.installedVersionCode(act);
+                long localCode = AppUpdater.installedVersionCode(appCtx);
                 boolean snoozed = !manual && sp.getLong("pro_upd_skip", 0L) == remoteCode && now < sp.getLong("pro_upd_until", 0L);
 
                 final long fCode = remoteCode;
@@ -210,15 +220,19 @@ public class ProUpdaterHelper {
                 final String fUrl = apkUrl;
                 final String fNotes = summarizeReleaseBody(body);
 
-                if (remoteCode > localCode && !snoozed) {
-                    runOnUiSafe(act, () -> showUpdateDialog(act, fCode, fName, fUrl, fNotes));
-                } else if (manual) {
+                Activity a = actRef.get();
+                if (remoteCode > localCode && !snoozed && a != null) {
+                    runOnUiSafe(a, () -> showUpdateDialog(a, fCode, fName, fUrl, fNotes));
+                } else if (manual && a != null) {
                     final String appNm = beta ? "Surubim TV Pro Beta" : "Surubim TV Pro";
-                    runOnUiSafe(act, () -> Toast.makeText(act, appNm + " já está na última versão (" + fName + ").", Toast.LENGTH_LONG).show());
+                    runOnUiSafe(a, () -> Toast.makeText(a, appNm + " já está na última versão (" + fName + ").", Toast.LENGTH_LONG).show());
                 }
             } catch (Exception e) {
-                if (manual) runOnUiSafe(act, () -> Toast.makeText(act, "Erro ao verificar atualização.", Toast.LENGTH_SHORT).show());
+                android.util.Log.w("ProUpdater", "fetchLatest error", e);
+                Activity a = actRef.get();
+                if (manual && a != null) runOnUiSafe(a, () -> Toast.makeText(a, "Erro ao verificar atualização.", Toast.LENGTH_SHORT).show());
             } finally {
+                CHECKING.set(false);
                 if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
             }
         });
@@ -249,8 +263,8 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-        { "Configurações minimalistas", "Novo visual OLED em 5 seções limpas sem rolagem, foco branco invertido e ilustrações exclusivas de traço fino." },
-        { "Esportes e canais a 60 fps", "Mantidas todas as otimizações de GPU na Central de Esportes, listagem de canais e player anti-travamento." }
+        { "Estabilidade e fluidez geral", "Banco do player e perfis fora da tela principal, nuvem paralela e foco D-Pad travado em todos os menus." },
+        { "Otimização para 1 GB de RAM", "Menos pico de memória em avatares, abertura e esportes, com blindagem reforçada no Perfil Kids." }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -268,7 +282,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.15");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.16");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }

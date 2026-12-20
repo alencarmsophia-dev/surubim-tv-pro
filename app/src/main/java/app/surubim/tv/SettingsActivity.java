@@ -1,5 +1,8 @@
 package app.surubim.tv;
 
+import android.content.Context;
+import android.view.inputmethod.EditorInfo;
+import java.lang.ref.WeakReference;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -239,21 +242,32 @@ public class SettingsActivity extends AppCompatActivity {
         psLp.bottomMargin = dp(16);
         secAccount.addView(profStrip, psLp);
 
+        final boolean kidsMode = ProfileManager.isKidsMode(this);
         addMicroHeader(secAccount, "PERFIL", true);
-        View accFirst = addMinimalRow(secAccount, "Editar perfil", "Avatar e nome",
-                "Altere o nome, o ícone ou as preferências do perfil ativo.", false, v -> {
-                    ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(this);
-                    ProfileEditActivity.launch(this, ap != null ? ap.id : "p1", this::recreate);
-                });
+        View accFirst = null;
+        if (!kidsMode) {
+            accFirst = addMinimalRow(secAccount, "Editar perfil", "Avatar e nome",
+                    "Altere o nome, o ícone ou as preferências do perfil ativo.", false, v -> {
+                        ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(this);
+                        ProfileEditActivity.launch(this, ap != null ? ap.id : "p1", this::recreate);
+                    });
+        }
         if (ProfileManager.hasDualProfiles(this)) {
-            addMinimalRow(secAccount, "Trocar perfil", "Alternar",
+            View rSwap = addMinimalRow(secAccount, "Trocar perfil", "Alternar",
                     "Abre a seleção rápida de perfis sem sair da conta.", false,
                     v -> ProfilePickerHelper.showPickerDialog(this, this::recreate));
+            if (accFirst == null) accFirst = rSwap;
         }
-        addMicroHeader(secAccount, "CONTA", false);
-        addMinimalRow(secAccount, "Sair da conta", "Desconectar",
-                "Encerra a sessão neste aparelho e limpa o catálogo local.", true,
-                v -> confirmLogout());
+        if (!kidsMode) {
+            addMicroHeader(secAccount, "CONTA", false);
+            View rOut = addMinimalRow(secAccount, "Sair da conta", "Desconectar",
+                    "Encerra a sessão neste aparelho e limpa o catálogo local.", true,
+                    v -> confirmLogout());
+            if (accFirst == null) accFirst = rOut;
+        } else {
+            addMicroHeader(secAccount, "MODO KIDS", false);
+            addInfoPillRow(secAccount, "Proteção infantil", "Ativa · troque para o perfil adulto para gerenciar a conta");
+        }
         registerSection(navList, sectionHost, "Conta e Perfil", secAccount, accFirst,
                 "Gerencie seu perfil, validade da assinatura e acesso nesta TV.");
 
@@ -287,20 +301,22 @@ public class SettingsActivity extends AppCompatActivity {
         registerSection(navList, sectionHost, "Reprodutor", secPlayer, rAspect,
                 "Ajuste proporção de tela, buffer anti-travamento e reprodução contínua.");
 
-        // 2. Controle Parental
-        LinearLayout secParental = createSectionCanvas(R.drawable.ic_set_art_parental);
-        addMicroHeader(secParental, "PROTEÇÃO", true);
-        View rAdult = addMinimalRow(secParental, "Bloqueio Adulto (+18)", "",
-                "Oculta categorias e títulos +18/nudez; exige PIN de 4 dígitos para liberar.", false,
-                v -> handleToggleAdult());
-        valHideAdult = (TextView) rAdult.getTag();
+        // 2. Controle Parental (oculto para alteração direta no Modo Kids)
+        if (!kidsMode) {
+            LinearLayout secParental = createSectionCanvas(R.drawable.ic_set_art_parental);
+            addMicroHeader(secParental, "PROTEÇÃO", true);
+            View rAdult = addMinimalRow(secParental, "Bloqueio Adulto (+18)", "",
+                    "Oculta categorias e títulos +18/nudez; exige PIN de 4 dígitos para liberar.", false,
+                    v -> handleToggleAdult());
+            valHideAdult = (TextView) rAdult.getTag();
 
-        View rPin = addMinimalRow(secParental, "PIN de 4 dígitos", "",
-                "Defina, altere ou remova a senha numérica do Controle Parental.", false,
-                v -> handleManagePin());
-        valPin = (TextView) rPin.getTag();
-        registerSection(navList, sectionHost, "Controle Parental", secParental, rAdult,
-                "Proteja categorias sensíveis com PIN de 4 dígitos.");
+            View rPin = addMinimalRow(secParental, "PIN de 4 dígitos", "",
+                    "Defina, altere ou remova a senha numérica do Controle Parental.", false,
+                    v -> handleManagePin());
+            valPin = (TextView) rPin.getTag();
+            registerSection(navList, sectionHost, "Controle Parental", secParental, rAdult,
+                    "Proteja categorias sensíveis com PIN de 4 dígitos.");
+        }
 
         // 3. Catálogo e Rede
         LinearLayout secNet = createSectionCanvas(R.drawable.ic_set_art_network);
@@ -311,9 +327,7 @@ public class SettingsActivity extends AppCompatActivity {
                             this,
                             "CATÁLOGO",
                             "Como deseja atualizar?",
-                            "Em segundo plano: continua assistindo enquanto sincroniza.
-
-Atualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
+                            "Em segundo plano: continua assistindo enquanto sincroniza.\n\nAtualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
                             "Em segundo plano",
                             () -> ProCinemaHomeHelper.startSilentCatalogUpdate(this, true),
                             "Atualizar agora",
@@ -332,11 +346,13 @@ Atualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
                 "Mede estabilidade do Wi-Fi e tempo de resposta DNS direto nesta TV.", false,
                 v -> runLocalConnectionDiagnostic(diagRowRef[0]));
 
-        addMinimalRow(secNet, "Controle pelo celular", "Abrir QR Wi-Fi",
-                "Exibe o QR Code para parear e enviar conteúdo na mesma rede Wi-Fi.", false, v -> {
-                    HomeActivity.requestOpenPairOnResume = true;
-                    finish();
-                });
+        if (!kidsMode) {
+            addMinimalRow(secNet, "Controle pelo celular", "Abrir QR Wi-Fi",
+                    "Exibe o QR Code para parear e enviar conteúdo na mesma rede Wi-Fi.", false, v -> {
+                        HomeActivity.requestOpenPairOnResume = true;
+                        finish();
+                    });
+        }
         registerSection(navList, sectionHost, "Catálogo e Rede", secNet, rCat,
                 "Sincronize o catálogo, limpe cache ou verifique sua rede Wi-Fi.");
 
@@ -462,7 +478,9 @@ Atualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
             }
             if (has) {
                 if (tvSectionHint != null && hintText != null) tvSectionHint.setText(hintText);
-                refreshNavVisuals();
+                if (activeSection >= 0 && activeSection < navItems.size() && navItems.get(activeSection).getCurrentTextColor() == C_FOCUS_TEXT) {
+                    refreshNavVisuals();
+                }
             }
         });
 
@@ -475,6 +493,10 @@ Atualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
                 }
             } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 return true;
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                int dir = (keyCode == KeyEvent.KEYCODE_DPAD_UP) ? View.FOCUS_UP : View.FOCUS_DOWN;
+                View next = android.view.FocusFinder.getInstance().findNextFocus(parent, v, dir);
+                if (next == null) return true;
             }
             return false;
         });
@@ -740,6 +762,7 @@ Atualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.parseColor("#CC05070C")));
+            dlg.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         }
         FrameLayout root = new FrameLayout(this);
         LinearLayout card = new LinearLayout(this);
@@ -782,6 +805,16 @@ Atualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
         LinearLayout btns = new LinearLayout(this);
         btns.setOrientation(LinearLayout.HORIZONTAL);
         TextView bOk = makeRightButton(confirmLabel, true);
+        bOk.setId(View.generateViewId());
+        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        et.setNextFocusDownId(bOk.getId());
+        et.setOnEditorActionListener((tv, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                bOk.performClick();
+                return true;
+            }
+            return false;
+        });
         bOk.setOnClickListener(v -> {
             String val = et.getText().toString().trim();
             dlg.dismiss();
@@ -828,70 +861,82 @@ Atualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
     private void runLocalConnectionDiagnostic(final View row) {
         if (netDiagBusy || row == null) return;
         netDiagBusy = true;
-        final TextView tvVal = (row.getTag() instanceof TextView) ? (TextView) row.getTag() : null;
-        final TextView tvSub = tvSectionHint;
-        if (tvVal != null) tvVal.setText("Testando…");
-        if (tvSub != null) tvSub.setText("Medindo resposta da internet e DNS direto na TV…");
+        final WeakReference<SettingsActivity> actRef = new WeakReference<>(this);
+        final WeakReference<TextView> valRef = new WeakReference<>((row.getTag() instanceof TextView) ? (TextView) row.getTag() : null);
+        final WeakReference<TextView> subRef = new WeakReference<>(tvSectionHint);
+        TextView tvVal0 = valRef.get();
+        TextView tvSub0 = subRef.get();
+        if (tvVal0 != null) tvVal0.setText("Testando…");
+        if (tvSub0 != null) tvSub0.setText("Medindo resposta da internet e DNS direto na TV…");
 
         AppExecutors.io(() -> {
+            int okCount = 0;
+            long totalMs = 0L;
             final String[] targets = new String[] {
                     "https://clients3.google.com/generate_204",
                     "https://1.1.1.1/cdn-cgi/trace",
                     "https://www.gstatic.com/generate_204"
             };
-            int okCount = 0;
-            long totalMs = 0L;
-            for (String target : targets) {
-                long t0 = android.os.SystemClock.elapsedRealtime();
-                HttpURLConnection conn = null;
-                try {
-                    conn = (HttpURLConnection) new URL(target).openConnection();
-                    conn.setRequestMethod("GET");
-                    conn.setConnectTimeout(3000);
-                    conn.setReadTimeout(3000);
-                    conn.setUseCaches(false);
-                    conn.setInstanceFollowRedirects(true);
-                    int code = conn.getResponseCode();
-                    if (code >= 200 && code < 400) {
-                        okCount++;
-                        totalMs += Math.max(1L, android.os.SystemClock.elapsedRealtime() - t0);
-                    }
-                } catch (Exception ignored) {
-                } finally {
-                    if (conn != null) {
-                        try { conn.disconnect(); } catch (Exception ignored) {}
+            try {
+                for (String target : targets) {
+                    long t0 = android.os.SystemClock.elapsedRealtime();
+                    HttpURLConnection conn = null;
+                    try {
+                        conn = (HttpURLConnection) new URL(target).openConnection();
+                        conn.setRequestMethod("GET");
+                        conn.setConnectTimeout(3000);
+                        conn.setReadTimeout(3000);
+                        conn.setUseCaches(false);
+                        conn.setInstanceFollowRedirects(true);
+                        int code = conn.getResponseCode();
+                        try (java.io.InputStream is = (code >= 400 ? conn.getErrorStream() : conn.getInputStream())) {
+                            if (is != null) { byte[] b = new byte[512]; while (is.read(b) > 0) {} }
+                        } catch (Exception ignored) {}
+                        if (code >= 200 && code < 400) {
+                            okCount++;
+                            totalMs += Math.max(1L, android.os.SystemClock.elapsedRealtime() - t0);
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (conn != null) { try { conn.disconnect(); } catch (Exception ignored) {} }
                     }
                 }
+            } finally {
+                netDiagBusy = false;
             }
-
             final int fOk = okCount;
             final int avgMs = okCount > 0 ? (int) Math.round(totalMs / (double) okCount) : 0;
-            runOnUiThread(() -> {
-                netDiagBusy = false;
-                if (isFinishing() || isDestroyed()) return;
+            SettingsActivity act = actRef.get();
+            if (act == null || act.isFinishing() || act.isDestroyed()) return;
+            act.runOnUiThread(() -> {
+                SettingsActivity a = actRef.get();
+                if (a == null || a.isFinishing() || a.isDestroyed()) return;
+                TextView tvVal = valRef.get();
+                TextView tvSub = subRef.get();
                 if (fOk == 0) {
                     if (tvVal != null) tvVal.setText("Sem sinal");
                     if (tvSub != null) tvSub.setText("❌ Sem acesso à internet ou DNS travado — reinicie o roteador.");
-                    Toast.makeText(this, "Sem acesso à internet na TV. Reinicie o roteador.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(a, "Sem acesso à internet na TV. Reinicie o roteador.", Toast.LENGTH_LONG).show();
                 } else if (fOk < targets.length || avgMs > 380) {
                     if (tvVal != null) tvVal.setText(avgMs + " ms");
                     if (tvSub != null) tvSub.setText("⚠️ Wi-Fi oscilando (" + avgMs + " ms · " + fOk + "/3) — aproxime o roteador ou use cabo.");
-                    Toast.makeText(this, "Wi-Fi oscilando (" + avgMs + " ms).", Toast.LENGTH_LONG).show();
+                    Toast.makeText(a, "Wi-Fi oscilando (" + avgMs + " ms).", Toast.LENGTH_LONG).show();
                 } else {
                     if (tvVal != null) tvVal.setText(avgMs + " ms");
                     if (tvSub != null) tvSub.setText("✅ Internet ótima (" + avgMs + " ms) — se algum canal travar, avise o suporte.");
-                    Toast.makeText(this, "Conexão ótima (" + avgMs + " ms) ✓", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(a, "Conexão ótima (" + avgMs + " ms) ✓", Toast.LENGTH_SHORT).show();
                 }
             });
         });
     }
 
     private void clearImageCache() {
+        final Context appCtx = getApplicationContext();
         AppExecutors.io(() -> {
             try {
-                ProCinemaHomeHelper.clearHdCache(this);
-                TmdbClient.clearLogoCache(this);
-                File dir = new File(getCacheDir(), "img_cache");
+                ProCinemaHomeHelper.clearHdCache(appCtx);
+                TmdbClient.clearLogoCache(appCtx);
+                File dir = new File(appCtx.getCacheDir(), "img_cache");
                 if (dir.exists() && dir.isDirectory()) {
                     File[] files = dir.listFiles();
                     if (files != null) {
@@ -1010,7 +1055,7 @@ Atualizar agora: recarrega a lista inteira do zero mantendo seus favoritos.",
         infoCol.addView(desc);
 
         TextView ver = new TextView(this);
-        ver.setText("SURUBIM TV Pro · v" + AppUpdater.installedVersionName(this));
+        ver.setText((ProUpdaterHelper.isBetaApp(this) ? "SURUBIM TV Pro Beta · v" : "SURUBIM TV Pro · v") + AppUpdater.installedVersionName(this));
         ver.setTextColor(Color.parseColor("#CBD5E1"));
         ver.setTextSize(11.5f);
         ver.setTypeface(Typeface.DEFAULT_BOLD);

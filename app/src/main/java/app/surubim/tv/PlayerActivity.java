@@ -1,5 +1,6 @@
 package app.surubim.tv;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.animation.ValueAnimator;
 import android.graphics.Color;
@@ -333,7 +334,11 @@ public class PlayerActivity extends AppCompatActivity {
                     player.seekTo(0L);
                     player.play();
                     pulseSeekBarState(false);
-                    if (currentUrl != null) CatalogDb.get(PlayerActivity.this).clearProgress(currentUrl);
+                    if (currentUrl != null) {
+                        final Context appCtx = getApplicationContext();
+                        final String uClear = currentUrl;
+                        AppExecutors.io(() -> CatalogDb.get(appCtx).clearProgress(uClear));
+                    }
                 }
                 if (seekBar != null) seekBar.requestFocus();
                 resetHudTimer();
@@ -603,40 +608,60 @@ public class PlayerActivity extends AppCompatActivity {
         playUrl(currentTitle, currentUrl, currentLogo, currentGroup);
 
         if (currentType == 0) {
+            final Context appCtx = getApplicationContext();
+            final String grpSnap = currentGroup;
+            final String urlSnap = currentUrl;
             AppExecutors.io(() -> {
-                liveChannels = CatalogDb.get(this).getChannelsInGroup(currentGroup, 500);
-                for (int i = 0; i < liveChannels.size(); i++) {
-                    if (currentUrl != null && currentUrl.equals(liveChannels.get(i).url)) {
-                        liveIndex = i;
+                final List<CatalogDb.Item> loaded = CatalogDb.get(appCtx).getChannelsInGroup(grpSnap, 500);
+                int foundIdx = -1;
+                for (int i = 0; i < loaded.size(); i++) {
+                    if (urlSnap != null && urlSnap.equals(loaded.get(i).url)) {
+                        foundIdx = i;
                         break;
                     }
                 }
+                final int idxFinal = foundIdx;
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    liveChannels = loaded;
+                    if (idxFinal >= 0) liveIndex = idxFinal;
                     if (drawerAdapter != null) drawerAdapter.notifyDataSetChanged();
                     updateHudButtons();
                 });
             });
         } else if (currentType == 2) {
+            final Context appCtx = getApplicationContext();
+            final String snSnap = seriesName;
+            final String titleSnap = currentTitle;
+            final String urlSnap = currentUrl;
             AppExecutors.io(() -> {
-                String sKey = (seriesName != null) ? seriesName.trim() : "";
-                if (sKey.isEmpty() && currentTitle != null) {
-                    sKey = currentTitle
+                String sKey = (snSnap != null) ? snSnap.trim() : "";
+                if (sKey.isEmpty() && titleSnap != null) {
+                    sKey = titleSnap
                             .replaceAll("(?i)^T\\d+\\s*[·\\-]?\\s*E\\d+\\s*[—\\-:]?\\s*", "")
                             .replaceAll("(?i)\\s*[\\-—]?\\s*S\\d+\\s*E\\d+.*$", "")
                             .replaceAll("(?i)\\s*[\\-—]?\\s*T\\d+\\s*E\\d+.*$", "")
                             .trim();
                 }
-                if (!sKey.isEmpty()) {
-                    seriesEpisodes = CatalogDb.get(this).getEpisodes(sKey);
-                    epIndex = -1;
-                    for (int i = 0; i < seriesEpisodes.size(); i++) {
-                        if (currentUrl != null && currentUrl.equals(seriesEpisodes.get(i).url)) {
-                            epIndex = i;
+                final List<CatalogDb.Item> loaded = !sKey.isEmpty() ? CatalogDb.get(appCtx).getEpisodes(sKey) : null;
+                int foundIdx = -1;
+                if (loaded != null) {
+                    for (int i = 0; i < loaded.size(); i++) {
+                        if (urlSnap != null && urlSnap.equals(loaded.get(i).url)) {
+                            foundIdx = i;
                             break;
                         }
                     }
                 }
-                runOnUiThread(this::updateHudButtons);
+                final int idxFinal = foundIdx;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (loaded != null) {
+                        seriesEpisodes = loaded;
+                        epIndex = idxFinal;
+                    }
+                    updateHudButtons();
+                });
             });
         }
     }
@@ -777,8 +802,6 @@ public class PlayerActivity extends AppCompatActivity {
             applySeekBarFocusVisual(true);
         } else if (btnPlayPause != null) {
             btnPlayPause.requestFocus();
-        } else if (btnChannels != null) {
-            btnChannels.requestFocus();
         } else if (btnChannels != null) {
             btnChannels.requestFocus();
         }
@@ -1177,9 +1200,12 @@ public class PlayerActivity extends AppCompatActivity {
             if (currentType != 0 && currentUrl != null && target >= 5000L) {
                 CatalogDb.Item curEpSc = (currentType == 2 && seriesEpisodes != null && epIndex >= 0 && epIndex < seriesEpisodes.size())
                         ? seriesEpisodes.get(epIndex) : null;
-                CatalogDb.get(this).saveProgressMeta(currentUrl, target, Math.max(0L, player.getDuration()), currentType, currentTitle,
-                        (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEpSc != null ? curEpSc.seriesName : ""),
-                        curEpSc != null ? curEpSc.season : currentSeason, curEpSc != null ? curEpSc.episode : currentEpisode, currentLogo, currentGroup);
+                final Context appCtx = getApplicationContext();
+                final String u = currentUrl, tit = currentTitle, lg = currentLogo, grp = currentGroup;
+                final String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEpSc != null ? curEpSc.seriesName : "");
+                final int tp = currentType, sNum = curEpSc != null ? curEpSc.season : currentSeason, eNum = curEpSc != null ? curEpSc.episode : currentEpisode;
+                final long dur = Math.max(0L, player.getDuration());
+                AppExecutors.io(() -> CatalogDb.get(appCtx).saveProgressMeta(u, target, dur, tp, tit, sn, sNum, eNum, lg, grp));
             }
         }
         handler.postDelayed(() -> userSeeking = false, 450);
@@ -1384,19 +1410,25 @@ public class PlayerActivity extends AppCompatActivity {
                 } else if (state == Player.STATE_ENDED) {
                     pbBuffering.setVisibility(View.GONE);
                     if (currentType != 0 && currentUrl != null) {
-                        long endDur = player != null ? Math.max(0L, player.getDuration()) : 0L;
+                        final Context appCtx = getApplicationContext();
+                        final long endDur = player != null ? Math.max(0L, player.getDuration()) : 0L;
+                        final String uEnd = currentUrl, titEnd = currentTitle, lgEnd = currentLogo, grpEnd = currentGroup;
                         if (currentType == 2) {
                             CatalogDb.Item curEp = (seriesEpisodes != null && epIndex >= 0 && epIndex < seriesEpisodes.size())
                                     ? seriesEpisodes.get(epIndex) : null;
-                            int sNum = curEp != null ? curEp.season : currentSeason;
-                            int eNum = curEp != null ? curEp.episode : currentEpisode;
-                            String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEp != null ? curEp.seriesName : "");
-                            CatalogDb.get(PlayerActivity.this).markEpisodeCompleted(
-                                    currentUrl, endDur, currentTitle, sn, sNum, eNum, currentLogo, currentGroup);
+                            final int sNum = curEp != null ? curEp.season : currentSeason;
+                            final int eNum = curEp != null ? curEp.episode : currentEpisode;
+                            final String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEp != null ? curEp.seriesName : "");
+                            AppExecutors.io(() -> {
+                                CatalogDb.get(appCtx).markEpisodeCompleted(uEnd, endDur, titEnd, sn, sNum, eNum, lgEnd, grpEnd);
+                                CloudSyncHelper.pushAsync(appCtx);
+                            });
                         } else {
-                            CatalogDb.get(PlayerActivity.this).clearProgress(currentUrl);
+                            AppExecutors.io(() -> {
+                                CatalogDb.get(appCtx).clearProgress(uEnd);
+                                CloudSyncHelper.pushAsync(appCtx);
+                            });
                         }
-                        CloudSyncHelper.pushAsync(PlayerActivity.this);
                     }
                     if (sleepMode == 4) {
                         sleepFinishTask.run();
@@ -1528,29 +1560,44 @@ public class PlayerActivity extends AppCompatActivity {
         }
 
         pendingResumeMs = 0L;
-        long startPosMs = 0L;
-        if (currentType != 0) {
-            long forcedStart = getIntent().getLongExtra("start_ms", 0L);
-            if (forcedStart > 0L) {
-                startPosMs = forcedStart;
-                getIntent().removeExtra("start_ms");
-            } else {
-                long savedPos = (currentType == 1) ? CatalogDb.get(this).getProgressByUrlOrTitle(url, title) : CatalogDb.get(this).getProgress(url);
-                if (savedPos >= 5000L) startPosMs = savedPos;
-            }
+        long forcedStart = (currentType != 0) ? getIntent().getLongExtra("start_ms", 0L) : 0L;
+        if (forcedStart > 0L) getIntent().removeExtra("start_ms");
+        if (currentType == 0 || forcedStart > 0L) {
+            long startPosMs = (currentType != 0) ? forcedStart : 0L;
             pendingResumeMs = startPosMs;
-        }
-        MediaItem mediaItem = buildCinemaMediaItem(url);
-        if (startPosMs >= 5000L) {
-            player.setMediaItem(mediaItem, startPosMs);
+            MediaItem mediaItem = buildCinemaMediaItem(url);
+            if (startPosMs >= 5000L) player.setMediaItem(mediaItem, startPosMs);
+            else player.setMediaItem(mediaItem);
+            player.prepare();
+            player.play();
+            if (currentType != 0) {
+                handler.removeCallbacks(autoSaveTask);
+                handler.postDelayed(autoSaveTask, 10000);
+            }
         } else {
-            player.setMediaItem(mediaItem);
-        }
-        player.prepare();
-        player.play();
-        if (currentType != 0) {
-            handler.removeCallbacks(autoSaveTask);
-            handler.postDelayed(autoSaveTask, 10000);
+            final Context appCtx = getApplicationContext();
+            final int tpSnap = currentType;
+            final String urlSnap = url;
+            final String titleSnap = title;
+            AppExecutors.io(() -> {
+                long savedPos = 0L;
+                try {
+                    savedPos = (tpSnap == 1) ? CatalogDb.get(appCtx).getProgressByUrlOrTitle(urlSnap, titleSnap) : CatalogDb.get(appCtx).getProgress(urlSnap);
+                } catch (Throwable ignored) {}
+                final long startPosMs = savedPos >= 5000L ? savedPos : 0L;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || player == null) return;
+                    if (urlSnap != null && !urlSnap.equals(currentUrl)) return;
+                    pendingResumeMs = startPosMs;
+                    MediaItem mediaItem = buildCinemaMediaItem(urlSnap);
+                    if (startPosMs >= 5000L) player.setMediaItem(mediaItem, startPosMs);
+                    else player.setMediaItem(mediaItem);
+                    player.prepare();
+                    player.play();
+                    handler.removeCallbacks(autoSaveTask);
+                    handler.postDelayed(autoSaveTask, 10000);
+                });
+            });
         }
     }
 
@@ -1852,11 +1899,13 @@ public class PlayerActivity extends AppCompatActivity {
             if (pos >= 5000L) {
                 CatalogDb.Item curEp = (currentType == 2 && seriesEpisodes != null && epIndex >= 0 && epIndex < seriesEpisodes.size())
                         ? seriesEpisodes.get(epIndex) : null;
-                int sNum = curEp != null ? curEp.season : currentSeason;
-                int eNum = curEp != null ? curEp.episode : currentEpisode;
-                String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEp != null ? curEp.seriesName : "");
-                CatalogDb.get(this).saveProgressMeta(
-                        currentUrl, pos, dur, currentType, currentTitle, sn, sNum, eNum, currentLogo, currentGroup);
+                final Context appCtx = getApplicationContext();
+                final int sNum = curEp != null ? curEp.season : currentSeason;
+                final int eNum = curEp != null ? curEp.episode : currentEpisode;
+                final String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEp != null ? curEp.seriesName : "");
+                final String u = currentUrl, tit = currentTitle, lg = currentLogo, grp = currentGroup;
+                final int tp = currentType;
+                AppExecutors.io(() -> CatalogDb.get(appCtx).saveProgressMeta(u, pos, dur, tp, tit, sn, sNum, eNum, lg, grp));
             }
         }
     }
@@ -1865,6 +1914,10 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         CatalogDb.setPlaybackActive(true);
+        if (hudVisible || (currentType == 2 && player != null)) {
+            handler.removeCallbacks(progressTick);
+            handler.postDelayed(progressTick, 1000);
+        }
     }
 
     @Override
@@ -1872,6 +1925,10 @@ public class PlayerActivity extends AppCompatActivity {
         super.onPause();
         CatalogDb.setPlaybackActive(false);
         handler.removeCallbacks(autoSaveTask);
+        handler.removeCallbacks(progressTick);
+        handler.removeCallbacks(hideHudTask);
+        handler.removeCallbacks(pauseSpotlightTask);
+        handler.removeCallbacks(dpadSeekCommit);
         savePos();
         if (currentType != 0) CloudSyncHelper.pushAsync(this);
         if (player != null) player.pause();
@@ -1936,7 +1993,14 @@ public class PlayerActivity extends AppCompatActivity {
         if (activeInstance == this) activeInstance = null;
         CloudSyncHelper.reportTvStatusAsync(this, false, true, "", 0L, 0L, currentType, true);
         handler.removeCallbacksAndMessages(null);
+        if (thumbAlphaAnim != null) {
+            try { thumbAlphaAnim.cancel(); } catch (Throwable ignored) {}
+            thumbAlphaAnim = null;
+        }
         savePos();
+        if (playerView != null) {
+            try { playerView.setPlayer(null); } catch (Throwable ignored) {}
+        }
         if (player != null) {
             player.release();
             player = null;
