@@ -4133,10 +4133,18 @@ public class ProCinemaHomeHelper {
             View scrim = new View(act);
             scrim.setBackground(new GradientDrawable(
                     GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[]{ Color.parseColor("#E605070C"), Color.parseColor("#0005070C") }
+                    new int[]{ Color.parseColor("#F005070C"), Color.parseColor("#7A05070C"), Color.parseColor("#0005070C") }
             ));
             card.addView(scrim, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(64), Gravity.BOTTOM));
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(76), Gravity.BOTTOM));
+
+            CatalogDb.ProgressEntry peCw = (progressMap != null && it.url != null) ? progressMap.get(it.url) : null;
+            long savedMs = (peCw != null && !peCw.completed) ? peCw.posMs : 0L;
+            long durMs = (peCw != null && peCw.durMs > 0L) ? peCw.durMs : (it.type == 2 ? 2700000L : 5400000L);
+
+            // Bloco tipográfico limpo na base do card (zero caixinha/botão flutuante no topo!)
+            LinearLayout metaBox = new LinearLayout(act);
+            metaBox.setOrientation(LinearLayout.VERTICAL);
 
             TextView lbl = new TextView(act);
             lbl.setText(CatalogDb.stripYear2000(it.type == 2 && it.seriesName != null ? it.seriesName : it.name));
@@ -4145,47 +4153,42 @@ public class ProCinemaHomeHelper {
             lbl.setMaxLines(1);
             lbl.setEllipsize(TextUtils.TruncateAt.END);
             lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-            llp.leftMargin = dp(12);
-            llp.rightMargin = dp(12);
-            llp.bottomMargin = dp(12);
-            card.addView(lbl, llp);
-
-            CatalogDb.ProgressEntry peCw = (progressMap != null && it.url != null) ? progressMap.get(it.url) : null;
-            long savedMs = (peCw != null && !peCw.completed) ? peCw.posMs : 0L;
-            long durMs = (peCw != null && peCw.durMs > 0L) ? peCw.durMs : (it.type == 2 ? 2700000L : 5400000L);
+            metaBox.addView(lbl, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             if (it.type == 2 && it.season > 0 && it.episode > 0) {
-                TextView epTag = new TextView(act);
-                String tagTxt = (savedMs < 5000L)
-                        ? String.format(Locale.US, "PRÓXIMO · T%02d · E%02d", it.season, it.episode)
-                        : String.format(Locale.US, "T%02d · E%02d", it.season, it.episode);
-                epTag.setText(tagTxt);
-                epTag.setTextColor(Color.parseColor("#F4D58D"));
-                epTag.setTextSize(10f);
-                epTag.setLetterSpacing(0.05f);
-                epTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                epTag.setPadding(dp(8), dp(3), dp(8), dp(3));
-                GradientDrawable epBg = new GradientDrawable();
-                epBg.setCornerRadius(dp(6));
-                epBg.setColor(Color.parseColor("#CC05070C"));
-                epBg.setStroke(dp(1), Color.parseColor("#38F4D58D"));
-                epTag.setBackground(epBg);
-                FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-                elp.leftMargin = dp(12);
-                elp.topMargin = dp(10);
-                card.addView(epTag, elp);
+                TextView epSub = new TextView(act);
+                boolean isNext = (savedMs < 5000L);
+                String subTxt = isNext
+                        ? String.format(Locale.US, "Próximo  ·  T%d Ep. %02d", it.season, it.episode)
+                        : String.format(Locale.US, "T%d  ·  Ep. %02d", it.season, it.episode);
+                epSub.setText(subTxt);
+                epSub.setTextColor(Color.parseColor(isNext ? "#E8BC66" : "#CBD5E1"));
+                epSub.setTextSize(10.5f);
+                epSub.setLetterSpacing(0.03f);
+                epSub.setMaxLines(1);
+                epSub.setEllipsize(TextUtils.TruncateAt.END);
+                epSub.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                slp.topMargin = dp(2);
+                metaBox.addView(epSub, slp);
             }
+
+            FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+            mlp.leftMargin = dp(12);
+            mlp.rightMargin = dp(12);
+            mlp.bottomMargin = savedMs >= 5000L ? dp(10) : dp(9);
+            card.addView(metaBox, mlp);
 
             if (savedMs >= 5000L) {
                 View barBg = new View(act);
-                barBg.setBackgroundColor(Color.parseColor("#44FFFFFF"));
+                barBg.setBackgroundColor(Color.parseColor("#38FFFFFF"));
                 card.addView(barBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
 
                 View barFill = new View(act);
-                barFill.setBackgroundColor(Color.parseColor("#E8BC66"));
+                barFill.setBackgroundColor(Color.WHITE);
                 int barW = Math.max(dp(22), Math.min(dp(238), (int) (dp(248) * Math.min(0.95f, Math.max(0.08f, ((float) savedMs / (float) durMs))))));
                 card.addView(barFill, new FrameLayout.LayoutParams(barW, dp(3), Gravity.BOTTOM | Gravity.START));
             }

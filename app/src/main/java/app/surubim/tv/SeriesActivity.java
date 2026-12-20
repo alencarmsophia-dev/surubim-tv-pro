@@ -301,6 +301,7 @@ public class SeriesActivity extends AppCompatActivity {
         tvOverview.setFocusable(true);
         tvOverview.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tvOverview.setDefaultFocusHighlightEnabled(false);
+        tvOverview.setBackground(null);
         tvOverview.setOnFocusChangeListener((v, has) -> tvOverview.setTextColor(has ? C_WHITE : 0xFFDCE3F0));
         tvOverview.setOnClickListener(v -> {
             String full = tvOverview.getText() != null ? tvOverview.getText().toString() : "";
@@ -327,6 +328,7 @@ public class SeriesActivity extends AppCompatActivity {
         btnRow.setGravity(Gravity.CENTER_VERTICAL);
         btnRow.setClipChildren(false);
         btnRow.setClipToPadding(false);
+        btnRow.setPadding(dp(6), dp(6), dp(6), dp(6));
 
         btnResume = makeActionBtn("▶  Assistir", true);
         btnResume.setOnClickListener(v -> {
@@ -397,7 +399,8 @@ public class SeriesActivity extends AppCompatActivity {
 
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(20);
+        rowLp.topMargin = dp(14);
+        rowLp.leftMargin = -dp(6);
         heroDetailsBox.addView(btnRow, rowLp);
 
         FrameLayout.LayoutParams heroLp = new FrameLayout.LayoutParams(
@@ -1113,9 +1116,9 @@ public class SeriesActivity extends AppCompatActivity {
             chip.setClickable(true);
             if (Build.VERSION.SDK_INT >= 26) chip.setDefaultFocusHighlightEnabled(false);
 
-            final GradientDrawable bgIdle = makeRoundBg(0x00000000, dp(6), strokeIdle, Color.TRANSPARENT);
-            final GradientDrawable bgSel = makeRoundBg(0x28FFFFFF, dp(6), strokeIdle, 0x48FFFFFF);
-            final GradientDrawable bgFocus = makeRoundBg(C_WHITE, dp(6), strokeFocus, C_WHITE);
+            final GradientDrawable bgIdle = makeRoundBg(0x00000000, dp(6), 0, Color.TRANSPARENT);
+            final GradientDrawable bgSel = makeRoundBg(0x26FFFFFF, dp(6), 0, Color.TRANSPARENT);
+            final GradientDrawable bgFocus = makeRoundBg(C_WHITE, dp(6), 0, Color.TRANSPARENT);
             chip.setTag(new GradientDrawable[]{ bgIdle, bgSel, bgFocus });
 
             applySeasonChipVisual(chip, sNum == selectedSeason, false);
@@ -1390,8 +1393,7 @@ public class SeriesActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull VH h, int position, @NonNull List<Object> payloads) {
             if (payloads.contains(PAYLOAD_BACKDROP)) {
-                CatalogDb.Item ep = items.get(position);
-                if ((ep.logo == null || !ep.logo.startsWith("http")) && seriesBackdropUrl != null && seriesBackdropUrl.startsWith("http")) {
+                if (seriesBackdropUrl != null && seriesBackdropUrl.startsWith("http")) {
                     ImageLoader.get(SeriesActivity.this).load(seriesBackdropUrl, h.ivThumb);
                 }
                 return;
@@ -1443,8 +1445,9 @@ public class SeriesActivity extends AppCompatActivity {
             }
 
             h.ivThumb.setImageDrawable(null);
-            String thumbUrl = (ep.logo != null && ep.logo.startsWith("http")) ? ep.logo
-                    : ((seriesBackdropUrl != null && !seriesBackdropUrl.isEmpty()) ? seriesBackdropUrl : seriesLogo);
+            // Padrão horizontal 16:9 proporcional em todos os episódios (nunca corta pôster vertical)
+            String thumbUrl = (seriesBackdropUrl != null && seriesBackdropUrl.startsWith("http")) ? seriesBackdropUrl
+                    : ((ep.logo != null && ep.logo.startsWith("http")) ? ep.logo : seriesLogo);
             if (thumbUrl != null && thumbUrl.startsWith("http")) {
                 ImageLoader.get(SeriesActivity.this).load(thumbUrl, h.ivThumb);
             }
@@ -1644,20 +1647,22 @@ public class SeriesActivity extends AppCompatActivity {
         tv.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
 
-        final int strokeIdle = dp(1);
-        final int strokeFocus = dp(2);
+        tv.setPaintFlags(tv.getPaintFlags() & ~android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        if (Build.VERSION.SDK_INT >= 21) {
+            tv.setElevation(0f);
+            tv.setStateListAnimator(null);
+        }
+
         final GradientDrawable bgIdle = primary
-                ? makeRoundBg(0x28FFFFFF, dp(8), strokeIdle, 0x52FFFFFF)
-                : makeRoundBg(0xCC1A1F29, dp(8), strokeIdle, 0x38FFFFFF);
-        final GradientDrawable bgFocus = primary
-                ? makeRoundBg(C_WHITE, dp(8), 0, Color.TRANSPARENT)
-                : makeRoundBg(0x38FFFFFF, dp(8), strokeFocus, C_WHITE);
+                ? makeRoundBg(0xD9272D3B, dp(8), 0, Color.TRANSPARENT)
+                : makeRoundBg(0xCC1F2430, dp(8), 0, Color.TRANSPARENT);
+        final GradientDrawable bgFocus = makeRoundBg(C_WHITE, dp(8), 0, Color.TRANSPARENT);
 
         tv.setBackground(bgIdle);
-        tv.setTextColor(primary ? C_WHITE : 0xFFE2E8F0);
+        tv.setTextColor(primary ? C_WHITE : 0xFFE6EDF7);
         tv.setOnFocusChangeListener((v, has) -> {
             tv.setBackground(has ? bgFocus : bgIdle);
-            tv.setTextColor((primary && has) ? C_BG : (has ? C_WHITE : (primary ? C_WHITE : 0xFFE2E8F0)));
+            tv.setTextColor(has ? C_BG : (primary ? C_WHITE : 0xFFE6EDF7));
             tv.animate().scaleX(has ? 1.035f : 1f).scaleY(has ? 1.035f : 1f)
                     .setDuration(150L).setInterpolator(smoothInterp).start();
         });

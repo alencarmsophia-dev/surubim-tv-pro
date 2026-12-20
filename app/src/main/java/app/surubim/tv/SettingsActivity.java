@@ -357,11 +357,28 @@ public class SettingsActivity extends AppCompatActivity {
                 "Sincronize o catálogo, limpe cache ou verifique sua rede Wi-Fi.");
 
         // 4. Sistema
+        final boolean autoUpdReady = getIntent() != null && getIntent().getBooleanExtra("auto_update_ready", false);
+        final boolean openSystemSec = autoUpdReady || (getIntent() != null && getIntent().getBooleanExtra("open_section_system", false));
+        final long pendingUpdCode = getIntent() != null ? getIntent().getLongExtra("upd_code", 0L) : 0L;
+        final String pendingUpdName = getIntent() != null && getIntent().getStringExtra("upd_name") != null
+                ? getIntent().getStringExtra("upd_name") : "";
+        final String pendingUpdUrl = getIntent() != null && getIntent().getStringExtra("upd_url") != null
+                ? getIntent().getStringExtra("upd_url") : "";
+        final String pendingUpdNotes = getIntent() != null && getIntent().getStringExtra("upd_notes") != null
+                ? getIntent().getStringExtra("upd_notes") : "";
+
         LinearLayout secSys = createSectionCanvas(R.drawable.ic_set_art_system);
         addMicroHeader(secSys, "APLICATIVO", true);
-        View rUpd = addMinimalRow(secSys, "Verificar atualização", "v" + AppUpdater.installedVersionName(this),
-                "Procura novas versões oficiais disponíveis para instalar direto na TV.", false,
-                v -> ProUpdaterHelper.checkManual(this));
+        View rUpd;
+        if (autoUpdReady && !pendingUpdUrl.isEmpty()) {
+            rUpd = addMinimalRow(secSys, "Instalar atualização", "Pronta para baixar",
+                    "Toque para confirmar e baixar " + (pendingUpdName.isEmpty() ? "a nova versão" : pendingUpdName) + " sem precisar verificar novamente.", false,
+                    v -> ProUpdaterHelper.showReadyUpdateInSettings(this, pendingUpdCode, pendingUpdName, pendingUpdUrl, pendingUpdNotes));
+        } else {
+            rUpd = addMinimalRow(secSys, "Verificar atualização", "v" + AppUpdater.installedVersionName(this),
+                    "Procura novas versões oficiais disponíveis para instalar direto na TV.", false,
+                    v -> ProUpdaterHelper.checkManual(this));
+        }
         addMinimalRow(secSys, "Novidades da versão", "Ver resumo",
                 "Mostra o que mudou na atualização instalada atualmente.", false,
                 v -> ProUpdaterHelper.showWhatsNewNow(this));
@@ -397,8 +414,25 @@ public class SettingsActivity extends AppCompatActivity {
 
         setContentView(root);
         refreshValues();
-        selectSection(0, false);
-        if (!navItems.isEmpty()) navItems.get(0).requestFocus();
+        if (openSystemSec && !navItems.isEmpty()) {
+            int sysIdx = navItems.size() - 1;
+            selectSection(sysIdx, false);
+            final View focusUpd = rUpd;
+            root.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                focusUpd.requestFocus();
+                if (autoUpdReady && !pendingUpdUrl.isEmpty()) {
+                    root.postDelayed(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        ProUpdaterHelper.showReadyUpdateInSettings(
+                                SettingsActivity.this, pendingUpdCode, pendingUpdName, pendingUpdUrl, pendingUpdNotes);
+                    }, 160L);
+                }
+            });
+        } else {
+            selectSection(0, false);
+            if (!navItems.isEmpty()) navItems.get(0).requestFocus();
+        }
     }
 
     private LinearLayout createSectionCanvas(int artResId) {

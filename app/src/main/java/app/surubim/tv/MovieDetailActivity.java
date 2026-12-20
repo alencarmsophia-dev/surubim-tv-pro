@@ -265,6 +265,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         tvOverview.setFocusable(true);
         tvOverview.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tvOverview.setDefaultFocusHighlightEnabled(false);
+        tvOverview.setBackground(null);
         tvOverview.setOnFocusChangeListener((v, has) -> tvOverview.setTextColor(has ? C_WHITE : 0xFFDCE3F0));
         tvOverview.setOnClickListener(v -> {
             String full = tvOverview.getText() != null ? tvOverview.getText().toString() : "";
@@ -302,6 +303,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         btnRow.setGravity(Gravity.CENTER_VERTICAL);
         btnRow.setClipChildren(false);
         btnRow.setClipToPadding(false);
+        btnRow.setPadding(dp(6), dp(6), dp(6), dp(6));
 
         btnPlay = makeActionBtn("▶  Assistir", true);
         btnPlay.setOnClickListener(v -> launchPlayer());
@@ -369,7 +371,8 @@ public class MovieDetailActivity extends AppCompatActivity {
 
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(20);
+        rowLp.topMargin = dp(14);
+        rowLp.leftMargin = -dp(6);
         heroDetailsBox.addView(btnRow, rowLp);
 
         FrameLayout.LayoutParams heroLp = new FrameLayout.LayoutParams(
@@ -811,20 +814,22 @@ public class MovieDetailActivity extends AppCompatActivity {
         tv.setClickable(true);
         if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
 
-        final int strokeIdle = dp(1);
-        final int strokeFocus = dp(2);
+        tv.setPaintFlags(tv.getPaintFlags() & ~android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        if (Build.VERSION.SDK_INT >= 21) {
+            tv.setElevation(0f);
+            tv.setStateListAnimator(null);
+        }
+
         final GradientDrawable bgIdle = primary
-                ? makeRoundBg(0x28FFFFFF, dp(8), strokeIdle, 0x52FFFFFF)
-                : makeRoundBg(0xCC1A1F29, dp(8), strokeIdle, 0x38FFFFFF);
-        final GradientDrawable bgFocus = primary
-                ? makeRoundBg(C_WHITE, dp(8), 0, Color.TRANSPARENT)
-                : makeRoundBg(0x38FFFFFF, dp(8), strokeFocus, C_WHITE);
+                ? makeRoundBg(0xD9272D3B, dp(8), 0, Color.TRANSPARENT)
+                : makeRoundBg(0xCC1F2430, dp(8), 0, Color.TRANSPARENT);
+        final GradientDrawable bgFocus = makeRoundBg(C_WHITE, dp(8), 0, Color.TRANSPARENT);
 
         tv.setBackground(bgIdle);
-        tv.setTextColor(primary ? C_WHITE : 0xFFE2E8F0);
+        tv.setTextColor(primary ? C_WHITE : 0xFFE6EDF7);
         tv.setOnFocusChangeListener((v, has) -> {
             tv.setBackground(has ? bgFocus : bgIdle);
-            tv.setTextColor((primary && has) ? C_BG : (has ? C_WHITE : (primary ? C_WHITE : 0xFFE2E8F0)));
+            tv.setTextColor(has ? C_BG : (primary ? C_WHITE : 0xFFE6EDF7));
             tv.animate().scaleX(has ? 1.035f : 1f).scaleY(has ? 1.035f : 1f)
                     .setDuration(150L).setInterpolator(smoothInterp).start();
         });

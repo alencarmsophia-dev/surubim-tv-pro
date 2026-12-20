@@ -1,6 +1,7 @@
 package app.surubim.tv;
 
 import android.content.Context;
+import android.content.Intent;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.lang.ref.WeakReference;
 import android.app.Activity;
@@ -263,9 +264,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-        { "DETALHES", "Séries e Filmes no visual Cinema OLED fiel: episódios, temporadas T1..Tn e botões 8dp perfeitamente alinhados" },
-        { "ANIMAÇÃO", "Transição vertical suave em 60 fps com pré-carregamento coordenado de fundo, logo e episódios" },
-        { "MEMÓRIA", "Otimização global para TVs de 1 GB de RAM mantida em todas as telas do aplicativo" }
+        { "DETALHES", "Botões limpos sem borda com foco branco sólido e capas horizontais 16:9 proporcionais em todos os episódios" },
+        { "HOME", "Indicador de temporada e episódio do Continuar Assistindo redesenhado de forma limpa na base do card" },
+        { "ATUALIZAÇÃO", "Notificação de nova versão agora redireciona nativamente para Configurações > Sistema pronta para instalar" }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -283,7 +284,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.21");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.22");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }
@@ -307,29 +308,72 @@ public class ProUpdaterHelper {
         return out.toString();
     }
 
+    public static void showReadyUpdateInSettings(final Activity act, final long code, final String name, final String url, final String notes) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        final String safeUrl = isTrustedApkUrl(url) ? url : (isBetaApp(act) ? FALLBACK_APK_BETA : FALLBACK_APK_PROD);
+        final String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
+        String msg = "A versão " + name + " já foi verificada e está pronta para baixar e instalar sem perder seus dados.";
+        if (notes != null && !notes.isEmpty()) {
+            msg = msg + "\n\nNovidades:\n" + notes;
+        }
+        ProCinemaDialog.showConfirm(
+                act,
+                "ATUALIZAÇÃO PRONTA",
+                "Instalar " + appTitle,
+                msg,
+                "Confirmar e baixar",
+                () -> {
+                    if (code > 0L) {
+                        ApiClient.prefs(act).edit()
+                                .putLong("pro_upd_skip", code)
+                                .putLong("pro_upd_until", System.currentTimeMillis() + 12L * 3600L * 1000L)
+                                .apply();
+                    }
+                    if (isTrustedApkUrl(safeUrl)) {
+                        AppUpdater.downloadAndInstall(act, safeUrl, name);
+                    }
+                },
+                "Agora não",
+                null
+        );
+    }
+
     private static void showUpdateDialog(final Activity act, final long code, final String name, final String url, final String notes) {
         if (!SurubimTvApp.isActivityInForeground(act)) return;
         Runnable snooze = () -> ApiClient.prefs(act).edit()
                 .putLong("pro_upd_skip", code)
                 .putLong("pro_upd_until", System.currentTimeMillis() + 12L * 3600L * 1000L)
                 .apply();
-        String msg = "A versão " + name + " está pronta para instalar em 1 clique sem perder seus dados.";
+        final String safeUrl = isTrustedApkUrl(url) ? url : (isBetaApp(act) ? FALLBACK_APK_BETA : FALLBACK_APK_PROD);
+
+        // Se já estiver em Configurações, confirma e baixa direto lá dentro
+        if (act instanceof SettingsActivity) {
+            showReadyUpdateInSettings(act, code, name, safeUrl, notes);
+            return;
+        }
+
+        String msg = "A versão " + name + " está disponível. Toque em atualizar para abrir a central de atualização pronta para instalar.";
         if (notes != null && !notes.isEmpty()) {
             msg = msg + "\n\nNovidades:\n" + notes;
         }
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
-        final String safeUrl = isTrustedApkUrl(url) ? url : (isBetaApp(act) ? FALLBACK_APK_BETA : FALLBACK_APK_PROD);
         ProCinemaDialog.showConfirm(
                 act,
                 "ATUALIZAÇÃO DISPONÍVEL",
                 "Nova versão do " + appTitle,
                 msg,
-                "Baixar e instalar",
+                "Ir para atualização",
                 () -> {
                     snooze.run();
-                    if (isTrustedApkUrl(safeUrl)) {
-                        AppUpdater.downloadAndInstall(act, safeUrl, name);
-                    }
+                    Intent i = new Intent(act, SettingsActivity.class);
+                    i.putExtra("open_section_system", true);
+                    i.putExtra("auto_update_ready", true);
+                    i.putExtra("upd_code", code);
+                    i.putExtra("upd_name", name != null ? name : "");
+                    i.putExtra("upd_url", safeUrl);
+                    i.putExtra("upd_notes", notes != null ? notes : "");
+                    act.startActivity(i);
+                    act.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
                 },
                 "Depois",
                 snooze
