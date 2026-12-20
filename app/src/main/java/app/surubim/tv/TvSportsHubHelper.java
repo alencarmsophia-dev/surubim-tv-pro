@@ -768,11 +768,20 @@ public class TvSportsHubHelper {
                 }
             }
 
-            // Ordena: ao vivo primeiro, depois por data + horario
+            // Ordena: Futebol sempre primeiro -> ao vivo -> principais ligas (Champions, Libertadores, La Liga, Premier, Brasileirao) -> gigantes -> horario
             Collections.sort(visible, (a, b) -> {
+                boolean nfa = isNonFootballSport(a.sport, a.league);
+                boolean nfb = isNonFootballSport(b.sport, b.league);
+                if (nfa != nfb) return nfa ? 1 : -1;
                 boolean la = TvSportsGuideHelper.isLive(a);
                 boolean lb = TvSportsGuideHelper.isLive(b);
                 if (la != lb) return la ? -1 : 1;
+                int ra = leaguePriorityRank(a.sport, a.league);
+                int rb = leaguePriorityRank(b.sport, b.league);
+                if (ra != rb) return Integer.compare(ra, rb);
+                int ca = bigClubBoost(a.home, a.away);
+                int cb = bigClubBoost(b.home, b.away);
+                if (ca != cb) return Integer.compare(ca, cb);
                 String da = a.dateKey != null ? a.dateKey : "99999999";
                 String db = b.dateKey != null ? b.dateKey : "99999999";
                 int dc = da.compareTo(db);
@@ -910,6 +919,9 @@ public class TvSportsHubHelper {
                 leagueOnly.add(new LeagueBucket(k, labels.get(k), logos.containsKey(k) ? logos.get(k) : "", counts.get(k), lv));
             }
             Collections.sort(leagueOnly, (a, b) -> {
+                int ra = leaguePriorityRank("", a.label);
+                int rb = leaguePriorityRank("", b.label);
+                if (ra != rb) return Integer.compare(ra, rb);
                 if (a.liveCount != b.liveCount) return Integer.compare(b.liveCount, a.liveCount);
                 if (a.count != b.count) return Integer.compare(b.count, a.count);
                 return a.label.compareToIgnoreCase(b.label);
@@ -2129,4 +2141,67 @@ public class TvSportsHubHelper {
     private static int dpF(float d, float v) {
         return Math.max(1, Math.round(v * d));
     }
+
+    private static boolean isNonFootballSport(String sport, String league) {
+        String s = ((sport != null ? sport : "") + " " + (league != null ? league : "")).toLowerCase(Locale.ROOT);
+        return s.contains("nba") || s.contains("basquet") || s.contains("basket") || s.contains("nbb")
+                || s.contains("ufc") || s.contains("mma") || s.contains("luta") || s.contains("boxe")
+                || s.contains("formula 1") || s.contains("f1") || s.contains("motogp") || s.contains("stock car")
+                || s.contains("nfl") || s.contains("tenis") || s.contains("tênis") || s.contains("atp") || s.contains("wta")
+                || s.contains("volei") || s.contains("vôlei") || s.contains("mlb") || s.contains("nhl");
+    }
+
+    private static int leaguePriorityRank(String sport, String league) {
+        if (isNonFootballSport(sport, league)) {
+            String s = ((sport != null ? sport : "") + " " + (league != null ? league : "")).toLowerCase(Locale.ROOT);
+            if (s.contains("nba") || s.contains("basquet")) return 20;
+            if (s.contains("ufc") || s.contains("mma") || s.contains("luta")) return 21;
+            if (s.contains("formula 1") || s.contains("f1")) return 22;
+            if (s.contains("nfl")) return 23;
+            return 24;
+        }
+        String l = (league != null ? league : "").toLowerCase(Locale.ROOT);
+        if (l.contains("champions") || l.contains("libertadores") || l.contains("copa do mundo")
+                || l.contains("world cup") || l.contains("eurocopa") || l.contains("copa america")
+                || l.contains("copa américa") || l.contains("eliminat")) return 0;
+        if (l.contains("la liga") || l.contains("laliga") || l.contains("espanhol")
+                || l.contains("premier league") || l.contains("ingles") || l.contains("inglês")
+                || l.contains("brasileir") || l.contains("série a") || l.contains("serie a betano")
+                || l.contains("copa do brasil")) {
+            if (!l.contains("série b") && !l.contains("serie b") && !l.contains("série c") && !l.contains("serie c")) {
+                return 1;
+            }
+        }
+        if (l.contains("serie a") || l.contains("italiano") || l.contains("bundesliga") || l.contains("alem")
+                || l.contains("ligue 1") || l.contains("franc") || l.contains("europa league")
+                || l.contains("sul-americana") || l.contains("sul americana") || l.contains("sudamericana")
+                || l.contains("conference")) return 2;
+        if (l.contains("portugal") || l.contains("portugu") || l.contains("eredivisie") || l.contains("holand")
+                || l.contains("copa do rei") || l.contains("copa del rey") || l.contains("fa cup")
+                || l.contains("supercopa") || l.contains("série b") || l.contains("serie b")
+                || l.contains("paulist") || l.contains("carioca") || l.contains("mineiro") || l.contains("gauch")
+                || l.contains("saudi") || l.contains("mls")) return 3;
+        return 4;
+    }
+
+    private static int bigClubBoost(String home, String away) {
+        String h = ((home != null ? home : "") + " " + (away != null ? away : "")).toLowerCase(Locale.ROOT);
+        String[] giants = {
+                "real madrid", "barcelona", "atletico madrid", "atlético de madrid", "atlético madrid",
+                "flamengo", "palmeiras", "corinthians", "são paulo", "sao paulo", "botafogo", "fluminense",
+                "vasco", "grêmio", "gremio", "internacional", "atlético-mg", "atletico-mg", "atletico mineiro",
+                "cruzeiro", "santos", "manchester city", "arsenal", "liverpool", "chelsea", "manchester united",
+                "tottenham", "bayern", "dortmund", "paris saint", "psg", "inter de mil", "internazionale",
+                "ac milan", "milan", "juventus", "napoli", "benfica", "porto", "sporting",
+                "boca juniors", "river plate", "brasil", "argentina", "espanha", "frança", "inglaterra", "portugal"
+        };
+        int hits = 0;
+        for (String g : giants) {
+            if (h.contains(g)) hits++;
+        }
+        if (hits >= 2) return 0; // clássico entre gigantes
+        if (hits == 1) return 1; // jogo com 1 gigante
+        return 2;
+    }
+
 }

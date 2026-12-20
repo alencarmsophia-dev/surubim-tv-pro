@@ -235,7 +235,7 @@ public class TvSurubimIntroView extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        canvas.drawColor(Color.parseColor("#05070C"));
+        canvas.drawColor(Color.BLACK);
 
         long nowNs = System.nanoTime();
         if (startNs == 0L) startNs = nowNs;
@@ -409,7 +409,7 @@ public class TvSurubimIntroView extends View {
                 cachedVigH = h;
                 cachedVignetteShader = new LinearGradient(
                         0f, 0f, 0f, h,
-                        new int[]{ 0xCC05070C, 0x0005070C, 0x0005070C, 0xCC05070C },
+                        new int[]{ 0xCC000000, 0x00000000, 0x00000000, 0xCC000000 },
                         new float[]{ 0f, 0.22f, 0.78f, 1f },
                         Shader.TileMode.CLAMP
                 );
