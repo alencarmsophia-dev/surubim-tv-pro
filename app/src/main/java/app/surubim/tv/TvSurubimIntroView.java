@@ -1,5 +1,7 @@
 package app.surubim.tv;
 
+import android.os.Looper;
+import android.os.Handler;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -96,6 +98,8 @@ public class TvSurubimIntroView extends View {
     private boolean finaleDoneFired = false;
     private Runnable onFinaleDone;
     private static MediaPlayer sActiveAudio;
+    private static final Handler AUDIO_GUARD = new Handler(Looper.getMainLooper());
+    private static final Runnable AUDIO_RELEASE_GUARD = TvSurubimIntroView::releaseStaticAudio;
 
     public TvSurubimIntroView(Context ctx) {
         super(ctx);
@@ -110,7 +114,6 @@ public class TvSurubimIntroView extends View {
         spinPaint.setStrokeCap(Paint.Cap.ROUND);
         ribbonPaint.setStyle(Paint.Style.FILL);
         initRibbons();
-        setLayerType(LAYER_TYPE_HARDWARE, null);
     }
 
     private void initRibbons() {
@@ -182,6 +185,13 @@ public class TvSurubimIntroView extends View {
                 mp.setOnCompletionListener(done -> releaseStaticAudio());
                 mp.setOnErrorListener((errMp, what, extra) -> { releaseStaticAudio(); return true; });
                 mp.start();
+                long guardMs = 15000L;
+                try {
+                    int dur = mp.getDuration();
+                    if (dur > 0 && dur < 30000) guardMs = dur + 2000L;
+                } catch (Throwable ignored) {}
+                AUDIO_GUARD.removeCallbacks(AUDIO_RELEASE_GUARD);
+                AUDIO_GUARD.postDelayed(AUDIO_RELEASE_GUARD, guardMs);
             }
         } catch (Throwable ignored) {
             releaseStaticAudio();
@@ -189,6 +199,7 @@ public class TvSurubimIntroView extends View {
     }
 
     private static void releaseStaticAudio() {
+        AUDIO_GUARD.removeCallbacks(AUDIO_RELEASE_GUARD);
         if (sActiveAudio != null) {
             try {
                 if (sActiveAudio.isPlaying()) sActiveAudio.stop();
@@ -206,6 +217,8 @@ public class TvSurubimIntroView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        if (onFinaleDone != null) removeCallbacks(onFinaleDone);
+        onFinaleDone = null;
         stopIntro();
         super.onDetachedFromWindow();
     }
@@ -235,7 +248,7 @@ public class TvSurubimIntroView extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        canvas.drawColor(Color.parseColor("#05070C"));
+        canvas.drawColor(Color.BLACK);
 
         long nowNs = System.nanoTime();
         if (startNs == 0L) startNs = nowNs;
@@ -409,7 +422,7 @@ public class TvSurubimIntroView extends View {
                 cachedVigH = h;
                 cachedVignetteShader = new LinearGradient(
                         0f, 0f, 0f, h,
-                        new int[]{ 0xCC05070C, 0x0005070C, 0x0005070C, 0xCC05070C },
+                        new int[]{ 0xCC000000, 0x00000000, 0x00000000, 0xCC000000 },
                         new float[]{ 0f, 0.22f, 0.78f, 1f },
                         Shader.TileMode.CLAMP
                 );

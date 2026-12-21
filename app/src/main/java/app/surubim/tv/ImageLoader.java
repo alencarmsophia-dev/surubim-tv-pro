@@ -11,6 +11,7 @@ import android.widget.ImageView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -26,7 +27,7 @@ import java.util.concurrent.Executors;
  * - Redimensionamento automático para no máximo 240x360
  */
 public class ImageLoader {
-    private static final int MAX_MEM_KB = AppExecutors.isLowMemoryDevice() ? (14 * 1024) : (24 * 1024);
+    private static final int MAX_MEM_KB = 12 * 1024;
     private static final long MAX_DISK_BYTES = 35L * 1024L * 1024L;
     private static ImageLoader instance;
 
@@ -43,7 +44,8 @@ public class ImageLoader {
     private ImageLoader(Context ctx) {
         diskDir = new File(ctx.getCacheDir(), "posters");
         if (!diskDir.exists()) diskDir.mkdirs();
-        memCache = new LruCache<String, Bitmap>(MAX_MEM_KB) {
+        int capKb = AppExecutors.isLowMemoryDevice() ? (8 * 1024) : MAX_MEM_KB;
+        memCache = new LruCache<String, Bitmap>(capKb) {
             @Override
             protected int sizeOf(String key, Bitmap value) {
                 return value.getByteCount() / 1024;
@@ -52,6 +54,7 @@ public class ImageLoader {
     }
 
     public void load(final String url, final ImageView iv) {
+        if (iv == null) return;
         iv.setTag(url);
         iv.setImageBitmap(null);
         if (url == null || !url.startsWith("http")) return;
@@ -61,13 +64,15 @@ public class ImageLoader {
             iv.setImageBitmap(cached);
             return;
         }
+        final WeakReference<ImageView> ivRef = new WeakReference<>(iv);
         pool.execute(() -> {
-            if (!url.equals(iv.getTag())) return;
+            if (ivRef.get() == null) return;
             Bitmap bmp = loadDiskOrNet(url, key);
             if (bmp != null) {
                 memCache.put(key, bmp);
                 main.post(() -> {
-                    if (url.equals(iv.getTag())) iv.setImageBitmap(bmp);
+                    ImageView target = ivRef.get();
+                    if (target != null && url.equals(target.getTag())) target.setImageBitmap(bmp);
                 });
             }
         });
@@ -77,27 +82,51 @@ public class ImageLoader {
         File f = new File(diskDir, key + ".img");
         if (f.exists() && f.length() > 0) {
             f.setLastModified(System.currentTimeMillis());
-            return decodeSampled(f);
+            Bitmap decoded = decodeSampled(f);
+            if (decoded != null) return decoded;
+            try { f.delete(); } catch (Throwable ignored) {}
         }
         HttpURLConnection c = null;
+        File tmp = new File(diskDir, key + ".tmp." + Thread.currentThread().getId());
         try {
             c = (HttpURLConnection) new URL(urlStr).openConnection();
             c.setConnectTimeout(6000);
             c.setReadTimeout(8000);
             c.setRequestProperty("User-Agent", "SurubimTV/1.0");
             if (c.getResponseCode() != 200) return null;
-            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(f)) {
+            boolean tooLarge = false;
+            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[8192];
                 int n, total = 0;
-                while ((n = in.read(buf)) > 0 && total < 2 * 1024 * 1024) {
-                    out.write(buf, 0, n);
+                while ((n = in.read(buf)) > 0) {
                     total += n;
+                    if (total > 2 * 1024 * 1024) {
+                        tooLarge = true;
+                        break;
+                    }
+                    out.write(buf, 0, n);
+                }
+            }
+            if (tooLarge || !tmp.exists() || tmp.length() == 0) {
+                try { tmp.delete(); } catch (Throwable ignored) {}
+                return null;
+            }
+            if (!tmp.renameTo(f)) {
+                try { f.delete(); } catch (Throwable ignored) {}
+                if (!tmp.renameTo(f)) {
+                    Bitmap fallback = decodeSampled(tmp);
+                    try { tmp.delete(); } catch (Throwable ignored) {}
+                    return fallback;
                 }
             }
             trimDiskIfNeeded();
-            return decodeSampled(f);
+            Bitmap bmp = decodeSampled(f);
+            if (bmp == null) {
+                try { f.delete(); } catch (Throwable ignored) {}
+            }
+            return bmp;
         } catch (Exception e) {
-            if (f.exists()) f.delete();
+            try { if (tmp.exists()) tmp.delete(); } catch (Throwable ignored) {}
             return null;
         } finally {
             if (c != null) c.disconnect();
@@ -112,17 +141,17 @@ public class ImageLoader {
             int w = opts.outWidth, h = opts.outHeight;
             if (w <= 0 || h <= 0) return null;
             int sample = 1;
-            while ((w / sample) > 520 || (h / sample) > 780) sample *= 2;
+            while ((w / sample) > 260 || (h / sample) > 380) sample *= 2;
             BitmapFactory.Options o2 = new BitmapFactory.Options();
             o2.inSampleSize = sample;
-            o2.inPreferredConfig = AppExecutors.isLowMemoryDevice() ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+            o2.inPreferredConfig = Bitmap.Config.RGB_565;
             return BitmapFactory.decodeFile(f.getAbsolutePath(), o2);
         } catch (Throwable t) {
             return null;
         }
     }
 
-    private void trimDiskIfNeeded() {
+    private synchronized void trimDiskIfNeeded() {
         try {
             File[] files = diskDir.listFiles();
             if (files == null || files.length < 120) return;
@@ -136,6 +165,17 @@ public class ImageLoader {
                 if (sum <= MAX_DISK_BYTES * 3 / 4) break;
             }
         } catch (Exception ignored) {}
+    }
+
+    public void trimMemory() {
+        try {
+            memCache.evictAll();
+        } catch (Throwable ignored) {}
+    }
+
+    public static void trimMemoryIfInitialized() {
+        ImageLoader inst = instance;
+        if (inst != null) inst.trimMemory();
     }
 
     private String md5(String s) {

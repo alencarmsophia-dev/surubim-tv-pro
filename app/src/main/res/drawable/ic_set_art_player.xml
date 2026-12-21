@@ -1,0 +1,41 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="92dp"
+    android:height="72dp"
+    android:viewportWidth="92"
+    android:viewportHeight="72">
+    <!-- Widescreen TV monitor -->
+    <path
+        android:pathData="M28,15 H76 A3,3 0 0 1 79,18 V52 A3,3 0 0 1 76,55 H28 A3,3 0 0 1 25,52 V18 A3,3 0 0 1 28,15 Z"
+        android:strokeColor="#6E7684"
+        android:strokeWidth="1.5"
+        android:fillColor="#00000000" />
+    <!-- TV stand -->
+    <path
+        android:pathData="M52,55 V62 M40,62 H64"
+        android:strokeColor="#6E7684"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+    <!-- Overlapping minimalist media card on left -->
+    <path
+        android:pathData="M16,10 H40 A3,3 0 0 1 43,13 V40 A3,3 0 0 1 40,43 H16 A3,3 0 0 1 13,40 V13 A3,3 0 0 1 16,10 Z"
+        android:fillColor="#0A0B0E"
+        android:strokeColor="#8E96A4"
+        android:strokeWidth="1.5" />
+    <!-- Play triangle inside card -->
+    <path
+        android:pathData="M24,20 L34,26.5 L24,33 Z"
+        android:strokeColor="#8E96A4"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <!-- Clean horizontal control lines inside monitor -->
+    <path
+        android:pathData="M52,25 H69 M52,33 H69 M52,41 H65"
+        android:strokeColor="#6E7684"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+    <!-- Subtle status dots -->
+    <path
+        android:pathData="M48,25 m-1,0 a1,1 0 1,0 2,0 a1,1 0 1,0 -2,0 M48,33 m-1,0 a1,1 0 1,0 2,0 a1,1 0 1,0 -2,0 M48,41 m-1,0 a1,1 0 1,0 2,0 a1,1 0 1,0 -2,0"
+        android:fillColor="#8E96A4" />
+</vector>

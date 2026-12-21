@@ -1,5 +1,6 @@
 package app.surubim.tv;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.animation.ValueAnimator;
 import android.graphics.Color;
@@ -35,6 +36,7 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -139,6 +141,7 @@ public class PlayerActivity extends AppCompatActivity {
     private List<CatalogDb.Item> seriesEpisodes;
     private int epIndex = -1;
     private int retryCount = 0;
+    private Runnable retryTask;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hideHudTask = this::hideHud;
@@ -332,7 +335,11 @@ public class PlayerActivity extends AppCompatActivity {
                     player.seekTo(0L);
                     player.play();
                     pulseSeekBarState(false);
-                    if (currentUrl != null) CatalogDb.get(PlayerActivity.this).clearProgress(currentUrl);
+                    if (currentUrl != null) {
+                        final Context appCtx = getApplicationContext();
+                        final String uClear = currentUrl;
+                        AppExecutors.io(() -> CatalogDb.get(appCtx).clearProgress(uClear));
+                    }
                 }
                 if (seekBar != null) seekBar.requestFocus();
                 resetHudTimer();
@@ -347,21 +354,11 @@ public class PlayerActivity extends AppCompatActivity {
             nxtLp.leftMargin = dp(16);
             btnRow.addView(btnNextEp, nxtLp);
         } else {
-            btnPlayPause = makeMinimalIconBtn(R.drawable.ic_tv_pause, 42, 8, true);
-            btnPlayPause.setContentDescription("Pausar ou continuar");
-            btnPlayPause.setOnClickListener(v -> {
-                if (player != null) {
-                    if (player.isPlaying()) player.pause(); else player.play();
-                    updatePlayPauseLabel();
-                    updateFocusedActionLabel();
-                }
-                resetHudTimer();
-            });
-            btnRow.addView(btnPlayPause);
+            btnPlayPause = null;
 
             btnChannels = makeHudBtn("Canais", 1);
             btnChannels.setOnClickListener(v -> openChannelDrawer());
-            addWithMargin(btnRow, btnChannels);
+            btnRow.addView(btnChannels);
 
             btnPrevCh = makeHudBtn("Anterior", 1);
             btnPrevCh.setVisibility(View.GONE);
@@ -593,6 +590,11 @@ public class PlayerActivity extends AppCompatActivity {
 
             rvDrawer = new RecyclerView(this);
             rvDrawer.setLayoutManager(new LinearLayoutManager(this));
+            rvDrawer.setItemAnimator(null);
+            rvDrawer.setHasFixedSize(true);
+            rvDrawer.setItemViewCacheSize(14);
+            rvDrawer.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            rvDrawer.setVerticalScrollBarEnabled(false);
             drawerAdapter = new DrawerAdapter();
             rvDrawer.setAdapter(drawerAdapter);
             channelDrawer.addView(rvDrawer, new LinearLayout.LayoutParams(
@@ -607,40 +609,60 @@ public class PlayerActivity extends AppCompatActivity {
         playUrl(currentTitle, currentUrl, currentLogo, currentGroup);
 
         if (currentType == 0) {
+            final Context appCtx = getApplicationContext();
+            final String grpSnap = currentGroup;
+            final String urlSnap = currentUrl;
             AppExecutors.io(() -> {
-                liveChannels = CatalogDb.get(this).getChannelsInGroup(currentGroup, 500);
-                for (int i = 0; i < liveChannels.size(); i++) {
-                    if (currentUrl != null && currentUrl.equals(liveChannels.get(i).url)) {
-                        liveIndex = i;
+                final List<CatalogDb.Item> loaded = CatalogDb.get(appCtx).getChannelsInGroup(grpSnap, 500);
+                int foundIdx = -1;
+                for (int i = 0; i < loaded.size(); i++) {
+                    if (urlSnap != null && urlSnap.equals(loaded.get(i).url)) {
+                        foundIdx = i;
                         break;
                     }
                 }
+                final int idxFinal = foundIdx;
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    liveChannels = loaded;
+                    if (idxFinal >= 0) liveIndex = idxFinal;
                     if (drawerAdapter != null) drawerAdapter.notifyDataSetChanged();
                     updateHudButtons();
                 });
             });
         } else if (currentType == 2) {
+            final Context appCtx = getApplicationContext();
+            final String snSnap = seriesName;
+            final String titleSnap = currentTitle;
+            final String urlSnap = currentUrl;
             AppExecutors.io(() -> {
-                String sKey = (seriesName != null) ? seriesName.trim() : "";
-                if (sKey.isEmpty() && currentTitle != null) {
-                    sKey = currentTitle
+                String sKey = (snSnap != null) ? snSnap.trim() : "";
+                if (sKey.isEmpty() && titleSnap != null) {
+                    sKey = titleSnap
                             .replaceAll("(?i)^T\\d+\\s*[·\\-]?\\s*E\\d+\\s*[—\\-:]?\\s*", "")
                             .replaceAll("(?i)\\s*[\\-—]?\\s*S\\d+\\s*E\\d+.*$", "")
                             .replaceAll("(?i)\\s*[\\-—]?\\s*T\\d+\\s*E\\d+.*$", "")
                             .trim();
                 }
-                if (!sKey.isEmpty()) {
-                    seriesEpisodes = CatalogDb.get(this).getEpisodes(sKey);
-                    epIndex = -1;
-                    for (int i = 0; i < seriesEpisodes.size(); i++) {
-                        if (currentUrl != null && currentUrl.equals(seriesEpisodes.get(i).url)) {
-                            epIndex = i;
+                final List<CatalogDb.Item> loaded = !sKey.isEmpty() ? CatalogDb.get(appCtx).getEpisodes(sKey) : null;
+                int foundIdx = -1;
+                if (loaded != null) {
+                    for (int i = 0; i < loaded.size(); i++) {
+                        if (urlSnap != null && urlSnap.equals(loaded.get(i).url)) {
+                            foundIdx = i;
                             break;
                         }
                     }
                 }
-                runOnUiThread(this::updateHudButtons);
+                final int idxFinal = foundIdx;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (loaded != null) {
+                        seriesEpisodes = loaded;
+                        epIndex = idxFinal;
+                    }
+                    updateHudButtons();
+                });
             });
         }
     }
@@ -781,6 +803,8 @@ public class PlayerActivity extends AppCompatActivity {
             applySeekBarFocusVisual(true);
         } else if (btnPlayPause != null) {
             btnPlayPause.requestFocus();
+        } else if (btnChannels != null) {
+            btnChannels.requestFocus();
         }
     }
 
@@ -1177,9 +1201,12 @@ public class PlayerActivity extends AppCompatActivity {
             if (currentType != 0 && currentUrl != null && target >= 5000L) {
                 CatalogDb.Item curEpSc = (currentType == 2 && seriesEpisodes != null && epIndex >= 0 && epIndex < seriesEpisodes.size())
                         ? seriesEpisodes.get(epIndex) : null;
-                CatalogDb.get(this).saveProgressMeta(currentUrl, target, Math.max(0L, player.getDuration()), currentType, currentTitle,
-                        (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEpSc != null ? curEpSc.seriesName : ""),
-                        curEpSc != null ? curEpSc.season : currentSeason, curEpSc != null ? curEpSc.episode : currentEpisode, currentLogo, currentGroup);
+                final Context appCtx = getApplicationContext();
+                final String u = currentUrl, tit = currentTitle, lg = currentLogo, grp = currentGroup;
+                final String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEpSc != null ? curEpSc.seriesName : "");
+                final int tp = currentType, sNum = curEpSc != null ? curEpSc.season : currentSeason, eNum = curEpSc != null ? curEpSc.episode : currentEpisode;
+                final long dur = Math.max(0L, player.getDuration());
+                AppExecutors.io(() -> CatalogDb.get(appCtx).saveProgressMeta(u, target, dur, tp, tit, sn, sNum, eNum, lg, grp));
             }
         }
         handler.postDelayed(() -> userSeeking = false, 450);
@@ -1212,7 +1239,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (focusControls) {
             if (currentType != 0 && btnRestart != null) btnRestart.requestFocus();
-            else if (btnPlayPause != null) btnPlayPause.requestFocus();
+            else if (btnPlayPause != null) btnPlayPause.requestFocus(); else if (btnChannels != null) btnChannels.requestFocus();
         } else if (currentType != 0 && seekBar != null) {
             seekBar.requestFocus();
         }
@@ -1241,7 +1268,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         hideHud();
         channelDrawer.setVisibility(View.VISIBLE);
-        if (drawerAdapter != null) drawerAdapter.notifyDataSetChanged();
+        if (drawerAdapter != null) drawerAdapter.refreshActiveItem();
         final int target = Math.max(0, liveIndex);
         rvDrawer.scrollToPosition(target);
         rvDrawer.post(() -> {
@@ -1318,37 +1345,40 @@ public class PlayerActivity extends AppCompatActivity {
         boolean isLive = (currentType == 0);
         int minB, maxB, playB, rebufB, bufBytes;
         if (isLive) {
-            minB = bufProf == 2 ? 20000 : (bufProf == 1 ? 15000 : 12000);
-            maxB = bufProf == 2 ? 40000 : (bufProf == 1 ? 30000 : 25000);
-            playB = bufProf == 2 ? 2500 : 2000;
-            rebufB = bufProf == 2 ? 4500 : 3500;
-            bufBytes = (AppExecutors.isLowMemoryDevice() ? 14 : (bufProf == 2 ? 24 : 16)) * 1024 * 1024;
+            // Ao Vivo anti-oscilação: colchão real de 3.2s-4.5s + teto seguro de RAM para TVs de 1 GB
+            minB = bufProf == 2 ? 28000 : (bufProf == 1 ? 22000 : 18000);
+            maxB = bufProf == 2 ? 50000 : (bufProf == 1 ? 42000 : 35000);
+            playB = bufProf == 2 ? 4500 : (bufProf == 1 ? 3800 : 3200);
+            rebufB = bufProf == 2 ? 6500 : (bufProf == 1 ? 5500 : 4800);
+            bufBytes = (AppExecutors.isLowMemoryDevice() ? 16 : (bufProf == 2 ? 28 : 20)) * 1024 * 1024;
         } else {
-            // Filmes e Séries: inicia rápido (2s) e pré-carrega 25s-50s com teto seguro de 32-40 MB (zero OOM na Fire TV!)
-            minB = bufProf == 2 ? 35000 : (bufProf == 1 ? 30000 : 25000);
-            maxB = bufProf == 2 ? 70000 : (bufProf == 1 ? 60000 : 50000);
-            playB = 2000;
-            rebufB = 3500;
+            // Filmes e Séries: colchão anti-queda com teto seguro de 20-40 MB (zero OOM em TVs 1 GB!)
+            minB = bufProf == 2 ? 40000 : (bufProf == 1 ? 32000 : 28000);
+            maxB = bufProf == 2 ? 75000 : (bufProf == 1 ? 65000 : 55000);
+            playB = bufProf == 2 ? 3000 : (bufProf == 1 ? 2500 : 2200);
+            rebufB = bufProf == 2 ? 5000 : (bufProf == 1 ? 4200 : 3800);
             bufBytes = (AppExecutors.isLowMemoryDevice() ? (bufProf == 2 ? 24 : 20) : (bufProf == 2 ? 40 : 32)) * 1024 * 1024;
         }
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(minB, maxB, playB, rebufB)
                 .setTargetBufferBytes(bufBytes)
-                .setBackBuffer(isLive ? 0 : 8000, false)
+                .setBackBuffer(isLive ? 0 : 12000, false)
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
 
         DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
+                .setKeepPostFor302Redirects(true)
                 .setConnectTimeoutMs(10000)
-                .setReadTimeoutMs(15000)
+                .setReadTimeoutMs(18000)
                 .setUserAgent("Mozilla/5.0 (Linux; Android TV) SurubimTV/2.5");
 
         androidx.media3.exoplayer.DefaultRenderersFactory renderersFactory =
                 new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true);
         player = new ExoPlayer.Builder(this, renderersFactory)
                 .setLoadControl(loadControl)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory)
+                        .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(8)))
                 .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
                         .setUsage(androidx.media3.common.C.USAGE_MEDIA)
                         .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -1381,19 +1411,25 @@ public class PlayerActivity extends AppCompatActivity {
                 } else if (state == Player.STATE_ENDED) {
                     pbBuffering.setVisibility(View.GONE);
                     if (currentType != 0 && currentUrl != null) {
-                        long endDur = player != null ? Math.max(0L, player.getDuration()) : 0L;
+                        final Context appCtx = getApplicationContext();
+                        final long endDur = player != null ? Math.max(0L, player.getDuration()) : 0L;
+                        final String uEnd = currentUrl, titEnd = currentTitle, lgEnd = currentLogo, grpEnd = currentGroup;
                         if (currentType == 2) {
                             CatalogDb.Item curEp = (seriesEpisodes != null && epIndex >= 0 && epIndex < seriesEpisodes.size())
                                     ? seriesEpisodes.get(epIndex) : null;
-                            int sNum = curEp != null ? curEp.season : currentSeason;
-                            int eNum = curEp != null ? curEp.episode : currentEpisode;
-                            String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEp != null ? curEp.seriesName : "");
-                            CatalogDb.get(PlayerActivity.this).markEpisodeCompleted(
-                                    currentUrl, endDur, currentTitle, sn, sNum, eNum, currentLogo, currentGroup);
+                            final int sNum = curEp != null ? curEp.season : currentSeason;
+                            final int eNum = curEp != null ? curEp.episode : currentEpisode;
+                            final String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEp != null ? curEp.seriesName : "");
+                            AppExecutors.io(() -> {
+                                CatalogDb.get(appCtx).markEpisodeCompleted(uEnd, endDur, titEnd, sn, sNum, eNum, lgEnd, grpEnd);
+                                CloudSyncHelper.pushAsync(appCtx);
+                            });
                         } else {
-                            CatalogDb.get(PlayerActivity.this).clearProgress(currentUrl);
+                            AppExecutors.io(() -> {
+                                CatalogDb.get(appCtx).clearProgress(uEnd);
+                                CloudSyncHelper.pushAsync(appCtx);
+                            });
                         }
-                        CloudSyncHelper.pushAsync(PlayerActivity.this);
                     }
                     if (sleepMode == 4) {
                         sleepFinishTask.run();
@@ -1425,7 +1461,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
-                int maxRetries = (currentType == 0) ? 4 : 2;
+                int maxRetries = (currentType == 0) ? 7 : 4;
                 if (retryCount < maxRetries) {
                     retryCount++;
                     long delayMs = (currentType == 0) ? (retryCount * 2000L) : 1800L;
@@ -1433,16 +1469,18 @@ public class PlayerActivity extends AppCompatActivity {
                     if (currentType != 0) {
                         Toast.makeText(PlayerActivity.this, "Reconectando (" + retryCount + "/" + maxRetries + ")...", Toast.LENGTH_SHORT).show();
                     }
-                    handler.postDelayed(() -> {
+                    if (retryTask != null) handler.removeCallbacks(retryTask);
+                    retryTask = () -> {
                         if (player != null && !isFinishing() && !isDestroyed()) {
                             if (currentType == 0 && currentUrl != null && !currentUrl.isEmpty()) {
                                 player.stop();
-                                player.setMediaItem(MediaItem.fromUri(ProfileManager.rewriteUrl(PlayerActivity.this, currentUrl)));
+                                player.setMediaItem(buildCinemaMediaItem(currentUrl));
                             }
                             player.prepare();
                             player.play();
                         }
-                    }, delayMs);
+                    };
+                    handler.postDelayed(retryTask, delayMs);
                 } else {
                     pbBuffering.setVisibility(View.GONE);
                     Toast.makeText(PlayerActivity.this, "Não foi possível reproduzir este canal/vídeo.", Toast.LENGTH_LONG).show();
@@ -1493,6 +1531,7 @@ public class PlayerActivity extends AppCompatActivity {
         currentLogo = logo;
         if (grp != null && !grp.isEmpty()) currentGroup = grp;
         retryCount = 0;
+        if (retryTask != null) { handler.removeCallbacks(retryTask); retryTask = null; }
         playbackStarted = false;
         if (hudVisible) hideHud();
         if (scrubMode) {
@@ -1521,43 +1560,65 @@ public class PlayerActivity extends AppCompatActivity {
                     .putString("last_live_logo", l != null ? l : "")
                     .putString("last_live_group", g != null ? g : "")
                     .apply();
-            AppExecutors.io(() -> CatalogDb.get(this).recordLiveRecent(u, t, l, g));
+            final Context liveAppCtx = getApplicationContext();
+            AppExecutors.io(() -> CatalogDb.get(liveAppCtx).recordLiveRecent(u, t, l, g));
         }
 
         pendingResumeMs = 0L;
-        long startPosMs = 0L;
-        if (currentType != 0) {
-            long forcedStart = getIntent().getLongExtra("start_ms", 0L);
-            if (forcedStart > 0L) {
-                startPosMs = forcedStart;
-                getIntent().removeExtra("start_ms");
-            } else {
-                long savedPos = (currentType == 1) ? CatalogDb.get(this).getProgressByUrlOrTitle(url, title) : CatalogDb.get(this).getProgress(url);
-                if (savedPos >= 5000L) startPosMs = savedPos;
-            }
+        long forcedStart = (currentType != 0) ? getIntent().getLongExtra("start_ms", 0L) : 0L;
+        if (forcedStart > 0L) getIntent().removeExtra("start_ms");
+        if (currentType == 0 || forcedStart > 0L) {
+            long startPosMs = (currentType != 0) ? forcedStart : 0L;
             pendingResumeMs = startPosMs;
-        }
-        MediaItem mediaItem = MediaItem.fromUri(ProfileManager.rewriteUrl(PlayerActivity.this, url));
-        if (startPosMs >= 5000L) {
-            player.setMediaItem(mediaItem, startPosMs);
+            MediaItem mediaItem = buildCinemaMediaItem(url);
+            if (startPosMs >= 5000L) player.setMediaItem(mediaItem, startPosMs);
+            else player.setMediaItem(mediaItem);
+            player.prepare();
+            player.play();
+            if (currentType != 0) {
+                handler.removeCallbacks(autoSaveTask);
+                handler.postDelayed(autoSaveTask, 10000);
+            }
         } else {
-            player.setMediaItem(mediaItem);
-        }
-        player.prepare();
-        player.play();
-        if (currentType != 0) {
-            handler.removeCallbacks(autoSaveTask);
-            handler.postDelayed(autoSaveTask, 10000);
+            final Context appCtx = getApplicationContext();
+            final int tpSnap = currentType;
+            final String urlSnap = url;
+            final String titleSnap = title;
+            AppExecutors.io(() -> {
+                long savedPos = 0L;
+                try {
+                    savedPos = (tpSnap == 1) ? CatalogDb.get(appCtx).getProgressByUrlOrTitle(urlSnap, titleSnap) : CatalogDb.get(appCtx).getProgress(urlSnap);
+                } catch (Throwable ignored) {}
+                final long startPosMs = savedPos >= 5000L ? savedPos : 0L;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || player == null) return;
+                    if (urlSnap != null && !urlSnap.equals(currentUrl)) return;
+                    pendingResumeMs = startPosMs;
+                    MediaItem mediaItem = buildCinemaMediaItem(urlSnap);
+                    if (startPosMs >= 5000L) player.setMediaItem(mediaItem, startPosMs);
+                    else player.setMediaItem(mediaItem);
+                    player.prepare();
+                    player.play();
+                    handler.removeCallbacks(autoSaveTask);
+                    handler.postDelayed(autoSaveTask, 10000);
+                });
+            });
         }
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
-        // Enquanto o vídeo ainda não começou a rodar, nenhuma tecla abre o layout (somente Voltar funciona!)
+        // Enquanto o vídeo ainda não começou a rodar, protege o layout mas permite zapping em canais ao vivo travados
         if (!playbackStarted) {
             if (code == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
-            return true;
+            if (currentType == 0 && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+                    || code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_CHANNEL_DOWN
+                    || code == KeyEvent.KEYCODE_DPAD_LEFT)) {
+                // deixa seguir para o zapping/gaveta de canais ao vivo
+            } else {
+                return true;
+            }
         }
         // Teclas dedicadas de midia do controle funcionam SEMPRE (com HUD aberto ou fechado!)
         boolean isMediaToggle = (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
@@ -1762,6 +1823,7 @@ public class PlayerActivity extends AppCompatActivity {
                 }
             }
             if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                if (currentType == 0) { showHud(); return true; }
                 if (player != null) {
                     if (player.isPlaying()) player.pause(); else player.play();
                 }
@@ -1769,6 +1831,10 @@ public class PlayerActivity extends AppCompatActivity {
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                if (nextEpCard != null && nextEpCard.getVisibility() == View.VISIBLE && btnNextEpCardGo != null && event.getRepeatCount() == 0) {
+                    btnNextEpCardGo.performClick();
+                    return true;
+                }
                 if (currentType != 0 && player != null && event.getRepeatCount() == 0) {
                     boolean willPause = player.isPlaying();
                     if (willPause) player.pause(); else player.play();
@@ -1788,8 +1854,19 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private class DrawerAdapter extends RecyclerView.Adapter<DrawerAdapter.VH> {
+        private int lastHighlightedIdx = -1;
+        void refreshActiveItem() {
+            int cur = liveIndex;
+            if (lastHighlightedIdx == cur) return;
+            int prev = lastHighlightedIdx;
+            lastHighlightedIdx = cur;
+            if (prev >= 0 && prev < getItemCount()) notifyItemChanged(prev);
+            if (cur >= 0 && cur < getItemCount()) notifyItemChanged(cur);
+        }
         class VH extends RecyclerView.ViewHolder {
             final TextView tv;
+            CatalogDb.Item boundItem;
+            int boundPos = -1;
             VH(TextView t) { super(t); tv = t; }
         }
         @NonNull @Override
@@ -1801,24 +1878,30 @@ public class PlayerActivity extends AppCompatActivity {
             tv.setPadding(dp(12), dp(10), dp(12), dp(10));
             tv.setBackgroundResource(R.drawable.bg_nav);
             tv.setFocusable(true);
+            if (Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(4);
             tv.setLayoutParams(lp);
-            return new VH(tv);
+            final VH vh = new VH(tv);
+            tv.setOnClickListener(v -> {
+                if (vh.boundItem != null) {
+                    switchLiveTo(vh.boundItem.name, vh.boundItem.url, vh.boundItem.logo, vh.boundItem.grp, vh.boundPos);
+                    closeChannelDrawer();
+                }
+            });
+            return vh;
         }
         @Override
         public void onBindViewHolder(@NonNull VH h, int pos) {
             CatalogDb.Item it = liveChannels.get(pos);
+            h.boundItem = it;
+            h.boundPos = pos;
             boolean active = (pos == liveIndex);
             h.tv.setText(it.name);
             h.tv.setSelected(active);
             h.tv.setTextColor(active ? Color.parseColor("#D9A441") : Color.parseColor("#E6EAF2"));
             h.tv.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
-            h.tv.setOnClickListener(v -> {
-                switchLiveTo(it.name, it.url, it.logo, it.grp, pos);
-                closeChannelDrawer();
-            });
         }
         @Override
         public int getItemCount() { return liveChannels != null ? liveChannels.size() : 0; }
@@ -1831,11 +1914,13 @@ public class PlayerActivity extends AppCompatActivity {
             if (pos >= 5000L) {
                 CatalogDb.Item curEp = (currentType == 2 && seriesEpisodes != null && epIndex >= 0 && epIndex < seriesEpisodes.size())
                         ? seriesEpisodes.get(epIndex) : null;
-                int sNum = curEp != null ? curEp.season : currentSeason;
-                int eNum = curEp != null ? curEp.episode : currentEpisode;
-                String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEp != null ? curEp.seriesName : "");
-                CatalogDb.get(this).saveProgressMeta(
-                        currentUrl, pos, dur, currentType, currentTitle, sn, sNum, eNum, currentLogo, currentGroup);
+                final Context appCtx = getApplicationContext();
+                final int sNum = curEp != null ? curEp.season : currentSeason;
+                final int eNum = curEp != null ? curEp.episode : currentEpisode;
+                final String sn = (seriesName != null && !seriesName.isEmpty()) ? seriesName : (curEp != null ? curEp.seriesName : "");
+                final String u = currentUrl, tit = currentTitle, lg = currentLogo, grp = currentGroup;
+                final int tp = currentType;
+                AppExecutors.io(() -> CatalogDb.get(appCtx).saveProgressMeta(u, pos, dur, tp, tit, sn, sNum, eNum, lg, grp));
             }
         }
     }
@@ -1844,6 +1929,10 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         CatalogDb.setPlaybackActive(true);
+        if (hudVisible || (currentType == 2 && player != null)) {
+            handler.removeCallbacks(progressTick);
+            handler.postDelayed(progressTick, 1000);
+        }
     }
 
     @Override
@@ -1851,6 +1940,12 @@ public class PlayerActivity extends AppCompatActivity {
         super.onPause();
         CatalogDb.setPlaybackActive(false);
         handler.removeCallbacks(autoSaveTask);
+        handler.removeCallbacks(progressTick);
+        handler.removeCallbacks(hideHudTask);
+        handler.removeCallbacks(pauseSpotlightTask);
+        handler.removeCallbacks(dpadSeekCommit);
+        if (retryTask != null) { handler.removeCallbacks(retryTask); retryTask = null; }
+        scrubMode = false;
         savePos();
         if (currentType != 0) CloudSyncHelper.pushAsync(this);
         if (player != null) player.pause();
@@ -1915,7 +2010,14 @@ public class PlayerActivity extends AppCompatActivity {
         if (activeInstance == this) activeInstance = null;
         CloudSyncHelper.reportTvStatusAsync(this, false, true, "", 0L, 0L, currentType, true);
         handler.removeCallbacksAndMessages(null);
+        if (thumbAlphaAnim != null) {
+            try { thumbAlphaAnim.cancel(); } catch (Throwable ignored) {}
+            thumbAlphaAnim = null;
+        }
         savePos();
+        if (playerView != null) {
+            try { playerView.setPlayer(null); } catch (Throwable ignored) {}
+        }
         if (player != null) {
             player.release();
             player = null;
@@ -1995,4 +2097,37 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
+
+    private MediaItem buildCinemaMediaItem(String rawUrl) {
+        String resolved = ProfileManager.rewriteUrl(PlayerActivity.this, rawUrl);
+        MediaItem.Builder mb = new MediaItem.Builder().setUri(resolved);
+        if (currentType == 0) {
+            mb.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(6000L)
+                    .setMinOffsetMs(3500L)
+                    .setMaxOffsetMs(15000L)
+                    .setMinPlaybackSpeed(0.97f)
+                    .setMaxPlaybackSpeed(1.03f)
+                    .build());
+        }
+        return mb.build();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            ImageLoader.trimMemoryIfInitialized();
+            ProCinemaHomeHelper.trimMemoryCaches();
+            TmdbClient.trimMemoryCaches();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        ImageLoader.trimMemoryIfInitialized();
+        ProCinemaHomeHelper.trimMemoryCaches();
+        TmdbClient.trimMemoryCaches();
+    }
 }

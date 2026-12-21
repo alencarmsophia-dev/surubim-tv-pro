@@ -1,0 +1,44 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="92dp"
+    android:height="72dp"
+    android:viewportWidth="92"
+    android:viewportHeight="72">
+    <!-- Minimalist TV screen -->
+    <path
+        android:pathData="M16,14 H62 A3,3 0 0 1 65,17 V47 A3,3 0 0 1 62,50 H16 A3,3 0 0 1 13,47 V17 A3,3 0 0 1 16,14 Z"
+        android:strokeColor="#6E7684"
+        android:strokeWidth="1.5"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M39,50 V57 M29,57 H49"
+        android:strokeColor="#6E7684"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+    <!-- Wi-Fi arcs inside TV -->
+    <path
+        android:pathData="M29,30 C34.5,24.5 43.5,24.5 49,30"
+        android:strokeColor="#8E96A4"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M33,34.5 C36.3,31.2 41.7,31.2 45,34.5"
+        android:strokeColor="#8E96A4"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M39,39.5 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0"
+        android:fillColor="#8E96A4" />
+    <!-- Companion phone silhouette overlapping right -->
+    <path
+        android:pathData="M61,24 H76 A3,3 0 0 1 79,27 V57 A3,3 0 0 1 76,60 H61 A3,3 0 0 1 58,57 V27 A3,3 0 0 1 61,24 Z"
+        android:fillColor="#0A0B0E"
+        android:strokeColor="#8E96A4"
+        android:strokeWidth="1.5" />
+    <path
+        android:pathData="M66,55 H71"
+        android:strokeColor="#6E7684"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+</vector>

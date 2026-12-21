@@ -54,7 +54,6 @@ public class ProCategoryGridDialog {
         root.addView(buildEditorialHeader(act, "CATÁLOGO SURUBIM", title, "", dlg));
 
         ScrollView scroll = new ScrollView(act);
-        scroll.setFocusable(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipChildren(true);
         scroll.setClipToPadding(true);
@@ -111,7 +110,7 @@ public class ProCategoryGridDialog {
             }
             final int rawSize = rawBatch != null ? rawBatch.size() : 0;
             h.post(() -> {
-                if (!dlg.isShowing()) return;
+                if (act.isFinishing() || act.isDestroyed() || !dlg.isShowing()) return;
                 if (rawSize == 0) {
                     btnMore.setVisibility(View.GONE);
                     return;
@@ -138,6 +137,9 @@ public class ProCategoryGridDialog {
                     card.setOnFocusChangeListener((v, has) -> styleCard(act, card, has));
                     if (colIdx == 4) card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
                     card.setOnClickListener(v -> {
+                        long nowMs = android.os.SystemClock.elapsedRealtime();
+                        if (nowMs - lastGridPickMs < 550L) return;
+                        lastGridPickMs = nowMs;
                         if (onPick != null) onPick.onPick(it);
                     });
 
@@ -153,13 +155,15 @@ public class ProCategoryGridDialog {
                 shownCount[0] += batch.size();
                 offset[0] += rawSize;
                 btnMore.setVisibility(rawSize >= PAGE ? View.VISIBLE : View.GONE);
+                if (shownCount[0] == 0 && rawSize >= PAGE) {
+                    btnMore.requestFocus();
+                }
             });
         });
 
         btnMore.setOnClickListener(v -> loadPage[0].run());
         dlg.setOnDismissListener(d -> h.removeCallbacksAndMessages(null));
         dlg.setContentView(root);
-        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         loadPage[0].run();
     }
@@ -183,7 +187,6 @@ public class ProCategoryGridDialog {
         root.addView(buildEditorialHeader(act, "SUA SELEÇÃO", title, items.size() + (items.size() == 1 ? " título" : " títulos"), dlg));
 
         ScrollView scroll = new ScrollView(act);
-        scroll.setFocusable(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipChildren(true);
         scroll.setClipToPadding(true);
@@ -227,13 +230,15 @@ public class ProCategoryGridDialog {
 
             card.setOnFocusChangeListener((v, has) -> {
                 styleCard(act, card, has);
-                v.animate().cancel();
                 v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(130).start();
                 if (Build.VERSION.SDK_INT >= 21) v.setZ(has ? 12f : 0f);
             });
             final int listCol = i % 5;
             if (listCol == 4) card.setOnKeyListener((v, kc, ev) -> ev.getAction() == android.view.KeyEvent.ACTION_DOWN && kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
             card.setOnClickListener(v -> {
+                long nowMs = android.os.SystemClock.elapsedRealtime();
+                if (nowMs - lastGridPickMs < 550L) return;
+                lastGridPickMs = nowMs;
                 if (onPick != null) onPick.onPick(it);
             });
 
@@ -252,7 +257,6 @@ public class ProCategoryGridDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         dlg.setContentView(root);
-        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         dlg.show();
         if (firstFocus != null) {
             final View ff = firstFocus;
@@ -260,30 +264,39 @@ public class ProCategoryGridDialog {
         }
     }
 
+    private static long lastGridPickMs = 0L;
+    private static float cachedGridDensity = -1f;
+    private static android.graphics.drawable.Drawable gridCardFocus;
+    private static android.graphics.drawable.Drawable gridCardIdle;
+
     private static void styleCard(Activity act, FrameLayout card, boolean focused) {
-        int rad = dp(act, 10);
-        if (Build.VERSION.SDK_INT >= 23) {
-            if (focused) {
-                GradientDrawable innerGap = new GradientDrawable();
-                innerGap.setColor(Color.TRANSPARENT);
-                innerGap.setCornerRadius(rad);
-                innerGap.setStroke(dp(act, 4), Color.parseColor("#E605070C"));
+        float d = act.getResources().getDisplayMetrics().density;
+        if (cachedGridDensity != d || gridCardFocus == null) {
+            cachedGridDensity = d;
+            int rad = dp(act, 10);
+            GradientDrawable innerGap = new GradientDrawable();
+            innerGap.setColor(Color.TRANSPARENT);
+            innerGap.setCornerRadius(rad);
+            innerGap.setStroke(dp(act, 4), Color.parseColor("#E605070C"));
 
-                GradientDrawable outerRing = new GradientDrawable();
-                outerRing.setColor(Color.TRANSPARENT);
-                outerRing.setCornerRadius(rad);
-                outerRing.setStroke(Math.max(2, Math.round(2.5f * act.getResources().getDisplayMetrics().density)), Color.parseColor("#E5B85C"));
+            GradientDrawable outerRing = new GradientDrawable();
+            outerRing.setColor(Color.TRANSPARENT);
+            outerRing.setCornerRadius(rad);
+            outerRing.setStroke(Math.max(2, Math.round(2.5f * d)), Color.parseColor("#E5B85C"));
+            gridCardFocus = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{ innerGap, outerRing });
 
-                card.setForeground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ innerGap, outerRing }));
-            } else {
-                GradientDrawable idle = new GradientDrawable();
-                idle.setColor(Color.TRANSPARENT);
-                idle.setCornerRadius(rad);
-                idle.setStroke(dp(act, 1), Color.parseColor("#18FFFFFF"));
-                card.setForeground(idle);
-            }
+            GradientDrawable idle = new GradientDrawable();
+            idle.setColor(Color.TRANSPARENT);
+            idle.setCornerRadius(rad);
+            idle.setStroke(dp(act, 1), Color.parseColor("#18FFFFFF"));
+            gridCardIdle = idle;
         }
-        card.animate().cancel();
+        if (Build.VERSION.SDK_INT >= 23) {
+            android.graphics.drawable.Drawable proto = focused ? gridCardFocus : gridCardIdle;
+            android.graphics.drawable.Drawable.ConstantState cs = (proto != null) ? proto.getConstantState() : null;
+            card.setForeground(cs != null ? cs.newDrawable().mutate() : proto);
+        }
         card.animate().scaleX(focused ? 1.05f : 1f).scaleY(focused ? 1.05f : 1f).setDuration(160L).start();
         if (Build.VERSION.SDK_INT >= 21) card.setZ(focused ? 14f : 1f);
     }
@@ -326,7 +339,7 @@ public class ProCategoryGridDialog {
         TextView tvEye = new TextView(act);
         tvEye.setText(eyebrow);
         tvEye.setTextColor(Color.parseColor("#E5B85C"));
-        tvEye.setTextSize(11f);
+        tvEye.setTextSize(10f);
         tvEye.setLetterSpacing(0.18f);
         tvEye.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         titleCol.addView(tvEye);

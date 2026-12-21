@@ -86,8 +86,15 @@ public class ProCinemaHomeHelper {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Interpolator smoothInterp = (Build.VERSION.SDK_INT >= 21) ? new PathInterpolator(0.22f, 1f, 0.36f, 1f) : new DecelerateInterpolator(2.0f);
 
-    // Cache em RAM dedicado para backdrops HD 1280x720 (sem downsampling de thumbnail!)
-    private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<>(AppExecutors.isLowMemoryDevice() ? 5 : 8);
+    // Cache em RAM dedicado para backdrops HD 1280x720 medido em KB (seguro em TVs 1 GB RAM)
+    private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<String, Bitmap>(
+            AppExecutors.isLowMemoryDevice() ? (9 * 1024) : (18 * 1024)) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            return (value != null && !value.isRecycled()) ? Math.max(1, value.getByteCount() / 1024) : 1;
+        }
+    };
+    private static final java.util.concurrent.atomic.AtomicInteger SHADOW_GEN = new java.util.concurrent.atomic.AtomicInteger(0);
     private static final Handler MAIN_H = new Handler(Looper.getMainLooper());
     private static final DecelerateInterpolator SHARED_INTERP = new DecelerateInterpolator(1.8f);
     private static final class LazyRowEntry {
@@ -1707,6 +1714,7 @@ public class ProCinemaHomeHelper {
      */
     public static void forceFullCatalogReload(final Activity act, final String reasonToast) {
         if (!SurubimTvApp.isActivityInForeground(act)) return;
+        SHADOW_GEN.incrementAndGet();
         silentShadowRunning = false;
         final android.content.Context appCtx = act.getApplicationContext();
         if (reasonToast != null && !reasonToast.isEmpty()) {
@@ -1775,6 +1783,9 @@ public class ProCinemaHomeHelper {
         final String tok = sp.getString("token", "");
         if (tok == null || tok.isEmpty()) return;
 
+        final int myShadowGen = SHADOW_GEN.incrementAndGet();
+        final android.content.Context appCtx = act.getApplicationContext();
+        final java.lang.ref.WeakReference<Activity> actWeak = new java.lang.ref.WeakReference<>(act);
         silentShadowRunning = true;
         if (manual) {
             Toast.makeText(act, "Atualizando catálogo em segundo plano — pode continuar navegando!", Toast.LENGTH_LONG).show();
@@ -1782,15 +1793,18 @@ public class ProCinemaHomeHelper {
         final Handler mainH = new Handler(Looper.getMainLooper());
         Thread t = new Thread(() -> {
             try {
+                if (SHADOW_GEN.get() != myShadowGen) return;
                 if (!manual && CatalogDb.isPlaybackActive()) {
                     pendingAutoCatalogUpdate = true;
                     return;
                 }
-                ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
+                ApiClient.ApiResult res = ApiClient.getSignedUrls(appCtx, tok);
+                if (SHADOW_GEN.get() != myShadowGen) return;
                 if (res.code != 200 || res.json == null) {
                     if (manual) mainH.post(() -> {
-                        if (act != null && !act.isFinishing() && !act.isDestroyed()) {
-                            Toast.makeText(act, "Não foi possível verificar o catálogo agora.", Toast.LENGTH_SHORT).show();
+                        Activity a = actWeak.get();
+                        if (a != null && !a.isFinishing() && !a.isDestroyed()) {
+                            Toast.makeText(a, "Não foi possível verificar o catálogo agora.", Toast.LENGTH_SHORT).show();
                         }
                     });
                     return;
@@ -1827,7 +1841,9 @@ public class ProCinemaHomeHelper {
                 String url = cat.getString("url");
                 long sz = cat.optLong("size", 0L);
 
-                CatalogDb.get(act).importAllInBackgroundShadow(url, sz, null);
+                if (SHADOW_GEN.get() != myShadowGen) return;
+                CatalogDb.get(appCtx).importAllInBackgroundShadow(url, sz, null);
+                if (SHADOW_GEN.get() != myShadowGen) return;
                 pendingAutoCatalogUpdate = false;
                 sp.edit()
                         .putBoolean("loaded_0", true)
@@ -1838,8 +1854,9 @@ public class ProCinemaHomeHelper {
                         .apply();
                 if (manual) {
                     mainH.post(() -> {
-                        if (!act.isFinishing() && !act.isDestroyed()) {
-                            Toast.makeText(act, "Catálogo atualizado em segundo plano!", Toast.LENGTH_LONG).show();
+                        Activity a = actWeak.get();
+                        if (a != null && !a.isFinishing() && !a.isDestroyed()) {
+                            Toast.makeText(a, "Catálogo atualizado em segundo plano!", Toast.LENGTH_LONG).show();
                         }
                     });
                 }
@@ -1847,16 +1864,21 @@ public class ProCinemaHomeHelper {
                 // Pausado imediatamente porque o usuário abriu o Player — retoma automaticamente ao voltar para a Home
                 pendingAutoCatalogUpdate = true;
             } catch (Exception e) {
-                sp.edit().putLong("cat_silent_chk", System.currentTimeMillis()).apply();
+                if (SHADOW_GEN.get() == myShadowGen) {
+                    sp.edit().putLong("cat_silent_chk", System.currentTimeMillis()).apply();
+                }
                 if (manual) {
                     mainH.post(() -> {
-                        if (!act.isFinishing() && !act.isDestroyed()) {
-                            Toast.makeText(act, "Falha na atualização em segundo plano. Seu catálogo atual foi mantido.", Toast.LENGTH_LONG).show();
+                        Activity a = actWeak.get();
+                        if (a != null && !a.isFinishing() && !a.isDestroyed()) {
+                            Toast.makeText(a, "Falha na atualização em segundo plano. Seu catálogo atual foi mantido.", Toast.LENGTH_SHORT).show();
                         }
                     });
                 }
             } finally {
-                silentShadowRunning = false;
+                if (SHADOW_GEN.get() == myShadowGen) {
+                    silentShadowRunning = false;
+                }
             }
         }, "SurubimShadowSync");
         t.setPriority(Thread.MIN_PRIORITY);
@@ -2004,7 +2026,7 @@ public class ProCinemaHomeHelper {
             } finally {
                 final Bitmap finalBmp = bmp;
                 if (target == null) {
-                    if (onLoaded != null) onLoaded.run();
+                    if (onLoaded != null) MAIN_H.post(onLoaded);
                 } else {
                     MAIN_H.post(() -> {
                         try {
@@ -2047,8 +2069,14 @@ public class ProCinemaHomeHelper {
     private static final java.util.Set<String> HD_IN_FLIGHT =
             java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
 
-    // ==================== LOADER LEVE PARA CARDS 16:9 (w500/w780, RAM dedicada, ZERO eviction do Hero 1280p) ====================
-    private static final LruCache<String, Bitmap> CARD_CACHE = new LruCache<>(AppExecutors.isLowMemoryDevice() ? 16 : 36);
+    // ==================== LOADER LEVE PARA CARDS 16:9 (w500/w780, RAM dedicada medida em KB, ZERO eviction do Hero 1280p) ====================
+    private static final LruCache<String, Bitmap> CARD_CACHE = new LruCache<String, Bitmap>(
+            AppExecutors.isLowMemoryDevice() ? (6 * 1024) : (14 * 1024)) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            return (value != null && !value.isRecycled()) ? Math.max(1, value.getByteCount() / 1024) : 1;
+        }
+    };
     private static final java.util.Set<String> CARD_IN_FLIGHT =
             java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
 
@@ -2142,9 +2170,11 @@ public class ProCinemaHomeHelper {
             return;
         }
 
+        final java.lang.ref.WeakReference<ImageView> targetWeak = new java.lang.ref.WeakReference<>(target);
+        final android.content.Context cardAppCtx = act.getApplicationContext();
         AppExecutors.io(() -> {
-            if (!cardUrl.equals(target.getTag())) return;
-            Bitmap bmp = readCardFromDisk(act, cardUrl);
+            if (targetWeak.get() == null) return;
+            Bitmap bmp = readCardFromDisk(cardAppCtx, cardUrl);
             if (bmp != null) {
                 CARD_CACHE.put(cardUrl, bmp);
             } else {
@@ -4133,10 +4163,18 @@ public class ProCinemaHomeHelper {
             View scrim = new View(act);
             scrim.setBackground(new GradientDrawable(
                     GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[]{ Color.parseColor("#E605070C"), Color.parseColor("#0005070C") }
+                    new int[]{ Color.parseColor("#F005070C"), Color.parseColor("#7A05070C"), Color.parseColor("#0005070C") }
             ));
             card.addView(scrim, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(64), Gravity.BOTTOM));
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(76), Gravity.BOTTOM));
+
+            CatalogDb.ProgressEntry peCw = (progressMap != null && it.url != null) ? progressMap.get(it.url) : null;
+            long savedMs = (peCw != null && !peCw.completed) ? peCw.posMs : 0L;
+            long durMs = (peCw != null && peCw.durMs > 0L) ? peCw.durMs : (it.type == 2 ? 2700000L : 5400000L);
+
+            // Bloco tipográfico limpo na base do card (zero caixinha/botão flutuante no topo!)
+            LinearLayout metaBox = new LinearLayout(act);
+            metaBox.setOrientation(LinearLayout.VERTICAL);
 
             TextView lbl = new TextView(act);
             lbl.setText(CatalogDb.stripYear2000(it.type == 2 && it.seriesName != null ? it.seriesName : it.name));
@@ -4145,47 +4183,42 @@ public class ProCinemaHomeHelper {
             lbl.setMaxLines(1);
             lbl.setEllipsize(TextUtils.TruncateAt.END);
             lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-            llp.leftMargin = dp(12);
-            llp.rightMargin = dp(12);
-            llp.bottomMargin = dp(12);
-            card.addView(lbl, llp);
-
-            CatalogDb.ProgressEntry peCw = (progressMap != null && it.url != null) ? progressMap.get(it.url) : null;
-            long savedMs = (peCw != null && !peCw.completed) ? peCw.posMs : 0L;
-            long durMs = (peCw != null && peCw.durMs > 0L) ? peCw.durMs : (it.type == 2 ? 2700000L : 5400000L);
+            metaBox.addView(lbl, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             if (it.type == 2 && it.season > 0 && it.episode > 0) {
-                TextView epTag = new TextView(act);
-                String tagTxt = (savedMs < 5000L)
-                        ? String.format(Locale.US, "PRÓXIMO · T%02d · E%02d", it.season, it.episode)
-                        : String.format(Locale.US, "T%02d · E%02d", it.season, it.episode);
-                epTag.setText(tagTxt);
-                epTag.setTextColor(Color.parseColor("#F4D58D"));
-                epTag.setTextSize(10f);
-                epTag.setLetterSpacing(0.05f);
-                epTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                epTag.setPadding(dp(8), dp(3), dp(8), dp(3));
-                GradientDrawable epBg = new GradientDrawable();
-                epBg.setCornerRadius(dp(6));
-                epBg.setColor(Color.parseColor("#CC05070C"));
-                epBg.setStroke(dp(1), Color.parseColor("#38F4D58D"));
-                epTag.setBackground(epBg);
-                FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-                elp.leftMargin = dp(12);
-                elp.topMargin = dp(10);
-                card.addView(epTag, elp);
+                TextView epSub = new TextView(act);
+                boolean isNext = (savedMs < 5000L);
+                String subTxt = isNext
+                        ? String.format(Locale.US, "Próximo  ·  T%d Ep. %02d", it.season, it.episode)
+                        : String.format(Locale.US, "T%d  ·  Ep. %02d", it.season, it.episode);
+                epSub.setText(subTxt);
+                epSub.setTextColor(Color.parseColor(isNext ? "#E8BC66" : "#CBD5E1"));
+                epSub.setTextSize(10.5f);
+                epSub.setLetterSpacing(0.03f);
+                epSub.setMaxLines(1);
+                epSub.setEllipsize(TextUtils.TruncateAt.END);
+                epSub.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                slp.topMargin = dp(2);
+                metaBox.addView(epSub, slp);
             }
+
+            FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+            mlp.leftMargin = dp(12);
+            mlp.rightMargin = dp(12);
+            mlp.bottomMargin = savedMs >= 5000L ? dp(10) : dp(9);
+            card.addView(metaBox, mlp);
 
             if (savedMs >= 5000L) {
                 View barBg = new View(act);
-                barBg.setBackgroundColor(Color.parseColor("#44FFFFFF"));
+                barBg.setBackgroundColor(Color.parseColor("#38FFFFFF"));
                 card.addView(barBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
 
                 View barFill = new View(act);
-                barFill.setBackgroundColor(Color.parseColor("#E8BC66"));
+                barFill.setBackgroundColor(Color.WHITE);
                 int barW = Math.max(dp(22), Math.min(dp(238), (int) (dp(248) * Math.min(0.95f, Math.max(0.08f, ((float) savedMs / (float) durMs))))));
                 card.addView(barFill, new FrameLayout.LayoutParams(barW, dp(3), Gravity.BOTTOM | Gravity.START));
             }

@@ -1,0 +1,37 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="92dp"
+    android:height="72dp"
+    android:viewportWidth="92"
+    android:viewportHeight="72">
+    <!-- Outer minimalist screen frame -->
+    <path
+        android:pathData="M18,12 H74 A4,4 0 0 1 78,16 V52 A4,4 0 0 1 74,56 H18 A4,4 0 0 1 14,52 V16 A4,4 0 0 1 18,12 Z"
+        android:strokeColor="#6E7684"
+        android:strokeWidth="1.5"
+        android:fillColor="#00000000" />
+    <!-- Stand -->
+    <path
+        android:pathData="M46,56 V63 M34,63 H58"
+        android:strokeColor="#6E7684"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+    <!-- Minimalist profile head -->
+    <path
+        android:pathData="M37,28 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0"
+        android:strokeColor="#8E96A4"
+        android:strokeWidth="1.5"
+        android:fillColor="#00000000" />
+    <!-- Minimalist profile shoulders -->
+    <path
+        android:pathData="M27,45 C27,39.5 31.5,36.5 37,36.5 C42.5,36.5 47,39.5 47,45"
+        android:strokeColor="#8E96A4"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- Account detail lines on right -->
+    <path
+        android:pathData="M53,27 H67 M53,34 H64 M53,41 H60"
+        android:strokeColor="#6E7684"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+</vector>

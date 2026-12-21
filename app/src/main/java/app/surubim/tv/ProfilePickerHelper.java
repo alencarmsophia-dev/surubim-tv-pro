@@ -69,7 +69,7 @@ public class ProfilePickerHelper {
     private static final String KEY_ITEMS = "items_logo_json";
     private static final String KEY_TS = "items_ts";
     private static final long SHOWCASE_TTL_MS = 12L * 60L * 60L * 1000L;
-    private static final int MAX_IMG_BYTES = 6 * 1024 * 1024;
+    private static final int MAX_IMG_BYTES = 2 * 1024 * 1024;
     private static final String[] TMDB_KEYS = {
             "1924847c6443ccece618e3d11fd1157c",
             "2e4bd757fb3c9abfc765e99a37fd8cec",
@@ -136,20 +136,19 @@ public class ProfilePickerHelper {
 
     public static class AvatarCrestView extends View {
         private static final int COLOR_INITIAL_TEXT = Color.parseColor("#F7F9FC");
-        private static final int AVATAR_TARGET_PX = 256;
-        private static final LruCache<String, Bitmap> AVATAR_BMP_CACHE = new LruCache<>(8);
-        private static final Set<String> AVATAR_IN_FLIGHT =
-                Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
         private String colorKey;
         private String initial;
         private String avatarId;
+        private Bitmap loadedBmp;
         private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final RectF oval = new RectF();
+        private final RectF boxRect = new RectF();
+        private final RectF strokeRect = new RectF();
         private final Path clipPath = new Path();
+        private int lastShaderW = -1, lastShaderH = -1;
+        private String lastShaderColor = "";
 
         public AvatarCrestView(Context ctx, String colorKey, String name) {
             this(ctx, colorKey, name, "");
@@ -161,11 +160,9 @@ public class ProfilePickerHelper {
             this.initial = extractInitial(name);
             this.avatarId = avatarId != null ? avatarId : "";
             ringPaint.setStyle(Paint.Style.STROKE);
-            arcPaint.setStyle(Paint.Style.STROKE);
-            arcPaint.setStrokeCap(Paint.Cap.ROUND);
             textPaint.setTextAlign(Paint.Align.CENTER);
             textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            preloadAvatarForView(ctx, this.avatarId, this);
+            triggerBitmapLoad();
         }
 
         public void update(String colorKey, String name) {
@@ -173,87 +170,36 @@ public class ProfilePickerHelper {
         }
 
         public void update(String colorKey, String name, String avatarId) {
+            String nextAv = avatarId != null ? avatarId : "";
+            boolean avChanged = !nextAv.equals(this.avatarId);
             this.colorKey = colorKey != null ? colorKey : "gold";
             this.initial = extractInitial(name);
-            this.avatarId = avatarId != null ? avatarId : "";
-            preloadAvatarForView(getContext(), this.avatarId, this);
+            this.avatarId = nextAv;
+            this.lastShaderColor = "";
+            if (avChanged || loadedBmp == null || loadedBmp.isRecycled()) {
+                triggerBitmapLoad();
+            }
             invalidate();
         }
 
-        private static int avatarResId(String id) {
-            if ("astro".equals(id)) return R.drawable.av_astro;
-            if ("cat".equals(id)) return R.drawable.av_cat;
-            if ("fox".equals(id)) return R.drawable.av_fox;
-            if ("robot".equals(id)) return R.drawable.av_robot;
-            if ("lion".equals(id)) return R.drawable.av_lion;
-            if ("owl".equals(id)) return R.drawable.av_owl;
-            return 0;
-        }
-
-        private static Bitmap decodeAvatarSampled(Context appCtx, int resId) {
-            try {
-                BitmapFactory.Options bounds = new BitmapFactory.Options();
-                bounds.inJustDecodeBounds = true;
-                BitmapFactory.decodeResource(appCtx.getResources(), resId, bounds);
-                int sample = 1;
-                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-                    while ((bounds.outWidth / sample) > AVATAR_TARGET_PX
-                            || (bounds.outHeight / sample) > AVATAR_TARGET_PX) {
-                        sample *= 2;
-                    }
-                }
-                BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inSampleSize = sample;
-                opts.inPreferredConfig = Bitmap.Config.RGB_565;
-                return BitmapFactory.decodeResource(appCtx.getResources(), resId, opts);
-            } catch (OutOfMemoryError oom) {
-                AVATAR_BMP_CACHE.evictAll();
-                try {
-                    BitmapFactory.Options fallback = new BitmapFactory.Options();
-                    fallback.inSampleSize = 4;
-                    fallback.inPreferredConfig = Bitmap.Config.RGB_565;
-                    return BitmapFactory.decodeResource(appCtx.getResources(), resId, fallback);
-                } catch (Throwable ignored) {
-                    return null;
-                }
-            } catch (Throwable ignored) {
-                return null;
-            }
-        }
-
-        private static void preloadAvatarForView(Context ctx, final String id, final View targetView) {
-            final int resId = avatarResId(id);
-            if (resId == 0 || ctx == null) return;
-            Bitmap cached = AVATAR_BMP_CACHE.get(id);
-            if (cached != null && !cached.isRecycled()) return;
-            final Context appCtx = ctx.getApplicationContext();
-            if (!AVATAR_IN_FLIGHT.add(id)) {
-                if (targetView != null) {
-                    targetView.postDelayed(targetView::invalidate, 120L);
-                }
+        private void triggerBitmapLoad() {
+            if (avatarId == null || avatarId.isEmpty() || "mono".equals(avatarId)) {
+                loadedBmp = null;
                 return;
             }
-            AppExecutors.io(() -> {
-                try {
-                    Bitmap b = decodeAvatarSampled(appCtx, resId);
-                    if (b != null) {
-                        AVATAR_BMP_CACHE.put(id, b);
-                    }
-                } finally {
-                    AVATAR_IN_FLIGHT.remove(id);
-                }
-                if (targetView != null) {
-                    targetView.postInvalidate();
+            Bitmap cached = AvatarCatalog.getCachedBitmap(avatarId);
+            if (cached != null && !cached.isRecycled()) {
+                loadedBmp = cached;
+                return;
+            }
+            loadedBmp = null;
+            final String reqId = avatarId;
+            AvatarCatalog.loadBitmapAsync(getContext(), reqId, (id, bmp) -> {
+                if (reqId.equals(AvatarCrestView.this.avatarId) && bmp != null && !bmp.isRecycled()) {
+                    AvatarCrestView.this.loadedBmp = bmp;
+                    invalidate();
                 }
             });
-        }
-
-        private static Bitmap getAvatarBitmapCached(Context ctx, String id, View targetView) {
-            if (id == null || id.isEmpty()) return null;
-            Bitmap b = AVATAR_BMP_CACHE.get(id);
-            if (b != null && !b.isRecycled()) return b;
-            preloadAvatarForView(ctx, id, targetView);
-            return null;
         }
 
         private static String extractInitial(String name) {
@@ -262,71 +208,62 @@ public class ProfilePickerHelper {
             return t.isEmpty() ? "S" : t.substring(0, 1).toUpperCase();
         }
 
-        private int cachedShaderW = -1, cachedShaderH = -1;
-        private String cachedShaderColor = null;
-        private Shader cachedRingShader = null;
-        private Shader cachedBgShader = null;
+        private void ensureShaders(int w, int h) {
+            if (w == lastShaderW && h == lastShaderH && colorKey.equals(lastShaderColor)) return;
+            lastShaderW = w;
+            lastShaderH = h;
+            lastShaderColor = colorKey;
+            int mainC = ProfileManager.primaryColor(colorKey);
+            int lightC = ProfileManager.accentLightColor(colorKey);
+            int darkC = ProfileManager.darkSurfaceColor(colorKey);
+            ringPaint.setShader(new LinearGradient(0, 0, w, h, lightC, mainC, Shader.TileMode.CLAMP));
+            bgPaint.setShader(new LinearGradient(0, 0, w, h, blend(darkC, mainC, 0.34f), darkC, Shader.TileMode.CLAMP));
+        }
 
-        private void ensureShaders(int w, int h, float cx, float cy, float r, int mainC, int lightC, int darkC) {
-            if (cachedShaderW == w && cachedShaderH == h && colorKey != null && colorKey.equals(cachedShaderColor)
-                    && cachedRingShader != null && cachedBgShader != null) return;
-            cachedShaderW = w;
-            cachedShaderH = h;
-            cachedShaderColor = colorKey;
-            cachedRingShader = new LinearGradient(cx - r, cy - r, cx + r, cy + r,
-                    lightC, mainC, Shader.TileMode.CLAMP);
-            cachedBgShader = new LinearGradient(cx - r, cy - r, cx + r, cy + r,
-                    blend(darkC, mainC, 0.24f), darkC, Shader.TileMode.CLAMP);
+        private final Paint subtleBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        {
+            subtleBorderPaint.setStyle(Paint.Style.STROKE);
+            subtleBorderPaint.setColor(Color.parseColor("#1FFFFFFF"));
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             int w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
-            float cx = w * 0.5f, cy = h * 0.5f;
-            float r = Math.min(w, h) * 0.48f;
-            int mainC = ProfileManager.primaryColor(colorKey);
-            int lightC = ProfileManager.accentLightColor(colorKey);
-            int darkC = ProfileManager.darkSurfaceColor(colorKey);
-            float stroke = Math.max(2f, r * 0.055f);
-            ensureShaders(w, h, cx, cy, r, mainC, lightC, darkC);
+            ensureShaders(w, h);
 
-            Bitmap avBmp = getAvatarBitmapCached(getContext(), avatarId, this);
+            float side = Math.min(w, h);
+            float left = (w - side) * 0.5f;
+            float top = (h - side) * 0.5f;
+            float stroke = Math.max(1.5f, side * 0.012f);
+            float radius = side * 0.12f;
+
+            boxRect.set(left, top, left + side, top + side);
+            strokeRect.set(left + stroke * 0.5f, top + stroke * 0.5f, left + side - stroke * 0.5f, top + side - stroke * 0.5f);
+
+            Bitmap avBmp = loadedBmp;
             if (avBmp != null && !avBmp.isRecycled()) {
-                float imgR = r - stroke * 0.5f;
                 clipPath.reset();
-                clipPath.addCircle(cx, cy, imgR, Path.Direction.CW);
+                clipPath.addRoundRect(boxRect, radius, radius, Path.Direction.CW);
                 canvas.save();
                 canvas.clipPath(clipPath);
-                oval.set(cx - imgR, cy - imgR, cx + imgR, cy + imgR);
-                canvas.drawBitmap(avBmp, null, oval, bmpPaint);
+                canvas.drawBitmap(avBmp, null, boxRect, bmpPaint);
                 canvas.restore();
 
-                ringPaint.setStrokeWidth(stroke);
-                ringPaint.setShader(cachedRingShader);
-                canvas.drawCircle(cx, cy, r - stroke, ringPaint);
+                subtleBorderPaint.setStrokeWidth(stroke);
+                canvas.drawRoundRect(strokeRect, radius, radius, subtleBorderPaint);
                 return;
             }
 
-            bgPaint.setShader(cachedBgShader);
-            canvas.drawCircle(cx, cy, r, bgPaint);
+            canvas.drawRoundRect(boxRect, radius, radius, bgPaint);
+            subtleBorderPaint.setStrokeWidth(stroke);
+            canvas.drawRoundRect(strokeRect, radius, radius, subtleBorderPaint);
 
-            ringPaint.setStrokeWidth(stroke);
-            ringPaint.setShader(cachedRingShader);
-            canvas.drawCircle(cx, cy, r - stroke, ringPaint);
-
-            float innerR = r * 0.74f;
-            oval.set(cx - innerR, cy - innerR, cx + innerR, cy + innerR);
-            arcPaint.setStrokeWidth(Math.max(1.5f, r * 0.032f));
-            arcPaint.setColor(Color.argb(90, Color.red(lightC), Color.green(lightC), Color.blue(lightC)));
-            canvas.drawArc(oval, -52f, 104f, false, arcPaint);
-            canvas.drawArc(oval, 128f, 104f, false, arcPaint);
-
-            textPaint.setTextSize(r * 0.88f);
+            textPaint.setTextSize(side * 0.44f);
             textPaint.setColor(COLOR_INITIAL_TEXT);
             Paint.FontMetrics fm = textPaint.getFontMetrics();
-            float ty = cy - (fm.ascent + fm.descent) * 0.5f;
-            canvas.drawText(initial, cx, ty, textPaint);
+            float ty = (top + side * 0.5f) - (fm.ascent + fm.descent) * 0.5f;
+            canvas.drawText(initial, left + side * 0.5f, ty, textPaint);
         }
 
         private static int blend(int c1, int c2, float ratio) {
@@ -729,7 +666,7 @@ public class ProfilePickerHelper {
         dlg.setCancelable(true);
 
         final FrameLayout root = new FrameLayout(act);
-        root.setBackgroundColor(Color.parseColor("#05070C"));
+        root.setBackgroundColor(Color.parseColor("#000000"));
 
         // ==================== CAMADA 1: PALCO FULL-BLEED COM MOVIMENTO LENTO E SUAVE ====================
         final ImageView imgA = new ImageView(act);
@@ -748,11 +685,11 @@ public class ProfilePickerHelper {
         leftScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{
-                        Color.parseColor("#FF05070C"),
-                        Color.parseColor("#F505070C"),
-                        Color.parseColor("#C205070C"),
-                        Color.parseColor("#4405070C"),
-                        Color.parseColor("#0005070C")
+                        Color.parseColor("#FF000000"),
+                        Color.parseColor("#D8000000"),
+                        Color.parseColor("#88000000"),
+                        Color.parseColor("#24000000"),
+                        Color.parseColor("#00000000")
                 }
         ));
         int screenW = act.getResources().getDisplayMetrics().widthPixels;
@@ -765,9 +702,9 @@ public class ProfilePickerHelper {
         bottomScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{
-                        Color.parseColor("#EC04060A"),
-                        Color.parseColor("#8C04060A"),
-                        Color.parseColor("#0004060A")
+                        Color.parseColor("#FF000000"),
+                        Color.parseColor("#C8000000"),
+                        Color.parseColor("#00000000")
                 }
         ));
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
@@ -817,56 +754,63 @@ public class ProfilePickerHelper {
         spotBox.addView(tvGenres, gLp);
 
         FrameLayout.LayoutParams spotLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
-        spotLp.rightMargin = dp(act, 52);
-        spotLp.bottomMargin = dp(act, 38);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        spotLp.rightMargin = dp(act, 48);
+        spotLp.topMargin = dp(act, 34);
         root.addView(spotBox, spotLp);
 
-        // ==================== CAMADA 3: TRILHO VERTICAL COM SOBREPOSIÇÃO SUAVE + LÁPIS À ESQUERDA ====================
-        final LinearLayout rail = new LinearLayout(act);
-        rail.setOrientation(LinearLayout.VERTICAL);
-        rail.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        rail.setPadding(dp(act, 42), dp(act, 36), dp(act, 24), dp(act, 36));
-        rail.setClipChildren(false);
-        rail.setClipToPadding(false);
-        root.addView(rail, new FrameLayout.LayoutParams(
-                Math.max(dp(act, 380), Math.round(screenW * 0.40f)),
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Gravity.START));
-
-        // Logo original S dourado + SURUBIM
-        LinearLayout brandRow = new LinearLayout(act);
+        // ==================== CAMADA 3: MARCA TOPO-ESQUERDA + SELETOR INFERIOR ESTILO NETFLIX TV ====================
+        final LinearLayout brandRow = new LinearLayout(act);
         brandRow.setOrientation(LinearLayout.HORIZONTAL);
         brandRow.setGravity(Gravity.CENTER_VERTICAL);
-        brandRow.setPadding(dp(act, 36), 0, 0, 0);
         ImageView mark = new ImageView(act);
         mark.setImageResource(R.drawable.ic_brand_s_gold);
-        brandRow.addView(mark, new LinearLayout.LayoutParams(dp(act, 30), dp(act, 30)));
+        brandRow.addView(mark, new LinearLayout.LayoutParams(dp(act, 28), dp(act, 28)));
         TextView brand = new TextView(act);
         brand.setText("SURUBIM");
         brand.setTextColor(Color.parseColor("#F5F7FC"));
-        brand.setTextSize(17.5f);
+        brand.setTextSize(17f);
         brand.setLetterSpacing(0.24f);
         brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         brand.setPadding(dp(act, 10), 0, 0, 0);
         brandRow.addView(brand);
-        rail.addView(brandRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams brLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        brLp.leftMargin = dp(act, 44);
+        brLp.topMargin = dp(act, 32);
+        root.addView(brandRow, brLp);
+
+        final LinearLayout bottomDeck = new LinearLayout(act);
+        bottomDeck.setOrientation(LinearLayout.VERTICAL);
+        bottomDeck.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        bottomDeck.setClipChildren(false);
+        bottomDeck.setClipToPadding(false);
+        bottomDeck.setPadding(dp(act, 44), dp(act, 18), dp(act, 44), dp(act, 44));
 
         final TextView heading = new TextView(act);
-        heading.setText("Escolha um perfil");
-        heading.setTextColor(Color.parseColor("#B6C1D4"));
-        heading.setTextSize(14.5f);
-        heading.setPadding(dp(act, 38), dp(act, 8), 0, dp(act, 26));
-        rail.addView(heading, new LinearLayout.LayoutParams(
+        heading.setText("");
+        heading.setVisibility(View.GONE);
+        heading.setTextColor(Color.WHITE);
+        heading.setTextSize(22f);
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heading.setShadowLayer(10f, 0f, 2f, Color.parseColor("#AA000000"));
+        heading.setPadding(0, 0, 0, dp(act, 22));
+        bottomDeck.addView(heading, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final LinearLayout profilesCol = new LinearLayout(act);
-        profilesCol.setOrientation(LinearLayout.VERTICAL);
+        profilesCol.setOrientation(LinearLayout.HORIZONTAL);
+        profilesCol.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         profilesCol.setClipChildren(false);
         profilesCol.setClipToPadding(false);
-        rail.addView(profilesCol, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bottomDeck.addView(profilesCol, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        root.addView(bottomDeck, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+
+        // Alias kept for bringToFront compatibility in slideshow
+        final View rail = bottomDeck;
 
         // ==================== MOTOR DE BANNER COM MOVIMENTO LENTO E TROCA POR PERFIL ====================
         final Handler slideHandler = new Handler(Looper.getMainLooper());
@@ -901,6 +845,7 @@ public class ProfilePickerHelper {
             bottomScrim.bringToFront();
             spotBox.bringToFront();
             rail.bringToFront();
+            brandRow.bringToFront();
 
             if (activeFadeIn[0] != null) { activeFadeIn[0].cancel(); activeFadeIn[0] = null; }
             if (activeFadeOut[0] != null) { activeFadeOut[0].cancel(); activeFadeOut[0] = null; }
@@ -948,7 +893,9 @@ public class ProfilePickerHelper {
             curIdx[0] = (curIdx[0] + 1) % items.size();
 
             AppExecutors.io(() -> {
+                if (!alive[0]) return;
                 final Bitmap bgBmp = downloadBitmap(nextItem.backdropUrl, Bitmap.Config.RGB_565);
+                if (!alive[0]) return;
                 final Bitmap logoBmp = (bgBmp != null && nextItem.logoUrl != null && !nextItem.logoUrl.isEmpty())
                         ? downloadBitmap(nextItem.logoUrl, Bitmap.Config.ARGB_8888) : null;
                 slideHandler.post(() -> {
@@ -963,165 +910,340 @@ public class ProfilePickerHelper {
             });
         };
 
-        final int[] lastProfileFocusIdx = { -1 };
+        int initialActiveIdx = 0;
+        try {
+            String activeId = ProfileManager.getActiveProfileId(act);
+            List<ProfileManager.Profile> initList = ProfileManager.getDisplayProfiles(act);
+            if (activeId != null && initList != null) {
+                for (int i = 0; i < initList.size(); i++) {
+                    ProfileManager.Profile pr = initList.get(i);
+                    if (pr != null && activeId.equals(pr.id)) {
+                        initialActiveIdx = i;
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        final int[] lastProfileFocusIdx = { initialActiveIdx };
+        final boolean[] editMode = { false };
+        final boolean[] launching = { false };
         final List<android.animation.ValueAnimator> allAuraPulses = new ArrayList<>();
         final Runnable[] renderRef = new Runnable[1];
         renderRef[0] = () -> {
-            for (android.animation.ValueAnimator va : allAuraPulses) {
-                try { va.cancel(); } catch (Exception ignored) {}
-            }
-            allAuraPulses.clear();
             profilesCol.removeAllViews();
             List<ProfileManager.Profile> curList = ProfileManager.getDisplayProfiles(act);
-            View firstAvatarFocus = null;
+            final List<View> focusTiles = new ArrayList<>();
+            int tileDp = 108;
+            int gapDp = 24;
 
             for (int i = 0; i < curList.size(); i++) {
-                final int rowIdx = i;
+                final int tileIdx = i;
                 final ProfileManager.Profile pr = curList.get(i);
 
-                final LinearLayout row = new LinearLayout(act);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setClipChildren(false);
-                row.setClipToPadding(false);
+                final LinearLayout cell = new LinearLayout(act);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER_HORIZONTAL);
+                cell.setClipChildren(false);
+                cell.setClipToPadding(false);
 
-                // Botão Lápis à esquerda (visível apenas no perfil focado; acessível com DPAD_LEFT!)
-                final FrameLayout pencilBtn = new FrameLayout(act);
-                pencilBtn.setFocusable(false);
-                pencilBtn.setClickable(true);
-                pencilBtn.setAlpha(0f);
-                if (Build.VERSION.SDK_INT >= 26) pencilBtn.setDefaultFocusHighlightEnabled(false);
-                final PencilIconView pencilIc = new PencilIconView(act);
-                pencilBtn.addView(pencilIc, new FrameLayout.LayoutParams(dp(act, 20), dp(act, 20), Gravity.CENTER));
-                LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(dp(act, 34), dp(act, 34));
-                pLp.rightMargin = dp(act, 8);
-                row.addView(pencilBtn, pLp);
-
-                // Avatar focado cresce com aura luminosa radial na cor do próprio perfil (sem borda branca!)
-                final FrameLayout avatarFocusBox = new FrameLayout(act);
-                avatarFocusBox.setFocusable(true);
-                avatarFocusBox.setClickable(true);
-                avatarFocusBox.setClipChildren(false);
-                avatarFocusBox.setClipToPadding(false);
-                if (Build.VERSION.SDK_INT >= 26) avatarFocusBox.setDefaultFocusHighlightEnabled(false);
-
-                final ProfileAuraView auraView = new ProfileAuraView(act, pr.color);
-                auraView.setAlpha(0f);
-                auraView.setScaleX(0.82f);
-                auraView.setScaleY(0.82f);
-                FrameLayout.LayoutParams auraLp = new FrameLayout.LayoutParams(dp(act, 118), dp(act, 118), Gravity.CENTER);
-                avatarFocusBox.addView(auraView, auraLp);
+                final FrameLayout focusBox = new FrameLayout(act);
+                focusBox.setFocusable(true);
+                focusBox.setClickable(true);
+                focusBox.setClipChildren(false);
+                focusBox.setClipToPadding(false);
+                if (Build.VERSION.SDK_INT >= 26) focusBox.setDefaultFocusHighlightEnabled(false);
 
                 final AvatarCrestView avatar = new AvatarCrestView(act, pr.color, pr.name, pr.avatar);
-                avatarFocusBox.addView(avatar, new FrameLayout.LayoutParams(dp(act, 68), dp(act, 68), Gravity.CENTER));
-                avatarFocusBox.setAlpha(0.62f);
-                // Container exatamente do tamanho da aura (118dp) para o hardware NUNCA recortar em quadrado ao animar!
-                LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(dp(act, 118), dp(act, 118));
-                boxLp.setMargins(-dp(act, 20), -dp(act, 18), -dp(act, 14), -dp(act, 18));
-                row.addView(avatarFocusBox, boxLp);
+                focusBox.addView(avatar, new FrameLayout.LayoutParams(dp(act, tileDp), dp(act, tileDp), Gravity.CENTER));
 
-                final android.animation.ValueAnimator[] auraPulse = { null };
+                if (editMode[0]) {
+                    View editScrim = new View(act);
+                    GradientDrawable sGd = new GradientDrawable();
+                    sGd.setColor(Color.parseColor("#99000000"));
+                    sGd.setCornerRadius(dp(act, 12));
+                    editScrim.setBackground(sGd);
+                    focusBox.addView(editScrim, new FrameLayout.LayoutParams(dp(act, tileDp), dp(act, tileDp), Gravity.CENTER));
 
-                // Nome do perfil (aparece nítido ao lado direito quando focado)
+                    ImageView pencilIv = new ImageView(act);
+                    pencilIv.setImageResource(R.drawable.ic_edit_pencil_24);
+                    pencilIv.setColorFilter(Color.WHITE);
+                    focusBox.addView(pencilIv, new FrameLayout.LayoutParams(dp(act, 34), dp(act, 34), Gravity.CENTER));
+                }
+
+                // Borda de foco D-Pad (3dp branco nítido estilo Netflix TV)
+                final View focusRing = new View(act);
+                GradientDrawable ringGd = new GradientDrawable();
+                ringGd.setColor(Color.TRANSPARENT);
+                ringGd.setCornerRadius(dp(act, 13));
+                ringGd.setStroke(dp(act, 3), Color.WHITE);
+                focusRing.setBackground(ringGd);
+                focusRing.setAlpha(0f);
+                focusBox.addView(focusRing, new FrameLayout.LayoutParams(
+                        dp(act, tileDp + 6), dp(act, tileDp + 6), Gravity.CENTER));
+
+                cell.addView(focusBox, new LinearLayout.LayoutParams(dp(act, tileDp + 6), dp(act, tileDp + 6)));
+
                 final TextView tvName = new TextView(act);
-                tvName.setText(pr.isKids ? (pr.name + "  ·  KIDS") : pr.name);
-                tvName.setTextColor(Color.parseColor(pr.isKids ? "#7DD3FC" : "#FFFFFF"));
-                tvName.setTextSize(21f);
-                tvName.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                tvName.setShadowLayer(12f, 0f, 2f, Color.parseColor("#CC000000"));
-                tvName.setPadding(dp(act, 22), 0, 0, 0);
-                tvName.setAlpha(0f);
-                row.addView(tvName, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                tvName.setText(pr.isKids ? (pr.name + " · Kids") : pr.name);
+                tvName.setTextColor(Color.parseColor(pr.isKids ? "#7DD3FC" : "#B3B3B8"));
+                tvName.setTextSize(15f);
+                tvName.setGravity(Gravity.CENTER);
+                tvName.setMaxLines(1);
+                tvName.setEllipsize(TextUtils.TruncateAt.END);
+                tvName.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                tvName.setPadding(0, dp(act, 10), 0, 0);
+                cell.addView(tvName, new LinearLayout.LayoutParams(dp(act, tileDp + 16), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-                final Runnable updateRowVisual = () -> {
-                    boolean active = avatarFocusBox.hasFocus() || pencilBtn.hasFocus();
-                    if (active) {
-                        if (Build.VERSION.SDK_INT >= 21) row.setZ(12f);
-                        avatarFocusBox.animate().cancel();
-                        avatarFocusBox.animate().scaleX(1.24f).scaleY(1.24f).alpha(1.0f).setDuration(220L).start();
-                        auraView.animate().cancel();
-                        auraView.animate().alpha(1.0f).scaleX(1.0f).scaleY(1.0f).setDuration(260L).start();
-                        if (auraPulse[0] == null) {
-                            android.animation.ValueAnimator p = android.animation.ValueAnimator.ofFloat(0.95f, 1.07f);
-                            p.setDuration(2100L);
-                            p.setRepeatMode(android.animation.ValueAnimator.REVERSE);
-                            p.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-                            p.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
-                            p.addUpdateListener(an -> {
-                                float sc = (float) an.getAnimatedValue();
-                                auraView.setScaleX(sc);
-                                auraView.setScaleY(sc);
-                            });
-                            auraPulse[0] = p;
-                            allAuraPulses.add(p);
-                            p.start();
+                focusBox.setOnFocusChangeListener((v, has) -> {
+                    focusBox.animate().scaleX(has ? 1.12f : 1.0f).scaleY(has ? 1.12f : 1.0f).setDuration(160L).start();
+                    focusRing.animate().alpha(has ? 1f : 0f).setDuration(140L).start();
+                    tvName.setTextColor(Color.parseColor(has ? "#FFFFFF" : (pr.isKids ? "#7DD3FC" : "#9E9EA3")));
+                    if (has) {
+                        if (lastProfileFocusIdx[0] != tileIdx && items.size() > 1) {
+                            slideHandler.removeCallbacks(cycleTask[0]);
+                            slideHandler.post(cycleTask[0]);
                         }
-                        tvName.animate().alpha(1f).translationX(dp(act, 4)).setDuration(200L).start();
-                        pencilBtn.animate().alpha(pencilBtn.hasFocus() ? 1.0f : 0.78f)
-                                .scaleX(pencilBtn.hasFocus() ? 1.22f : 1.0f)
-                                .scaleY(pencilBtn.hasFocus() ? 1.22f : 1.0f)
-                                .setDuration(160L).start();
-                        pencilIc.setIconColor(Color.parseColor(pencilBtn.hasFocus() ? "#E8BC66" : "#D5DCE8"));
-                    } else {
-                        if (Build.VERSION.SDK_INT >= 21) row.setZ(1f);
-                        pencilBtn.setFocusable(false);
-                        if (auraPulse[0] != null) {
-                            auraPulse[0].cancel();
-                            auraPulse[0] = null;
-                        }
-                        auraView.animate().cancel();
-                        auraView.animate().alpha(0f).scaleX(0.76f).scaleY(0.76f).setDuration(200L).start();
-                        avatarFocusBox.animate().cancel();
-                        avatarFocusBox.animate().scaleX(1.0f).scaleY(1.0f).alpha(0.58f).setDuration(200L).start();
-                        tvName.animate().alpha(0f).translationX(0f).setDuration(150L).start();
-                        pencilBtn.animate().cancel();
-                        pencilBtn.animate().alpha(0f).scaleX(1.0f).scaleY(1.0f).setDuration(150L).start();
+                        lastProfileFocusIdx[0] = tileIdx;
                     }
-                };
+                });
 
-                avatarFocusBox.setOnFocusChangeListener((v, has) -> {
-                    updateRowVisual.run();
-                    if (has && lastProfileFocusIdx[0] != -1 && lastProfileFocusIdx[0] != rowIdx && items.size() > 1) {
-                        // Troca suave para outro filme/série aleatório ao navegar entre perfis!
+                focusBox.setOnClickListener(v -> {
+                    if (editMode[0]) {
                         slideHandler.removeCallbacks(cycleTask[0]);
-                        slideHandler.post(cycleTask[0]);
+                        ProfileEditActivity.launch(act, pr.id, () -> {
+                            if (!act.isFinishing() && !act.isDestroyed() && dlg.isShowing()) {
+                                renderRef[0].run();
+                                if (items.size() > 1) slideHandler.postDelayed(cycleTask[0], 6000L);
+                            }
+                        });
+                        return;
                     }
-                    if (has) lastProfileFocusIdx[0] = rowIdx;
-                });
-                pencilBtn.setOnFocusChangeListener((v, has) -> updateRowVisual.run());
+                    if (launching[0]) return;
+                    launching[0] = true;
 
-                avatarFocusBox.setOnKeyListener((v, keyCode, ev) -> {
-                    if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                        pencilBtn.setFocusable(true);
-                if (Build.VERSION.SDK_INT >= 26) pencilBtn.setDefaultFocusHighlightEnabled(false);
-                        pencilBtn.requestFocus();
-                        return true;
+                    android.content.SharedPreferences stateSp = act.getSharedPreferences(
+                            "surubim_profile_picker_state", Context.MODE_PRIVATE);
+                    boolean isFirstAccess = !stateSp.getBoolean("has_completed_first_load", false);
+                    if (isFirstAccess) {
+                        stateSp.edit().putBoolean("has_completed_first_load", true).apply();
+                        try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
+                        showSwitchOverlayAndRun(act, pr, onSelected, isStartup);
+                        return;
                     }
-                    return false;
-                });
-                pencilBtn.setOnKeyListener((v, keyCode, ev) -> {
-                    if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        avatarFocusBox.requestFocus();
-                        pencilBtn.setFocusable(false);
-                        return true;
-                    }
-                    return false;
+
+                    // 2º+ acesso: transição cinematográfica estilo Netflix TV (avatar expande ao centro + aro minimalista -> revela Home)
+                    alive[0] = false;
+                    slideHandler.removeCallbacksAndMessages(null);
+                    if (activeFadeIn[0] != null) activeFadeIn[0].cancel();
+                    if (activeFadeOut[0] != null) activeFadeOut[0].cancel();
+
+                    int[] avLoc = new int[2];
+                    int[] rootLoc = new int[2];
+                    avatar.getLocationInWindow(avLoc);
+                    root.getLocationInWindow(rootLoc);
+                    int avW = avatar.getWidth() > 0 ? avatar.getWidth() : dp(act, tileDp);
+                    int avH = avatar.getHeight() > 0 ? avatar.getHeight() : dp(act, tileDp);
+                    int rootW = root.getWidth() > 0 ? root.getWidth() : act.getResources().getDisplayMetrics().widthPixels;
+                    int rootH = root.getHeight() > 0 ? root.getHeight() : act.getResources().getDisplayMetrics().heightPixels;
+                    float startX = avLoc[0] - rootLoc[0];
+                    float startY = avLoc[1] - rootLoc[1];
+                    float targetX = (rootW - avW) * 0.5f;
+                    float targetY = (rootH - avH) * 0.42f;
+
+                    final View zoomVeil = new View(act);
+                    zoomVeil.setBackgroundColor(Color.parseColor("#FF000000"));
+                    zoomVeil.setAlpha(0f);
+                    root.addView(zoomVeil, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                    final AvatarCrestView flyAvatar = new AvatarCrestView(act, pr.color, pr.name, pr.avatar);
+                    FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(avW, avH, Gravity.TOP | Gravity.START);
+                    flyAvatar.setTranslationX(startX);
+                    flyAvatar.setTranslationY(startY);
+                    root.addView(flyAvatar, flp);
+
+                    final ProfileSpinnerRingView spinner = new ProfileSpinnerRingView(act, pr.isKids ? "#38BDF8" : "#E5B85C");
+                    spinner.setAlpha(0f);
+                    int spinSz = dp(act, 34);
+                    FrameLayout.LayoutParams spinLp = new FrameLayout.LayoutParams(spinSz, spinSz, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                    spinLp.topMargin = Math.round(targetY + avH * 1.46f * 0.72f + dp(act, 28));
+                    root.addView(spinner, spinLp);
+
+                    avatar.setVisibility(View.INVISIBLE);
+
+                    android.animation.TimeInterpolator easeOut = (Build.VERSION.SDK_INT >= 21)
+                            ? new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                            : new DecelerateInterpolator(2.2f);
+
+                    zoomVeil.animate().alpha(1f).setDuration(260L).setInterpolator(easeOut).start();
+                    brandRow.animate().alpha(0f).setDuration(180L).start();
+                    spotBox.animate().alpha(0f).setDuration(180L).start();
+                    profilesCol.animate().alpha(0f).setDuration(180L).start();
+
+                    flyAvatar.animate()
+                            .translationX(targetX)
+                            .translationY(targetY)
+                            .scaleX(1.46f)
+                            .scaleY(1.46f)
+                            .setDuration(380L)
+                            .setInterpolator(easeOut)
+                            .withEndAction(() -> {
+                                if (!dlg.isShowing() || act.isFinishing() || act.isDestroyed()) return;
+                                spinner.startSpin();
+                                spinner.animate().alpha(1f).setDuration(200L).start();
+                                Runnable finishAnim = () -> {
+                                    if (!dlg.isShowing() || act.isFinishing() || act.isDestroyed()) return;
+                                    spinner.animate().alpha(0f).setDuration(180L).withEndAction(spinner::stopSpin).start();
+                                    flyAvatar.animate()
+                                            .scaleX(1.70f)
+                                            .scaleY(1.70f)
+                                            .alpha(0f)
+                                            .setDuration(240L)
+                                            .setInterpolator(easeOut)
+                                            .start();
+                                    root.animate()
+                                            .alpha(0f)
+                                            .setDuration(260L)
+                                            .withEndAction(() -> {
+                                                spinner.stopSpin();
+                                                try { if (dlg.isShowing()) dlg.dismiss(); } catch (Exception ignored) {}
+                                                if (!act.isFinishing() && !act.isDestroyed()) {
+                                                    ProfileManager.switchToProfile(act, pr.id, onSelected);
+                                                }
+                                            })
+                                            .start();
+                                };
+                                slideHandler.postDelayed(finishAnim, 420L);
+                            })
+                            .start();
                 });
 
-                pencilBtn.setOnClickListener(v -> showEditProfileDialog(act, pr, () -> renderRef[0].run()));
-                avatarFocusBox.setOnClickListener(v -> {
-                    dlg.dismiss();
-                    showSwitchOverlayAndRun(act, pr, onSelected, isStartup);
-                });
-
-                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (i > 0) rlp.topMargin = dp(act, 14);
-                profilesCol.addView(row, rlp);
-                if (i == 0) firstAvatarFocus = avatarFocusBox;
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) cLp.leftMargin = dp(act, gapDp);
+                profilesCol.addView(cell, cLp);
+                focusTiles.add(focusBox);
             }
-            if (firstAvatarFocus != null) firstAvatarFocus.requestFocus();
+
+            // Tile quadrado cinza "Editar" (lápis) -> "Pronto" (X)
+            final int editTileIdx = curList.size();
+            final LinearLayout editCell = new LinearLayout(act);
+            editCell.setOrientation(LinearLayout.VERTICAL);
+            editCell.setGravity(Gravity.CENTER_HORIZONTAL);
+            editCell.setClipChildren(false);
+            editCell.setClipToPadding(false);
+
+            final FrameLayout editFocusBox = new FrameLayout(act);
+            editFocusBox.setFocusable(true);
+            editFocusBox.setClickable(true);
+            editFocusBox.setClipChildren(false);
+            editFocusBox.setClipToPadding(false);
+            if (Build.VERSION.SDK_INT >= 26) editFocusBox.setDefaultFocusHighlightEnabled(false);
+
+            FrameLayout editSquare = new FrameLayout(act);
+            GradientDrawable eBg = new GradientDrawable();
+            eBg.setColor(Color.parseColor("#2C2C2E"));
+            eBg.setCornerRadius(dp(act, 12));
+            editSquare.setBackground(eBg);
+
+            ImageView editIcon = new ImageView(act);
+            editIcon.setImageResource(editMode[0] ? R.drawable.ic_close_24 : R.drawable.ic_edit_pencil_24);
+            editIcon.setColorFilter(Color.WHITE);
+            editSquare.addView(editIcon, new FrameLayout.LayoutParams(dp(act, 34), dp(act, 34), Gravity.CENTER));
+            editFocusBox.addView(editSquare, new FrameLayout.LayoutParams(dp(act, tileDp), dp(act, tileDp), Gravity.CENTER));
+
+            final View editRing = new View(act);
+            GradientDrawable erGd = new GradientDrawable();
+            erGd.setColor(Color.TRANSPARENT);
+            erGd.setCornerRadius(dp(act, 13));
+            erGd.setStroke(dp(act, 3), Color.WHITE);
+            editRing.setBackground(erGd);
+            editRing.setAlpha(0f);
+            editFocusBox.addView(editRing, new FrameLayout.LayoutParams(
+                    dp(act, tileDp + 6), dp(act, tileDp + 6), Gravity.CENTER));
+
+            editCell.addView(editFocusBox, new LinearLayout.LayoutParams(dp(act, tileDp + 6), dp(act, tileDp + 6)));
+
+            final TextView tvEditLbl = new TextView(act);
+            tvEditLbl.setText(editMode[0] ? "Pronto" : "Editar");
+            tvEditLbl.setTextColor(Color.parseColor("#9E9EA3"));
+            tvEditLbl.setTextSize(15f);
+            tvEditLbl.setGravity(Gravity.CENTER);
+            tvEditLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tvEditLbl.setPadding(0, dp(act, 10), 0, 0);
+            editCell.addView(tvEditLbl, new LinearLayout.LayoutParams(dp(act, tileDp + 16), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            editFocusBox.setOnFocusChangeListener((v, has) -> {
+                editFocusBox.animate().scaleX(has ? 1.12f : 1.0f).scaleY(has ? 1.12f : 1.0f).setDuration(160L).start();
+                editRing.animate().alpha(has ? 1f : 0f).setDuration(140L).start();
+                tvEditLbl.setTextColor(Color.parseColor(has ? "#FFFFFF" : "#9E9EA3"));
+                if (has) lastProfileFocusIdx[0] = editTileIdx;
+            });
+
+            editFocusBox.setOnClickListener(v -> {
+                editMode[0] = !editMode[0];
+                if (editMode[0]) {
+                    int activeIdx = 0;
+                    try {
+                        String activeId = ProfileManager.getActiveProfileId(act);
+                        List<ProfileManager.Profile> cur = ProfileManager.getDisplayProfiles(act);
+                        if (activeId != null && cur != null) {
+                            for (int i = 0; i < cur.size(); i++) {
+                                if (cur.get(i) != null && activeId.equals(cur.get(i).id)) {
+                                    activeIdx = i;
+                                    break;
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                    lastProfileFocusIdx[0] = activeIdx;
+                } else {
+                    lastProfileFocusIdx[0] = editTileIdx;
+                }
+                renderRef[0].run();
+            });
+
+            LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            eLp.leftMargin = dp(act, gapDp);
+            profilesCol.addView(editCell, eLp);
+            focusTiles.add(editFocusBox);
+
+            // Trava D-Pad determinística (zero vazamento de foco em UP/DOWN/LEFT/RIGHT)
+            for (int k = 0; k < focusTiles.size(); k++) {
+                final int idx = k;
+                focusTiles.get(k).setOnKeyListener((v, keyCode, ev) -> {
+                    if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true;
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        if (idx > 0) focusTiles.get(idx - 1).requestFocus();
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        if (idx + 1 < focusTiles.size()) focusTiles.get(idx + 1).requestFocus();
+                        return true;
+                    }
+                    return false;
+                });
+            }
+
+            if (editMode[0]) {
+                heading.setText("Editar perfis");
+                heading.setVisibility(View.VISIBLE);
+            } else {
+                heading.setText("");
+                heading.setVisibility(View.GONE);
+            }
+            final int targetIdx = Math.max(0, Math.min(lastProfileFocusIdx[0], focusTiles.size() - 1));
+            if (!focusTiles.isEmpty()) {
+                final View targetTile = focusTiles.get(targetIdx);
+                targetTile.requestFocus();
+                profilesCol.post(() -> {
+                    if (alive[0] && dlg.isShowing() && targetTile.isAttachedToWindow()) {
+                        targetTile.requestFocus();
+                    }
+                });
+            }
         };
 
         dlg.setOnDismissListener(d -> {
@@ -1131,6 +1253,9 @@ public class ProfilePickerHelper {
             if (activeFadeOut[0] != null) { activeFadeOut[0].cancel(); activeFadeOut[0] = null; }
             imgA.animate().cancel();
             imgB.animate().cancel();
+            imgA.setImageDrawable(null);
+            imgB.setImageDrawable(null);
+            ivTitleLogo.setImageDrawable(null);
             spotBox.animate().cancel();
             for (android.animation.ValueAnimator va : allAuraPulses) {
                 try { va.cancel(); } catch (Exception ignored) {}
@@ -1174,7 +1299,7 @@ public class ProfilePickerHelper {
 
         dlg.setContentView(root);
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
-        dlg.show();
+        try { dlg.show(); } catch (Throwable ignored) { return; }
         renderRef[0].run();
 
         if (preloadedFirstBmp != null && !preloadedFirstBmp.isRecycled()) {
@@ -1383,7 +1508,7 @@ public class ProfilePickerHelper {
         ed.setContentView(box);
         if (ed.getWindow() != null) ed.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         if (act.isFinishing() || act.isDestroyed()) return;
-        ed.show();
+        try { ed.show(); } catch (Throwable ignored) {}
     }
 
     private static void updateSwatchBg(Context ctx, View v, String colorKey, boolean selected) {
@@ -1452,6 +1577,67 @@ public class ProfilePickerHelper {
     /**
      * Aura luminosa radial multicamada na cor do perfil (substitui a borda branca com acabamento cinema).
      */
+    /**
+     * Aro circular minimalista 60fps desenhado em Canvas (zero alocação em onDraw)
+     * para a breve transição de carregamento após expandir o avatar na TV.
+     */
+    private static final class ProfileSpinnerRingView extends View {
+        private final android.graphics.Paint trackPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint arcPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF oval = new android.graphics.RectF();
+        private android.animation.ValueAnimator spinAnim;
+        private float angle = 0f;
+
+        ProfileSpinnerRingView(Context ctx, String accentHex) {
+            super(ctx);
+            float stroke = Math.max(2f, ctx.getResources().getDisplayMetrics().density * 2.6f);
+            trackPaint.setStyle(android.graphics.Paint.Style.STROKE);
+            trackPaint.setStrokeWidth(stroke);
+            trackPaint.setColor(0x28FFFFFF);
+
+            arcPaint.setStyle(android.graphics.Paint.Style.STROKE);
+            arcPaint.setStrokeWidth(stroke);
+            arcPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            arcPaint.setColor(Color.parseColor(accentHex));
+        }
+
+        void startSpin() {
+            if (spinAnim != null) spinAnim.cancel();
+            spinAnim = android.animation.ValueAnimator.ofFloat(0f, 360f);
+            spinAnim.setDuration(820L);
+            spinAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            spinAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+            spinAnim.addUpdateListener(a -> {
+                angle = (Float) a.getAnimatedValue();
+                invalidate();
+            });
+            spinAnim.start();
+        }
+
+        void stopSpin() {
+            if (spinAnim != null) {
+                spinAnim.cancel();
+                spinAnim = null;
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            stopSpin();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float pad = arcPaint.getStrokeWidth() * 0.75f;
+            oval.set(pad, pad, w - pad, h - pad);
+            canvas.drawArc(oval, 0f, 360f, false, trackPaint);
+            canvas.drawArc(oval, angle - 90f, 105f, false, arcPaint);
+        }
+    }
+
     private static class ProfileAuraView extends View {
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final int mainColor;
