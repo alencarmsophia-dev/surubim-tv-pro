@@ -88,6 +88,7 @@ public class SeriesActivity extends AppCompatActivity {
     private int selectedSeason = 1;
     private boolean hasSimilar = false;
     private int lowerRestingOffsetPx = 0;
+    private int logoDockDeltaPx = 0;
 
     private ImageView ivBackdrop;
     private View dimOverlay;
@@ -176,8 +177,9 @@ public class SeriesActivity extends AppCompatActivity {
         int sh = getResources().getDisplayMetrics().heightPixels;
         int sw = getResources().getDisplayMetrics().widthPixels;
         int safeX = dp(52);
-        int logoTopPx = Math.round(sh * 0.065f);
-        int heroDetailsTopPx = logoTopPx + dp(104);
+        int logoTopPx = Math.round(sh * 0.135f);
+        int heroDetailsTopPx = logoTopPx + dp(126);
+        logoDockDeltaPx = -(logoTopPx - Math.round(sh * 0.055f));
         int lowerExpandedTopPx = Math.round(sh * 0.215f);
         int lowerRestingTopPx = Math.round(sh * 0.80f);
         lowerRestingOffsetPx = Math.max(dp(180), lowerRestingTopPx - lowerExpandedTopPx);
@@ -276,6 +278,7 @@ public class SeriesActivity extends AppCompatActivity {
         // 3. Bloco Hero (metadados limpos + sinopse na área escura + botões 8dp sem corte)
         heroDetailsBox = new LinearLayout(this);
         heroDetailsBox.setOrientation(LinearLayout.VERTICAL);
+        heroDetailsBox.setPadding(dp(10), 0, dp(10), dp(10));
         heroDetailsBox.setClipChildren(false);
         heroDetailsBox.setClipToPadding(false);
 
@@ -287,8 +290,10 @@ public class SeriesActivity extends AppCompatActivity {
         tvMetaLine.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvMetaLine.setMaxLines(1);
         tvMetaLine.setEllipsize(TextUtils.TruncateAt.END);
-        heroDetailsBox.addView(tvMetaLine, new LinearLayout.LayoutParams(
-                Math.min(dp(480), Math.round(sw * 0.50f)), ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
+                Math.min(dp(480), Math.round(sw * 0.50f)), ViewGroup.LayoutParams.WRAP_CONTENT);
+        metaLp.leftMargin = dp(8);
+        heroDetailsBox.addView(tvMetaLine, metaLp);
         renderSeriesMetaLine();
 
         tvOverview = new TextView(this);
@@ -305,7 +310,8 @@ public class SeriesActivity extends AppCompatActivity {
         tvOverview.setOnFocusChangeListener((v, has) -> tvOverview.setTextColor(has ? C_WHITE : 0xFFDCE3F0));
         tvOverview.setOnClickListener(v -> {
             String full = tvOverview.getText() != null ? tvOverview.getText().toString() : "";
-            if (!full.isEmpty()) ProCinemaDialog.showInfo(this, "SINOPSE COMPLETA", CatalogDb.stripYear2000(seriesName), full);
+            String meta = tvMetaLine != null && tvMetaLine.getText() != null ? tvMetaLine.getText().toString() : "";
+            if (!full.isEmpty()) showSynopsisModal(CatalogDb.stripYear2000(seriesName), meta, full);
         });
         tvOverview.setOnKeyListener((v, kc, ev) -> {
             if (ev.getAction() == KeyEvent.ACTION_DOWN) {
@@ -320,7 +326,8 @@ public class SeriesActivity extends AppCompatActivity {
             return false;
         });
         LinearLayout.LayoutParams ovLp = new LinearLayout.LayoutParams(overviewMaxW, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ovLp.topMargin = dp(11);
+        ovLp.topMargin = dp(12);
+        ovLp.leftMargin = dp(8);
         heroDetailsBox.addView(tvOverview, ovLp);
 
         LinearLayout btnRow = new LinearLayout(this);
@@ -328,7 +335,7 @@ public class SeriesActivity extends AppCompatActivity {
         btnRow.setGravity(Gravity.CENTER_VERTICAL);
         btnRow.setClipChildren(false);
         btnRow.setClipToPadding(false);
-        btnRow.setPadding(dp(6), dp(6), dp(6), dp(6));
+        btnRow.setPadding(dp(8), dp(8), dp(12), dp(8));
 
         btnResume = makeActionBtn("▶  Assistir", true);
         btnResume.setOnClickListener(v -> {
@@ -399,13 +406,13 @@ public class SeriesActivity extends AppCompatActivity {
 
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(14);
-        rowLp.leftMargin = -dp(6);
+        rowLp.topMargin = dp(18);
+        rowLp.leftMargin = 0;
         heroDetailsBox.addView(btnRow, rowLp);
 
         FrameLayout.LayoutParams heroLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        heroLp.leftMargin = safeX;
+        heroLp.leftMargin = Math.max(0, safeX - dp(18));
         heroLp.topMargin = heroDetailsTopPx;
         root.addView(heroDetailsBox, heroLp);
 
@@ -708,7 +715,7 @@ public class SeriesActivity extends AppCompatActivity {
             logoContainer.animate()
                     .scaleX(0.62f)
                     .scaleY(0.62f)
-                    .translationY(-dp(8))
+                    .translationY(logoDockDeltaPx)
                     .setDuration(240L)
                     .setInterpolator(smoothInterp)
                     .start();
@@ -1636,6 +1643,128 @@ public class SeriesActivity extends AppCompatActivity {
         if (lastRating != null && !lastRating.isEmpty()) parts.add("★ " + lastRating);
         if (parts.isEmpty()) parts.add("Série");
         tvMetaLine.setText(TextUtils.join("  ·  ", parts));
+    }
+
+
+    private void showSynopsisModal(String title, String meta, String synopsis) {
+        if (isFinishing() || isDestroyed() || synopsis == null || synopsis.trim().isEmpty()) return;
+        final android.app.Dialog dlg = new android.app.Dialog(this);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            dlg.getWindow().setDimAmount(0.76f);
+        }
+
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        int cardW = Math.min(dp(520), Math.round(sw * 0.56f));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(28), dp(24), dp(28), dp(22));
+        card.setBackground(makeRoundBg(0xF50C101A, dp(16), dp(1), 0x22FFFFFF));
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
+
+        TextView tvEyebrow = new TextView(this);
+        tvEyebrow.setText("SINOPSE");
+        tvEyebrow.setTextColor(0xFF94A3B8);
+        tvEyebrow.setTextSize(10f);
+        tvEyebrow.setLetterSpacing(0.18f);
+        tvEyebrow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        card.addView(tvEyebrow);
+
+        TextView tvHead = new TextView(this);
+        tvHead.setText(title != null ? title : "");
+        tvHead.setTextColor(C_WHITE);
+        tvHead.setTextSize(18.5f);
+        tvHead.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvHead.setMaxLines(2);
+        tvHead.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hLp.topMargin = dp(4);
+        card.addView(tvHead, hLp);
+
+        if (meta != null && !meta.trim().isEmpty()) {
+            TextView tvSub = new TextView(this);
+            tvSub.setText(meta.trim());
+            tvSub.setTextColor(C_TEXT_SUB);
+            tvSub.setTextSize(12f);
+            tvSub.setMaxLines(1);
+            tvSub.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sLp.topMargin = dp(4);
+            card.addView(tvSub, sLp);
+        }
+
+        View div = new View(this);
+        div.setBackgroundColor(0x18FFFFFF);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        dLp.topMargin = dp(14);
+        dLp.bottomMargin = dp(14);
+        card.addView(div, dLp);
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sv.setFocusable(false);
+
+        TextView tvBody = new TextView(this);
+        tvBody.setText(synopsis.trim());
+        tvBody.setTextColor(0xFFE2E8F0);
+        tvBody.setTextSize(14f);
+        tvBody.setLineSpacing(dp(5), 1f);
+        sv.addView(tvBody, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int maxBodyH = Math.round(sh * 0.40f);
+        sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
+            if (b - t > maxBodyH) {
+                ViewGroup.LayoutParams lp = v.getLayoutParams();
+                if (lp.height != maxBodyH) {
+                    lp.height = maxBodyH;
+                    v.setLayoutParams(lp);
+                }
+            }
+        });
+        card.addView(sv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        footer.setClipChildren(false);
+        footer.setClipToPadding(false);
+        footer.setPadding(dp(4), dp(18), dp(4), dp(4));
+
+        final TextView btnClose = makeActionBtn("Fechar", true);
+        btnClose.setMinHeight(dp(38));
+        btnClose.setPadding(dp(24), dp(8), dp(24), dp(8));
+        btnClose.setOnClickListener(v -> {
+            try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
+        });
+        btnClose.setOnKeyListener((v, kc, ev) -> {
+            if (ev.getAction() == KeyEvent.ACTION_DOWN) {
+                if (kc == KeyEvent.KEYCODE_DPAD_UP) { sv.smoothScrollBy(0, -dp(72)); return true; }
+                if (kc == KeyEvent.KEYCODE_DPAD_DOWN) { sv.smoothScrollBy(0, dp(72)); return true; }
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+            }
+            return false;
+        });
+        footer.addView(btnClose);
+        card.addView(footer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        dlg.setContentView(card, new ViewGroup.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout(cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        try {
+            dlg.show();
+            btnClose.requestFocus();
+        } catch (Throwable ignored) {}
     }
 
     private TextView makeActionBtn(String text, final boolean primary) {

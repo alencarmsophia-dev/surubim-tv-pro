@@ -266,9 +266,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-        { "ESTABILIDADE", "Blindagem completa contra travamentos, vazamentos de memória e erros de concorrência em todos os menus" },
-        { "PLAYER & ESPORTES", "Navegação D-Pad destravada em canais lentos, botão Próximo Episódio clicável e Central de Esportes blindada" },
-        { "PERFIS & 1 GB RAM", "Filtro Kids reforçado em Continuar Assistindo, troca de perfil sem falhas e cache de imagens otimizado" }
+        { "DETALHES", "Bloco de título, sinopse e botões reposicionado com maior respiro visual e zero corte no botão Assistir" },
+        { "SINOPSE", "Novo modal compacto e elegante de leitura da sinopse completa em filmes e séries" },
+        { "PERFIS & ESTABILIDADE", "Animação de seleção de perfil restaurada e blindagem completa de estabilidade e memória" }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -286,7 +286,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.23");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.24");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }
