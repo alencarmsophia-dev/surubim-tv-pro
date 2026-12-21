@@ -3559,16 +3559,24 @@ public class ProCinemaHomeHelper {
         }
     }
 
+    private int lastSyncPct = -1;
+
     private void autoImportAllMissingAsync(final boolean needMovies, final boolean needSeries, final boolean needLive, final boolean showFullOverlay) {
         autoImportRunning = true; anyAutoImportRunning = true;
         final boolean fullLock = showFullOverlay || (needMovies && needSeries);
+        final android.content.Context syncAppCtx = act.getApplicationContext();
 
         handler.post(() -> {
             if (act.isFinishing() || act.isDestroyed()) return;
             if (fullLock && syncOverlay != null) {
+                lastSyncPct = -1;
                 if (cb != null) cb.onSyncLockChanged(true);
+                if (rootStage != null) rootStage.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
                 syncOverlay.setAlpha(1f);
                 syncOverlay.setVisibility(View.VISIBLE);
+                syncOverlay.setFocusable(true);
+                syncOverlay.setClickable(true);
+                syncOverlay.requestFocus();
 
                 ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(act);
                 String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "";
@@ -3592,7 +3600,7 @@ public class ProCinemaHomeHelper {
             Exception lastErr = null;
             boolean ok = false;
             try {
-                SharedPreferences sp = ApiClient.prefs(act);
+                SharedPreferences sp = ApiClient.prefs(syncAppCtx);
                 String tok = sp.getString("token", "");
                 if (tok == null || tok.isEmpty()) { lastErr = new Exception("Sessão expirada. Faça login novamente."); return; }
 
@@ -3605,7 +3613,7 @@ public class ProCinemaHomeHelper {
                                 }
                             });
                         }
-                        ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
+                        ApiClient.ApiResult res = ApiClient.getSignedUrls(syncAppCtx, tok);
                         if (res.code != 200 || res.json == null) {
                             throw new Exception("Servidor indisponível (HTTP " + res.code + ")");
                         }
@@ -3613,7 +3621,7 @@ public class ProCinemaHomeHelper {
                         String url = cat.getString("url");
                         long sz = cat.optLong("size", 0L);
                         int ver = res.json.optInt("version", sp.getInt("version", 1));
-                        CatalogDb db = CatalogDb.get(act);
+                        CatalogDb db = CatalogDb.get(syncAppCtx);
 
                         if (fullLock) {
                             db.importAllInSinglePass(url, sz, (mCnt, sCnt, lCnt, pct, stage) -> handler.post(() -> {
@@ -3631,6 +3639,8 @@ public class ProCinemaHomeHelper {
                                     .putBoolean("loaded_2", true)
                                     .putInt("version", ver)
                                     .apply();
+                            syncAppCtx.getSharedPreferences("surubim_profile_picker_state", android.content.Context.MODE_PRIVATE)
+                                    .edit().putBoolean("has_completed_first_load", true).apply();
 
                             // Etapa 2 minimalista: Organizando capas, banners e logos TMDB com suavidade (sem pesar a API)
                             warmUpFirstHomeVisualsGentle(db);
@@ -3802,6 +3812,8 @@ public class ProCinemaHomeHelper {
 
     private void updateSyncBar(int pct) {
         int clamped = Math.max(4, Math.min(100, pct));
+        if (clamped == lastSyncPct) return;
+        lastSyncPct = clamped;
         if (tvSyncPct != null) tvSyncPct.setText(clamped + "%");
         if (syncBarFill != null) {
             ViewGroup.LayoutParams lp = syncBarFill.getLayoutParams();

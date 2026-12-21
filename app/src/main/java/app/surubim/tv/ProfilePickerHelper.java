@@ -1025,7 +1025,10 @@ public class ProfilePickerHelper {
                             "surubim_profile_picker_state", Context.MODE_PRIVATE);
                     boolean isFirstAccess = !stateSp.getBoolean("has_completed_first_load", false);
                     if (isFirstAccess) {
-                        stateSp.edit().putBoolean("has_completed_first_load", true).apply();
+                        android.content.SharedPreferences catSp = ApiClient.prefs(act);
+                        if (catSp.getBoolean("loaded_1", false) && catSp.getBoolean("loaded_2", false)) {
+                            stateSp.edit().putBoolean("has_completed_first_load", true).apply();
+                        }
                         try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
                         showSwitchOverlayAndRun(act, pr, onSelected, isStartup);
                         return;
