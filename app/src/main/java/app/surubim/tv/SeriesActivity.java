@@ -1053,7 +1053,7 @@ public class SeriesActivity extends AppCompatActivity {
 
     private void refreshProgressAndFavOnly() {
         final List<CatalogDb.Item> epsSnap = new ArrayList<>(allEpisodes);
-        final Context appCtx = getApplicationContext();
+        final android.content.Context appCtx = getApplicationContext();
         AppExecutors.io(() -> {
             CatalogDb db = CatalogDb.get(appCtx);
             final Map<String, Long> prog = db.getProgressMapForSeries(seriesName);
