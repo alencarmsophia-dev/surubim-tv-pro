@@ -3101,8 +3101,9 @@ public class ProCinemaHomeHelper {
                     modeWarmLoaded[modeSnap] = true;
                     revealInitialStageSmooth();
                 }
-                // Pré-carregamento inteligente em background (Hero + Continuar + primeiros Filmes/Séries) já durante a entrada!
+                // Pré-carregamento inteligente em background (Hero + Continuar + primeiros Filmes/Séries + Canais ao Vivo) já durante a entrada!
                 warmPreloadSectionsAsync(featured, cw, movies, series, extraItems, myEpoch);
+                MainActivity.warmLiveCacheAsync(act.getApplicationContext());
             });
         });
     }
@@ -3641,6 +3642,7 @@ public class ProCinemaHomeHelper {
                                     .apply();
                             syncAppCtx.getSharedPreferences("surubim_profile_picker_state", android.content.Context.MODE_PRIVATE)
                                     .edit().putBoolean("has_completed_first_load", true).apply();
+                            MainActivity.invalidateLiveCache();
 
                             // Etapa 2 minimalista: Organizando capas, banners e logos TMDB com suavidade (sem pesar a API)
                             warmUpFirstHomeVisualsGentle(db);
