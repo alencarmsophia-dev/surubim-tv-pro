@@ -1088,11 +1088,11 @@ public class ProfilePickerHelper {
                             .setDuration(380L)
                             .setInterpolator(easeOut)
                             .withEndAction(() -> {
-                                if (!alive[0] || act.isFinishing() || act.isDestroyed()) return;
+                                if (!dlg.isShowing() || act.isFinishing() || act.isDestroyed()) return;
                                 spinner.startSpin();
                                 spinner.animate().alpha(1f).setDuration(200L).start();
                                 Runnable finishAnim = () -> {
-                                    if (!alive[0] || act.isFinishing() || act.isDestroyed()) return;
+                                    if (!dlg.isShowing() || act.isFinishing() || act.isDestroyed()) return;
                                     spinner.animate().alpha(0f).setDuration(180L).withEndAction(spinner::stopSpin).start();
                                     flyAvatar.animate()
                                             .scaleX(1.70f)
