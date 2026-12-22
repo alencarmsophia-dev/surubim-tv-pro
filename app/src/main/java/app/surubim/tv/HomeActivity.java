@@ -46,7 +46,6 @@ import java.util.Date;
 import java.util.Locale;
 
 public class HomeActivity extends AppCompatActivity {
-    public static volatile boolean requestOpenPairOnResume = false;
     private static boolean introShown = false;
     private static boolean profilePickedThisSession = false;
     private static boolean expiryRemindedThisSession = false;
@@ -105,21 +104,14 @@ public class HomeActivity extends AppCompatActivity {
         refreshContinueWatching();
         if (homeRootView == null || homeRootView.getVisibility() == View.VISIBLE) maybeShowExpiryReminder();
         clockHandler.removeCallbacks(clockTick);
-        if (proHome != null) proHome.resumeBackgroundWork();
+        if (proHome != null) proHome.pauseBackgroundWork();
         clockHandler.post(clockTick);
-        if (requestOpenPairOnResume) {
-            requestOpenPairOnResume = false;
-            clockHandler.post(() -> {
-                if (!isFinishing() && !isDestroyed()) showPairCodeModal();
-            });
-        }
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         clockHandler.removeCallbacks(clockTick);
-        if (proHome != null) proHome.pauseBackgroundWork();
     }
 
     @Override
@@ -302,7 +294,7 @@ public class HomeActivity extends AppCompatActivity {
                 startActivity(i);
             }
             @Override public void onOpenSports() { if (!ProfileManager.isKidsMode(HomeActivity.this)) TvSportsHubHelper.open(HomeActivity.this); }
-            @Override public void onOpenPair() { showPairCodeModal(); }
+            @Override public void onOpenPair() { /* Wi-Fi Local removido */ }
             @Override public void onOpenContinueItem(CatalogDb.Item it) { openContinueItem(it); }
             @Override public void onOpenDetails(CatalogDb.Item it) { openContentDetails(it); }
             @Override public void onShowContinueOptions(CatalogDb.Item it) { showContinueOptionsDialog(it); }
@@ -699,10 +691,7 @@ public class HomeActivity extends AppCompatActivity {
                     sub.setTextSize(11.5f);
                     card.addView(sub);
 
-                    card.setOnClickListener(v -> {
-                        if (it.type == 1 || it.type == 2) openContentDetails(it);
-                        else openContinueItem(it);
-                    });
+                    card.setOnClickListener(v -> openContinueItem(it));
                     card.setOnLongClickListener(v -> {
                         showContinueOptionsDialog(it);
                         return true;
@@ -739,11 +728,7 @@ public class HomeActivity extends AppCompatActivity {
             TmdbClient.prefetchTitleLogoAsync(this, it.type, prefTitle, it.grp != null ? it.grp : "");
         }
         Intent intent = new Intent(this, PlayerActivity.class);
-        String playTitle = it.name != null ? it.name : "";
-        if (it.type == 2 && it.season > 0 && it.episode > 0 && !playTitle.matches("(?i)^T\\d+.*")) {
-            playTitle = String.format(Locale.US, "T%02d · E%02d — %s", it.season, it.episode, playTitle);
-        }
-        intent.putExtra("title", playTitle);
+        intent.putExtra("title", it.name);
         intent.putExtra("url", it.url);
         intent.putExtra("type", it.type);
         intent.putExtra("group", it.grp != null ? it.grp : "");
@@ -751,8 +736,6 @@ public class HomeActivity extends AppCompatActivity {
         if (it.seriesName != null && !it.seriesName.isEmpty()) {
             intent.putExtra("series_name", it.seriesName);
         }
-        if (it.season > 0) intent.putExtra("season", it.season);
-        if (it.episode > 0) intent.putExtra("episode", it.episode);
         startActivity(intent);
     }
 
@@ -761,10 +744,6 @@ public class HomeActivity extends AppCompatActivity {
         if (it.type == 2) {
             Intent intent = new Intent(this, SeriesActivity.class);
             String sName = (it.seriesName != null && !it.seriesName.trim().isEmpty()) ? it.seriesName : it.name;
-            if ((it.seriesName == null || it.seriesName.trim().isEmpty()) && sName != null) {
-                sName = sName.replaceFirst("(?i)^T\\d+\\s*[·\\-]?\\s*E\\d+\\s*[—\\-:]\\s*", "")
-                        .replaceAll("(?i)\\s*S\\d{1,2}\\s*E\\d{1,3}.*$", "").trim();
-            }
             intent.putExtra("series_name", sName != null ? sName : "");
             intent.putExtra("logo", it.logo != null ? it.logo : "");
             startActivity(intent);
@@ -903,6 +882,17 @@ public class HomeActivity extends AppCompatActivity {
         });
         box.addView(btnResume, new LinearLayout.LayoutParams(dp(340), dp(46)));
 
+        if (it.type == 1 || it.type == 2) {
+            TextView btnGoContent = makeMinimalActionPill("◉   Ver detalhes do título", 1);
+            btnGoContent.setOnClickListener(v -> {
+                dlg.dismiss();
+                openContentDetails(it);
+            });
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(340), dp(44));
+            glp.topMargin = dp(10);
+            box.addView(btnGoContent, glp);
+        }
+
         TextView btnRemove = makeMinimalActionPill("✕   Remover de Continuar", 2);
         btnRemove.setOnClickListener(v -> {
             dlg.dismiss();
@@ -972,177 +962,6 @@ public class HomeActivity extends AppCompatActivity {
         if (h > 0) return String.format(Locale.US, "%d:%02d:%02d", h, m, s);
         return String.format(Locale.US, "%02d:%02d", m, s);
     }
-
-    private void showPairCodeModal() {
-        if (isFinishing() || isDestroyed()) return;
-        final Dialog dlg = new Dialog(this);
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(28), dp(26), dp(28), dp(26));
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(Color.parseColor("#0B101B"));
-        cardBg.setCornerRadius(dp(20));
-        cardBg.setStroke(dp(1), Color.parseColor("#2E384D"));
-        card.setBackground(cardBg);
-
-        // Coluna esquerda: moldura branca com QR Code local (Wi-Fi)
-        FrameLayout qrWrap = new FrameLayout(this);
-        GradientDrawable qrBg = new GradientDrawable();
-        qrBg.setColor(Color.TRANSPARENT);
-        qrBg.setCornerRadius(dp(14));
-        qrWrap.setBackground(qrBg);
-        qrWrap.setPadding(0, 0, 0, 0);
-
-        final ImageView ivQr = new ImageView(this);
-        ivQr.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        qrWrap.addView(ivQr, new FrameLayout.LayoutParams(dp(190), dp(190), Gravity.CENTER));
-
-        final TextView tvQrLoad = new TextView(this);
-        tvQrLoad.setText("Iniciando\nWi-Fi local...");
-        tvQrLoad.setGravity(Gravity.CENTER);
-        tvQrLoad.setTextColor(Color.parseColor("#182032"));
-        tvQrLoad.setTextSize(13f);
-        tvQrLoad.setTypeface(Typeface.DEFAULT_BOLD);
-        qrWrap.addView(tvQrLoad, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-
-        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(dp(210), dp(210));
-        qLp.rightMargin = dp(28);
-        card.addView(qrWrap, qLp);
-
-        // Coluna direita: instrucoes, endereco local e botoes DPAD
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-
-        TextView ey = new TextView(this);
-        ey.setText("CONTROLE LOCAL  ·  WI-FI (0 NUVEM)");
-        ey.setTextColor(Color.parseColor("#D9A441"));
-        ey.setTextSize(11f);
-        ey.setLetterSpacing(0.14f);
-        ey.setTypeface(Typeface.DEFAULT_BOLD);
-        right.addView(ey);
-
-        TextView ttl = new TextView(this);
-        ttl.setText("Conectar celular à TV");
-        ttl.setTextColor(Color.parseColor("#F4F6FA"));
-        ttl.setTextSize(23f);
-        ttl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        ttl.setPadding(0, dp(4), 0, dp(8));
-        right.addView(ttl);
-
-        TextView desc = new TextView(this);
-        desc.setText("Com o celular no mesmo Wi-Fi da TV, aponte a câmera (Android ou iPhone) para o QR Code para buscar no catálogo e controlar a TV sem gastar nuvem:");
-        desc.setTextColor(Color.parseColor("#9BA5B8"));
-        desc.setTextSize(13f);
-        desc.setLineSpacing(dp(3), 1f);
-        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(360), ViewGroup.LayoutParams.WRAP_CONTENT);
-        dLp.bottomMargin = dp(14);
-        right.addView(desc, dLp);
-
-        final TextView tvCode = new TextView(this);
-        tvCode.setText("Iniciando...");
-        tvCode.setGravity(Gravity.CENTER);
-        tvCode.setTextColor(Color.parseColor("#E8BE68"));
-        tvCode.setTextSize(14f);
-        tvCode.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        GradientDrawable codeBg = new GradientDrawable();
-        codeBg.setColor(Color.parseColor("#070A12"));
-        codeBg.setCornerRadius(dp(12));
-        codeBg.setStroke(dp(1), Color.parseColor("#66D9A441"));
-        tvCode.setBackground(codeBg);
-        tvCode.setPadding(dp(14), dp(12), dp(14), dp(12));
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cLp.bottomMargin = dp(18);
-        right.addView(tvCode, cLp);
-
-        LinearLayout acts = new LinearLayout(this);
-        acts.setOrientation(LinearLayout.HORIZONTAL);
-
-        final TextView btnClose = new TextView(this);
-        btnClose.setText("Fechar");
-        btnClose.setGravity(Gravity.CENTER);
-        btnClose.setTextSize(14f);
-        btnClose.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        btnClose.setTextColor(Color.parseColor("#120E08"));
-        btnClose.setFocusable(true);
-        if (Build.VERSION.SDK_INT >= 26) btnClose.setDefaultFocusHighlightEnabled(false);
-        btnClose.setClickable(true);
-        GradientDrawable bCloseBg = new GradientDrawable();
-        bCloseBg.setColor(Color.parseColor("#D9A441"));
-        bCloseBg.setCornerRadius(dp(10));
-        btnClose.setBackground(bCloseBg);
-        btnClose.setOnFocusChangeListener((v, has) -> {
-            bCloseBg.setColor(Color.parseColor(has ? "#F0C362" : "#D9A441"));
-            bCloseBg.setStroke(has ? dp(2) : 0, Color.WHITE);
-        });
-        btnClose.setOnClickListener(v -> dlg.dismiss());
-
-        final TextView btnRenew = new TextView(this);
-        btnRenew.setText("Novo PIN");
-        btnRenew.setGravity(Gravity.CENTER);
-        btnRenew.setTextSize(14f);
-        btnRenew.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        btnRenew.setTextColor(Color.parseColor("#E6ECF6"));
-        btnRenew.setFocusable(true);
-        if (Build.VERSION.SDK_INT >= 26) btnRenew.setDefaultFocusHighlightEnabled(false);
-        btnRenew.setClickable(true);
-        GradientDrawable bRenBg = new GradientDrawable();
-        bRenBg.setColor(Color.parseColor("#151C2C"));
-        bRenBg.setCornerRadius(dp(10));
-        bRenBg.setStroke(dp(1), Color.parseColor("#2A354B"));
-        btnRenew.setBackground(bRenBg);
-        btnRenew.setOnFocusChangeListener((v, has) -> {
-            bRenBg.setStroke(dp(has ? 2 : 1), Color.parseColor(has ? "#D9A441" : "#2A354B"));
-            bRenBg.setColor(Color.parseColor(has ? "#1E2840" : "#151C2C"));
-        });
-
-        LinearLayout.LayoutParams blp1 = new LinearLayout.LayoutParams(0, dp(44), 1f);
-        blp1.rightMargin = dp(10);
-        acts.addView(btnClose, blp1);
-        acts.addView(btnRenew, new LinearLayout.LayoutParams(0, dp(44), 1f));
-        right.addView(acts, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        card.addView(right, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        dlg.setContentView(card);
-        if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            dlg.getWindow().setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT);
-        }
-        dlg.show();
-        btnClose.requestFocus();
-
-        final Runnable[] renderLocalQr = new Runnable[1];
-        renderLocalQr[0] = () -> {
-            String localUrl = LocalRemoteServer.get(this).start();
-            if (localUrl == null || localUrl.isEmpty()) {
-                tvCode.setText("Conecte a TV no Wi-Fi");
-                tvQrLoad.setText("Sem IP local");
-                tvQrLoad.setVisibility(View.VISIBLE);
-                ivQr.setImageBitmap(null);
-                return;
-            }
-            String tvIp = LocalRemoteServer.get(this).getCurrentIp();
-            String tvPin = LocalRemoteServer.get(this).getPin();
-            tvCode.setText("IP: " + (tvIp != null ? tvIp : "—") + "   ·   PIN: " + tvPin + "\n" + localUrl);
-            Bitmap bmp = QrBitmapHelper.render(this, localUrl, dp(240));
-            if (bmp != null) {
-                ivQr.setImageBitmap(bmp);
-                tvQrLoad.setVisibility(View.GONE);
-            } else {
-                tvQrLoad.setText("Digite o link");
-                tvQrLoad.setVisibility(View.VISIBLE);
-            }
-        };
-        btnRenew.setOnClickListener(v -> {
-            LocalRemoteServer.get(this).regeneratePin();
-            Toast.makeText(this, "Novo PIN gerado", Toast.LENGTH_SHORT).show();
-            renderLocalQr[0].run();
-        });
-        renderLocalQr[0].run();
-    }
-
 
     private void revealHomeSmooth() {
         if (homeRootView != null) homeRootView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
