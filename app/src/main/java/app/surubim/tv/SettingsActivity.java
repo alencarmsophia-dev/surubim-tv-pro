@@ -346,13 +346,6 @@ public class SettingsActivity extends AppCompatActivity {
                 "Mede estabilidade do Wi-Fi e tempo de resposta DNS direto nesta TV.", false,
                 v -> runLocalConnectionDiagnostic(diagRowRef[0]));
 
-        if (!kidsMode) {
-            addMinimalRow(secNet, "Controle pelo celular", "Abrir QR Wi-Fi",
-                    "Exibe o QR Code para parear e enviar conteúdo na mesma rede Wi-Fi.", false, v -> {
-                        HomeActivity.requestOpenPairOnResume = true;
-                        finish();
-                    });
-        }
         final int catalogSecIdx = navItems.size();
         registerSection(navList, sectionHost, "Catálogo e Rede", secNet, rCat,
                 "Sincronize o catálogo, limpe cache ou verifique sua rede Wi-Fi.");

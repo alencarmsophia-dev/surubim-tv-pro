@@ -74,7 +74,104 @@ public class MainActivity extends AppCompatActivity {
     private final List<CatalogDb.Item> items = new ArrayList<>();
     private final Set<String> seenGridKeys = new HashSet<>();
     private final AtomicInteger loadGen = new AtomicInteger(0);
-    private final ExecutorService dbExec = Executors.newSingleThreadExecutor();
+    private final ExecutorService dbExec = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "SurubimLiveDB");
+        t.setPriority(Thread.NORM_PRIORITY);
+        t.setDaemon(true);
+        return t;
+    });
+
+    // Cache instantaneo em RAM para Canais ao Vivo (evita fila do AppExecutors.io e delay de 15s)
+    private static final long LIVE_CACHE_TTL_MS = 5L * 60L * 1000L;
+    private static final ExecutorService LIVE_WARM_EXEC = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(() -> {
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
+            r.run();
+        }, "SurubimLiveWarm");
+        t.setDaemon(true);
+        return t;
+    });
+    private static volatile LiveSnapshot sLiveCache = null;
+    private static volatile boolean sLiveWarmRunning = false;
+
+    private static final class LiveSnapshot {
+        final List<String> groups;
+        final List<CatalogDb.Item> firstPage;
+        final int rawCount;
+        final boolean hasMore;
+        final int catalogVersion;
+        final boolean hideAdult;
+        final boolean kidsMode;
+        final long createdAtMs;
+        LiveSnapshot(List<String> g, List<CatalogDb.Item> fp, int rc, boolean hm, int ver, boolean ha, boolean km) {
+            this.groups = g;
+            this.firstPage = fp;
+            this.rawCount = rc;
+            this.hasMore = hm;
+            this.catalogVersion = ver;
+            this.hideAdult = ha;
+            this.kidsMode = km;
+            this.createdAtMs = android.os.SystemClock.elapsedRealtime();
+        }
+    }
+
+    public static void invalidateLiveCache() {
+        sLiveCache = null;
+    }
+
+    public static void warmLiveCacheAsync(final Context ctx) {
+        if (ctx == null || sLiveWarmRunning) return;
+        final Context appCtx = ctx.getApplicationContext();
+        final SharedPreferences sp = ApiClient.prefs(appCtx);
+        if (!sp.getBoolean("loaded_0", false)) return;
+        final int ver = sp.getInt("version", 1);
+        final boolean hideAdult = AdultContentFilter.isEnabled(appCtx);
+        final boolean kidsMode = ProfileManager.isKidsMode(appCtx);
+        LiveSnapshot cur = sLiveCache;
+        if (cur != null && cur.catalogVersion == ver && cur.hideAdult == hideAdult && cur.kidsMode == kidsMode
+                && (android.os.SystemClock.elapsedRealtime() - cur.createdAtMs) < LIVE_CACHE_TTL_MS) {
+            return;
+        }
+        sLiveWarmRunning = true;
+        LIVE_WARM_EXEC.execute(() -> {
+            try {
+                CatalogDb db = CatalogDb.get(appCtx);
+                List<String> dbGroups = db.getGroups(0);
+                List<String> built = new ArrayList<>();
+                built.add(SPECIAL_FAV);
+                built.add(SPECIAL_RECENT);
+                for (String g : dbGroups) {
+                    if (hideAdult && AdultContentFilter.isAdultGroup(g)) continue;
+                    if (kidsMode && !KidsContentFilter.isKidsGroupAllowed(g)) continue;
+                    built.add(g);
+                }
+                List<CatalogDb.Item> rawPage = filterStaticItems(appCtx, hideAdult, kidsMode, db.queryPage(0, "Todos", PAGE_SIZE, 0));
+                if (rawPage.isEmpty()) return;
+                List<ChannelGrouper.GroupedChannel> grouped = ChannelGrouper.group(rawPage);
+                List<CatalogDb.Item> firstPage = new ArrayList<>(grouped.size());
+                for (ChannelGrouper.GroupedChannel gc : grouped) firstPage.add(gc.primary);
+                sLiveCache = new LiveSnapshot(built, firstPage, rawPage.size(), rawPage.size() == PAGE_SIZE, ver, hideAdult, kidsMode);
+            } catch (Throwable ignored) {
+            } finally {
+                sLiveWarmRunning = false;
+            }
+        });
+    }
+
+    private static List<CatalogDb.Item> filterStaticItems(Context ctx, boolean hideAdult, boolean kidsMode, List<CatalogDb.Item> src) {
+        if (src == null || src.isEmpty()) return new ArrayList<>();
+        if (!hideAdult && !kidsMode) return new ArrayList<>(src);
+        List<CatalogDb.Item> out = new ArrayList<>(src.size());
+        for (CatalogDb.Item it : src) {
+            if (it == null) continue;
+            if (kidsMode) {
+                if (KidsContentFilter.isAllowed(it)) out.add(it);
+            } else if (!AdultContentFilter.isAdultItem(it)) {
+                out.add(it);
+            }
+        }
+        return out;
+    }
     private final Handler searchHandler = new Handler(Looper.getMainLooper());
     private Runnable pendingCtxBar;
     private long lastOpenItemMs = 0L;
@@ -99,6 +196,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!IntegrityGuard.verify(this)) {
+            finishAffinity();
+            return;
+        }
         categoryType = getIntent().getIntExtra("category_type", 0);
         buildUi();
         ensureCategoryLoaded();
@@ -624,22 +725,124 @@ public class MainActivity extends AppCompatActivity {
         if (tok.isEmpty()) { finish(); return; }
 
         if (sp.getBoolean("loaded_" + categoryType, false)) {
-            final android.content.Context appCtx = getApplicationContext();
-            final int catType = categoryType;
-            AppExecutors.io(() -> {
-                final boolean hasItems = CatalogDb.get(appCtx).countByType(catType) > 0;
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (hasItems) {
-                        loadGroupsAndFirstPage();
-                    } else {
-                        startCategoryImport(sp, tok);
-                    }
-                });
-            });
+            // Fast-path 0ms: se Canais ao Vivo ja foi pre-aquecido em RAM, abre instantaneamente
+            if (categoryType == 0) {
+                final int ver = sp.getInt("version", 1);
+                final boolean hideAdult = AdultContentFilter.isEnabled(this);
+                final boolean kidsMode = ProfileManager.isKidsMode(this);
+                LiveSnapshot snap = sLiveCache;
+                if (snap != null && snap.catalogVersion == ver && snap.hideAdult == hideAdult && snap.kidsMode == kidsMode
+                        && !snap.firstPage.isEmpty()
+                        && (android.os.SystemClock.elapsedRealtime() - snap.createdAtMs) < LIVE_CACHE_TTL_MS) {
+                    TvEpgHelper.ensureLoaded(() -> {
+                        if (!isFinishing() && !isDestroyed() && gridAdapter != null && !items.isEmpty()) {
+                            gridAdapter.notifyItemRangeChanged(0, items.size());
+                        }
+                    });
+                    loadingPage = false;
+                    tvCount.setVisibility(View.GONE);
+                    groups.clear();
+                    groups.addAll(snap.groups);
+                    currentGroup = "Todos";
+                    groupAdapter.notifyDataSetChanged();
+                    items.clear();
+                    seenGridKeys.clear();
+                    items.addAll(snap.firstPage);
+                    currentOffset = snap.rawCount;
+                    hasMore = snap.hasMore;
+                    gridAdapter.notifyDataSetChanged();
+                    rvGrid.post(() -> {
+                        View first = rvGrid.getChildAt(0);
+                        if (first != null && getCurrentFocus() == null) first.requestFocus();
+                    });
+                    return;
+                }
+            }
+            // Uma unica ida dedicada ao SQLite (fora do AppExecutors.io congestionado)
+            loadGroupsAndFirstPageOrImport(sp, tok);
             return;
         }
         startCategoryImport(sp, tok);
+    }
+
+    private void loadGroupsAndFirstPageOrImport(final SharedPreferences sp, final String tok) {
+        if (categoryType == 0) {
+            TvEpgHelper.ensureLoaded(() -> {
+                if (!isFinishing() && !isDestroyed() && gridAdapter != null && !items.isEmpty()) {
+                    gridAdapter.notifyItemRangeChanged(0, items.size());
+                }
+            });
+        }
+        final int gen = loadGen.incrementAndGet();
+        final boolean hideAdult = AdultContentFilter.isEnabled(this);
+        final boolean kidsMode = ProfileManager.isKidsMode(this);
+        final int ver = sp.getInt("version", 1);
+        final Context appCtx = getApplicationContext();
+        loadingPage = true;
+        if (dbExec.isShutdown()) { loadingPage = false; return; }
+        dbExec.execute(() -> {
+            if (gen != loadGen.get()) return;
+            CatalogDb db = CatalogDb.get(appCtx);
+            final boolean capAll = (categoryType != 0);
+            final int fetchLimit = capAll ? Math.min(PAGE_SIZE, CATEGORY_TAB_CAP) : PAGE_SIZE;
+            List<CatalogDb.Item> rawDb = db.queryPage(categoryType, "Todos", fetchLimit, 0);
+            if (rawDb.isEmpty() && db.countByType(categoryType) == 0) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || gen != loadGen.get()) return;
+                    loadingPage = false;
+                    startCategoryImport(sp, tok);
+                });
+                return;
+            }
+            List<String> dbGroups = db.getGroups(categoryType);
+            List<String> built = new ArrayList<>();
+            built.add(SPECIAL_FAV);
+            if (categoryType == 0) built.add(SPECIAL_RECENT);
+            else built.add(SPECIAL_CONT);
+            for (String g : dbGroups) {
+                if (hideAdult && AdultContentFilter.isAdultGroup(g)) continue;
+                if (kidsMode && !KidsContentFilter.isKidsGroupAllowed(g)) continue;
+                built.add(g);
+            }
+            List<CatalogDb.Item> rawPage = filterAdultItems(rawDb);
+            final int rawCount = rawPage.size();
+            final List<CatalogDb.Item> firstPage = new ArrayList<>(rawPage.size());
+            final Set<String> firstKeys = new HashSet<>();
+            if (categoryType == 0) {
+                List<ChannelGrouper.GroupedChannel> grouped = ChannelGrouper.group(rawPage);
+                for (ChannelGrouper.GroupedChannel gc : grouped) firstPage.add(gc.primary);
+                sLiveCache = new LiveSnapshot(new ArrayList<>(built), new ArrayList<>(firstPage), rawCount, rawCount == fetchLimit, ver, hideAdult, kidsMode);
+            } else {
+                for (CatalogDb.Item it : rawPage) {
+                    String titleRef = (it.type == 2 && it.seriesName != null && !it.seriesName.isEmpty()) ? it.seriesName : it.name;
+                    String dk = normalizeDedupKey(titleRef);
+                    if (dk.length() < 2 || !firstKeys.add(dk)) continue;
+                    firstPage.add(it);
+                }
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || gen != loadGen.get()) return;
+                loadingPage = false;
+                tvCount.setVisibility(View.GONE);
+                groups.clear();
+                groups.addAll(built);
+                currentGroup = "Todos";
+                groupAdapter.notifyDataSetChanged();
+                items.clear();
+                seenGridKeys.clear();
+                seenGridKeys.addAll(firstKeys);
+                items.addAll(firstPage);
+                currentOffset = rawCount;
+                hasMore = (rawCount == fetchLimit) && (!capAll || currentOffset < CATEGORY_TAB_CAP);
+                gridAdapter.notifyDataSetChanged();
+                if (!items.isEmpty()) {
+                    rvGrid.post(() -> {
+                        View first = rvGrid.getChildAt(0);
+                        if (first != null && getCurrentFocus() == null) first.requestFocus();
+                    });
+                }
+            });
+        });
     }
 
     private void startCategoryImport(final SharedPreferences sp, final String tok) {
@@ -680,6 +883,7 @@ public class MainActivity extends AppCompatActivity {
                 );
                 sp.edit().putBoolean("loaded_" + categoryType, true)
                         .putInt("version", res.json.optInt("version", sp.getInt("version", 1))).apply();
+                if (categoryType == 0) invalidateLiveCache();
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     syncBox.setVisibility(View.GONE);
@@ -703,13 +907,16 @@ public class MainActivity extends AppCompatActivity {
     private void loadGroupsAndFirstPage() {
         if (categoryType == 0) {
             TvEpgHelper.ensureLoaded(() -> {
-                if (!isFinishing() && !isDestroyed() && gridAdapter != null) gridAdapter.notifyDataSetChanged();
+                if (!isFinishing() && !isDestroyed() && gridAdapter != null && !items.isEmpty()) {
+                    gridAdapter.notifyItemRangeChanged(0, items.size());
+                }
             });
         }
         final int gen = loadGen.incrementAndGet();
         final boolean hideAdult = ApiClient.prefs(this).getBoolean("pref_hide_adult", false);
         loadingPage = true;
-        AppExecutors.io(() -> {
+        if (dbExec.isShutdown()) { loadingPage = false; return; }
+        dbExec.execute(() -> {
             CatalogDb db = CatalogDb.get(this);
             List<String> dbGroups = db.getGroups(categoryType);
             List<String> built = new ArrayList<>();
@@ -897,7 +1104,7 @@ public class MainActivity extends AppCompatActivity {
     private void executeSearchQuery(final String q, final boolean focusResults) {
         activeSearchQuery = q;
         final int seq = searchSeq.incrementAndGet();
-        AppExecutors.io(() -> {
+        Runnable task = () -> {
             CatalogDb db = CatalogDb.get(this);
             // Camada 1: busca local fuzzy (acentos, pontuacao, romanos e erros de digitacao)
             List<CatalogDb.Item> found = filterAdultItems(SmartSearchHelper.searchByType(db, categoryType, q, 80));
@@ -968,7 +1175,12 @@ public class MainActivity extends AppCompatActivity {
                     });
                 }
             }
-        });
+        };
+        if (categoryType == 0) {
+            if (!dbExec.isShutdown()) dbExec.execute(task);
+        } else {
+            AppExecutors.io(task);
+        }
     }
 
     private List<CatalogDb.Item> filterAdultItems(List<CatalogDb.Item> src) {

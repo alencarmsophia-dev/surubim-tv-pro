@@ -21,6 +21,12 @@ public class SurubimTvApp extends Application implements Application.ActivityLif
         registerActivityLifecycleCallbacks(this);
     }
 
+    public static boolean isActivityInForeground(@Nullable Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
+        SurubimTvApp app = instance;
+        return app == null || app.currentActivity == activity;
+    }
+
     @Override
     public void onActivityResumed(@NonNull Activity activity) {
         currentActivity = activity;
