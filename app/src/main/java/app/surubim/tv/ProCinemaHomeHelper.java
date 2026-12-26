@@ -2302,19 +2302,21 @@ public class ProCinemaHomeHelper {
         // Pré-aquecimento completo: aquece Hero, Continuar, Filmes, Séries E os primeiros 4 cards de CADA fileira abaixo!
         final List<CatalogDb.Item> queue = new ArrayList<>();
         final LinkedHashSet<String> seen = new LinkedHashSet<>();
-        addPreloadSlice(queue, seen, featured, 8);
-        addPreloadSlice(queue, seen, cw, 5);
-        addPreloadSlice(queue, seen, movies, 8);
-        addPreloadSlice(queue, seen, series, 8);
+        addPreloadSlice(queue, seen, featured, 5);
+        addPreloadSlice(queue, seen, cw, 4);
+        addPreloadSlice(queue, seen, movies, 6);
+        addPreloadSlice(queue, seen, series, 6);
         if (extraRows != null) {
             for (List<CatalogDb.Item> er : extraRows) {
-                addPreloadSlice(queue, seen, er, 4);
+                if (queue.size() >= 28) break;
+                addPreloadSlice(queue, seen, er, 2);
             }
         }
         if (!queue.isEmpty()) {
-            for (int i = 0; i < queue.size(); i++) {
+            int maxWarm = Math.min(queue.size(), 28);
+            for (int i = 0; i < maxWarm; i++) {
                 final CatalogDb.Item it = queue.get(i);
-                final long delayMs = 70L * i;
+                final long delayMs = (i < 6) ? (20L * i) : (45L * i);
                 handler.postDelayed(() -> {
                     if (loadEpoch != myEpoch || act.isFinishing() || act.isDestroyed() || CatalogDb.isPlaybackActive()) return;
                     prefetchStageForItem(it);

@@ -962,7 +962,7 @@ public class SeriesActivity extends AppCompatActivity {
         handler.postDelayed(revealSafetyRunnable, 2400L);
         ivBackdrop.setAlpha(0f);
 
-        TmdbClient.fetchDetails(this, 2, seriesName, entry -> {
+        TmdbClient.fetchDetailsPriority(this, 2, seriesName, "", entry -> {
             if (isFinishing() || isDestroyed()) return;
             if (entry != null) {
                 if (entry.year != null) lastYear = entry.year;
@@ -987,7 +987,7 @@ public class SeriesActivity extends AppCompatActivity {
         });
 
         // Chamada única de logo (sem prefetchTitleLogoAsync duplicado na mesma abertura!)
-        TmdbClient.fetchTitleLogoAsync(this, 2, seriesName, "", bmp -> {
+        TmdbClient.fetchTitleLogoPriority(this, 2, seriesName, "", bmp -> {
             if (isFinishing() || isDestroyed()) return;
             if (bmp != null && !bmp.isRecycled()) {
                 ivTitleLogo.setImageBitmap(bmp);

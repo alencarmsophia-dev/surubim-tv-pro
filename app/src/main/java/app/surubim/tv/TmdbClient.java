@@ -38,7 +38,7 @@ import java.util.regex.Pattern;
 public class TmdbClient {
     private static final String IMG_POSTER = "https://image.tmdb.org/t/p/w500";
     private static final String IMG_BACKDROP = "https://image.tmdb.org/t/p/w1280";
-    private static final long MIN_INTERVAL_MS = 110L; // max ~9 req/s (limite TMDb = 50 req/s)
+    private static final long MIN_INTERVAL_MS = 24L; // rotacao multi-chaves ultra-rapida
 
     private static final Pattern YEAR_RE = Pattern.compile("\\b(19\\d{2}|20\\d{2})\\b");
     private static final Pattern BRACKETS_RE = Pattern.compile("\\[[^\\]]*\\]|\\([^)]*\\)");
@@ -46,7 +46,7 @@ public class TmdbClient {
     private static final Pattern SE_RE = Pattern.compile("(?i)\\b(s\\d{1,2}e\\d{1,3}|t\\d{1,2}e\\d{1,3}|temporada\\s*\\d+)\\b.*$");
     private static final Pattern LEAD_JUNK = Pattern.compile("^[\\s•·∙●○▪▫.\\-|►▸»]+");
 
-    private static final ExecutorService EXEC = Executors.newFixedThreadPool(AppExecutors.isLowMemoryDevice() ? 3 : 4, r -> {
+    private static final ExecutorService EXEC = Executors.newFixedThreadPool(AppExecutors.isLowMemoryDevice() ? 4 : 6, r -> {
         Thread t = new Thread(() -> {
             try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
             r.run();
@@ -54,12 +54,12 @@ public class TmdbClient {
         t.setDaemon(true);
         return t;
     });
-    private static final ExecutorService EXEC_PRIORITY = Executors.newFixedThreadPool(2, r -> {
+    private static final ExecutorService EXEC_PRIORITY = Executors.newFixedThreadPool(4, r -> {
         Thread t = new Thread(r, "TmdbFocusPriority");
         t.setDaemon(true);
         return t;
     });
-    private static final ExecutorService EXEC_SERIES = Executors.newFixedThreadPool(AppExecutors.isLowMemoryDevice() ? 3 : 4, r -> {
+    private static final ExecutorService EXEC_SERIES = Executors.newFixedThreadPool(AppExecutors.isLowMemoryDevice() ? 4 : 6, r -> {
         Thread t = new Thread(() -> {
             try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
             r.run();
@@ -150,6 +150,7 @@ public class TmdbClient {
     }
 
     private static void waitRateSlot(boolean isSeries) {
+        if ("TmdbFocusPriority".equals(Thread.currentThread().getName())) return;
         if (isSeries) {
             synchronized (SERIES_RATE_LOCK) {
                 long now = System.currentTimeMillis();
@@ -380,8 +381,8 @@ public class TmdbClient {
                     urlStr.append(type == 2 ? "&first_air_date_year=" : "&year=").append(year);
                 }
                 conn = (HttpURLConnection) new URL(urlStr.toString()).openConnection();
-                conn.setConnectTimeout(9000);
-                conn.setReadTimeout(10500);
+                conn.setConnectTimeout(4200);
+                conn.setReadTimeout(5500);
                 int code = conn.getResponseCode();
                 if (code == 429 || code >= 500 || code == 401 || code == 403) {
                     if (isSeries) {
@@ -565,8 +566,8 @@ public class TmdbClient {
                         .append("&type=").append(type == 2 ? "series" : "movie");
                 if (!year.isEmpty()) u.append("&y=").append(year);
                 conn = (HttpURLConnection) new URL(u.toString()).openConnection();
-                conn.setConnectTimeout(9000);
-                conn.setReadTimeout(10500);
+                conn.setConnectTimeout(4200);
+                conn.setReadTimeout(5500);
                 if (conn.getResponseCode() != 200) continue;
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -694,7 +695,7 @@ public class TmdbClient {
     }
 
     public static void fetchDetails(final Context ctx, final int type, final String title, final String groupHint, final DetailsCallback cb) {
-        dispatchDetailsQuery(ctx, type, title, groupHint, cb, false, true);
+        dispatchDetailsQuery(ctx, type, title, groupHint, cb, true, false);
     }
 
     /**
@@ -838,8 +839,8 @@ public class TmdbClient {
                 urlStr.append(isSeries ? "&first_air_date_year=" : "&year=").append(year);
             }
             conn = (HttpURLConnection) new URL(urlStr.toString()).openConnection();
-            conn.setConnectTimeout(9000);
-            conn.setReadTimeout(10500);
+            conn.setConnectTimeout(4200);
+            conn.setReadTimeout(5500);
             if (conn.getResponseCode() != 200) return "";
             StringBuilder sb = new StringBuilder();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -1179,8 +1180,8 @@ public class TmdbClient {
                 u.append("tv".equals(endpoint) ? "&first_air_date_year=" : "&year=").append(year);
             }
             conn = (HttpURLConnection) new URL(u.toString()).openConnection();
-            conn.setConnectTimeout(9000);
-            conn.setReadTimeout(10500);
+            conn.setConnectTimeout(4200);
+            conn.setReadTimeout(5500);
             if (conn.getResponseCode() != 200) return null;
             StringBuilder sb = new StringBuilder();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -1207,8 +1208,8 @@ public class TmdbClient {
                 u.append("tv".equals(endpoint) ? "&first_air_date_year=" : "&year=").append(year);
             }
             conn = (HttpURLConnection) new URL(u.toString()).openConnection();
-            conn.setConnectTimeout(9000);
-            conn.setReadTimeout(10500);
+            conn.setConnectTimeout(4200);
+            conn.setReadTimeout(5500);
             if (conn.getResponseCode() != 200) return null;
             StringBuilder sb = new StringBuilder();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {

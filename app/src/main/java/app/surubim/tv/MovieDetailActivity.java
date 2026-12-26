@@ -717,7 +717,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         handler.postDelayed(revealSafetyRunnable, 2000L);
 
         loadSimilarMoviesAsync();
-        TmdbClient.fetchDetails(this, 1, movieTitle, movieGroup, entry -> {
+        TmdbClient.fetchDetailsPriority(this, 1, movieTitle, movieGroup, entry -> {
             if (isFinishing() || isDestroyed()) return;
             if (entry != null) {
                 renderMetaLine(entry);
@@ -739,7 +739,7 @@ public class MovieDetailActivity extends AppCompatActivity {
         });
 
         // Chamada única de logo (sem prefetchTitleLogoAsync duplicado!)
-        TmdbClient.fetchTitleLogoAsync(this, 1, movieTitle, movieGroup, bmp -> {
+        TmdbClient.fetchTitleLogoPriority(this, 1, movieTitle, movieGroup, bmp -> {
             if (isFinishing() || isDestroyed()) return;
             if (bmp != null && !bmp.isRecycled()) {
                 ivTitleLogo.setImageBitmap(bmp);
