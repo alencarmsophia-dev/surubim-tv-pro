@@ -684,9 +684,7 @@ public class HomeActivity extends AppCompatActivity {
                     this,
                     "ATUALIZAÇÃO DISPONÍVEL",
                     "Novo catálogo pronto",
-                    "A versão v" + targetVer + " já está disponível com filmes, séries e banners atualizados.
-
-Deseja ir direto para a aba de atualização agora?",
+                    "A versão v" + targetVer + " já está disponível com filmes, séries e banners atualizados.\n\nDeseja ir direto para a aba de atualização agora?",
                     "Atualizar agora",
                     () -> {
                         if (isFinishing() || isDestroyed()) return;
