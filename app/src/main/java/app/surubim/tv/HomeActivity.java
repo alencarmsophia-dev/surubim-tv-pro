@@ -52,6 +52,10 @@ public class HomeActivity extends AppCompatActivity {
     private boolean introFinished = false;
     private boolean syncLocked = false;
     private boolean updateCheckScheduled = false;
+    public static volatile boolean catalogUpdatedPendingRefresh = false;
+    private int pendingCatalogUpdateVer = 0;
+    private boolean catalogUpdatePromptShown = false;
+    private boolean hasPanelAdminNotice = false;
     private LinearLayout homeRootView;
     private FrameLayout introOverlayView;
     public static void markIntroShown() { introShown = true; }
@@ -102,7 +106,23 @@ public class HomeActivity extends AppCompatActivity {
         refreshHeader();
         refreshProfileBadge();
         refreshContinueWatching();
-        if (homeRootView == null || homeRootView.getVisibility() == View.VISIBLE) maybeShowExpiryReminder();
+        int curCatVer = ApiClient.prefs(this).getInt("version", 0);
+        if (pendingCatalogUpdateVer > 0 && curCatVer >= pendingCatalogUpdateVer) {
+            pendingCatalogUpdateVer = 0;
+        }
+        if (tvNotice != null && !hasPanelAdminNotice) {
+            tvNotice.setVisibility(View.GONE);
+        }
+        if (catalogUpdatedPendingRefresh) {
+            catalogUpdatedPendingRefresh = false;
+            pendingCatalogUpdateVer = 0;
+            TmdbClient.clearNegativeCaches();
+            if (proHome != null) proHome.loadRowsAsync();
+        }
+        if (homeRootView == null || homeRootView.getVisibility() == View.VISIBLE) {
+            maybeShowExpiryReminder();
+            maybeShowCatalogUpdatePrompt();
+        }
         clockHandler.removeCallbacks(clockTick);
         if (proHome != null) proHome.pauseBackgroundWork();
         clockHandler.post(clockTick);
@@ -574,13 +594,22 @@ public class HomeActivity extends AppCompatActivity {
                 ed.apply();
 
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     refreshHeader();
                     if (!notice.isEmpty() && !"null".equals(notice)) {
+                        hasPanelAdminNotice = true;
                         tvNotice.setText("Aviso  ·  " + notice);
                         tvNotice.setVisibility(View.VISIBLE);
-                    } else if (remoteVer > localVer) {
-                        tvNotice.setText("Atualização de catálogo disponível (v" + remoteVer + ")  ·  Abra Configurações para atualizar.");
-                        tvNotice.setVisibility(View.VISIBLE);
+                    } else {
+                        hasPanelAdminNotice = false;
+                        tvNotice.setVisibility(View.GONE);
+                    }
+                    int latestLocalVer = ApiClient.prefs(this).getInt("version", 0);
+                    if (remoteVer > latestLocalVer && latestLocalVer > 0) {
+                        pendingCatalogUpdateVer = remoteVer;
+                        maybeShowCatalogUpdatePrompt();
+                    } else {
+                        pendingCatalogUpdateVer = 0;
                     }
                 });
             }
@@ -607,6 +636,71 @@ public class HomeActivity extends AppCompatActivity {
 
     private void checkTvAppUpdateAsync() {
         ProUpdaterHelper.checkAuto(this);
+    }
+
+    public void onCatalogUpdatedInPlace() {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            catalogUpdatedPendingRefresh = false;
+            pendingCatalogUpdateVer = 0;
+            if (tvNotice != null && !hasPanelAdminNotice) {
+                tvNotice.setVisibility(View.GONE);
+            }
+            TmdbClient.clearNegativeCaches();
+            if (proHome != null) proHome.loadRowsAsync();
+        });
+    }
+
+    private void maybeShowCatalogUpdatePrompt() {
+        if (catalogUpdatePromptShown || syncLocked || isFinishing() || isDestroyed()) return;
+        if (pendingCatalogUpdateVer <= 0) return;
+        if (!introFinished) return;
+        if (homeRootView != null && homeRootView.getVisibility() != View.VISIBLE) return;
+        if (introOverlayView != null && introOverlayView.getVisibility() == View.VISIBLE) return;
+        SharedPreferences sp = ApiClient.prefs(this);
+        int localVer = sp.getInt("version", 0);
+        if (pendingCatalogUpdateVer <= localVer) {
+            pendingCatalogUpdateVer = 0;
+            return;
+        }
+        int skipVer = sp.getInt("cat_upd_skip_ver", 0);
+        long skipUntil = sp.getLong("cat_upd_skip_until", 0L);
+        if (skipVer == pendingCatalogUpdateVer && System.currentTimeMillis() < skipUntil) {
+            return;
+        }
+        final int targetVer = pendingCatalogUpdateVer;
+        catalogUpdatePromptShown = true;
+        clockHandler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed() || syncLocked) return;
+            if (ApiClient.prefs(this).getInt("version", 0) >= targetVer) {
+                pendingCatalogUpdateVer = 0;
+                return;
+            }
+            Runnable snooze = () -> ApiClient.prefs(this).edit()
+                    .putInt("cat_upd_skip_ver", targetVer)
+                    .putLong("cat_upd_skip_until", System.currentTimeMillis() + 12L * 3600L * 1000L)
+                    .apply();
+            ProCinemaDialog.showConfirm(
+                    this,
+                    "ATUALIZAÇÃO DISPONÍVEL",
+                    "Novo catálogo pronto",
+                    "A versão v" + targetVer + " já está disponível com filmes, séries e banners atualizados.
+
+Deseja ir direto para a aba de atualização agora?",
+                    "Atualizar agora",
+                    () -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        snooze.run();
+                        Intent i = new Intent(this, SettingsActivity.class);
+                        i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        i.putExtra("open_section_catalog", true);
+                        startActivity(i);
+                        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+                    },
+                    "Depois",
+                    snooze
+            );
+        }, 900L);
     }
 
     private void showTvUpdateDialog(final long code, String name, final String url) {
@@ -980,6 +1074,7 @@ public class HomeActivity extends AppCompatActivity {
         }
         if (firstTile != null) firstTile.post(() -> firstTile.requestFocus());
         maybeShowExpiryReminder();
+        maybeShowCatalogUpdatePrompt();
         scheduleTvAppUpdateCheck();
     }
 

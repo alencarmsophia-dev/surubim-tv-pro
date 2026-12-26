@@ -1845,21 +1845,30 @@ public class ProCinemaHomeHelper {
                 CatalogDb.get(appCtx).importAllInBackgroundShadow(url, sz, null);
                 if (SHADOW_GEN.get() != myShadowGen) return;
                 pendingAutoCatalogUpdate = false;
-                sp.edit()
+                SharedPreferences.Editor syncEd = sp.edit()
                         .putBoolean("loaded_0", true)
                         .putBoolean("loaded_1", true)
                         .putBoolean("loaded_2", true)
                         .putLong("cat_silent_chk", System.currentTimeMillis())
-                        .putInt("version", remoteVer > 0 ? remoteVer : (localVer + 1))
-                        .apply();
-                if (manual) {
-                    mainH.post(() -> {
-                        Activity a = actWeak.get();
-                        if (a != null && !a.isFinishing() && !a.isDestroyed()) {
-                            Toast.makeText(a, "Catálogo atualizado em segundo plano!", Toast.LENGTH_LONG).show();
+                        .putInt("version", remoteVer > 0 ? remoteVer : (localVer + 1));
+                org.json.JSONArray tkSync = res.json.optJSONArray("tmdb_keys");
+                if (tkSync != null && tkSync.length() > 0) syncEd.putString("tmdb_keys", tkSync.toString());
+                org.json.JSONArray okSync = res.json.optJSONArray("omdb_keys");
+                if (okSync != null && okSync.length() > 0) syncEd.putString("omdb_keys", okSync.toString());
+                syncEd.apply();
+                TmdbClient.clearNegativeCaches();
+                HomeActivity.catalogUpdatedPendingRefresh = true;
+                mainH.post(() -> {
+                    Activity a = actWeak.get();
+                    if (a != null && !a.isFinishing() && !a.isDestroyed()) {
+                        if (a instanceof HomeActivity) {
+                            ((HomeActivity) a).onCatalogUpdatedInPlace();
                         }
-                    });
-                }
+                        if (manual) {
+                            Toast.makeText(a, "Catálogo atualizado com sucesso!", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
             } catch (CatalogDb.PlaybackPauseException paused) {
                 // Pausado imediatamente porque o usuário abriu o Player — retoma automaticamente ao voltar para a Home
                 pendingAutoCatalogUpdate = true;
@@ -3101,8 +3110,9 @@ public class ProCinemaHomeHelper {
                     modeWarmLoaded[modeSnap] = true;
                     revealInitialStageSmooth();
                 }
-                // Pré-carregamento inteligente em background (Hero + Continuar + primeiros Filmes/Séries) já durante a entrada!
+                // Pré-carregamento inteligente em background (Hero + Continuar + primeiros Filmes/Séries + Canais ao Vivo) já durante a entrada!
                 warmPreloadSectionsAsync(featured, cw, movies, series, extraItems, myEpoch);
+                MainActivity.warmLiveCacheAsync(act.getApplicationContext());
             });
         });
     }
@@ -3235,6 +3245,115 @@ public class ProCinemaHomeHelper {
         }
     }
 
+    // ==================== MATCHING INTELIGENTE TOP 10 (RESPEITA TIPO SÉRIE/FILME + ANO) ====================
+    private static String normalizeTop10Key(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String s = CatalogDb.stripYear2000(raw);
+        s = s.replaceAll("\\[[^\\]]*\\]|\\([^)]*\\)", " ");
+        s = s.replaceAll("(?i)\\b(4k|uhd|fhd|hd|sd|dublado|dub|legendado|leg|dual|nacional|completo|h265|h264)\\b", " ");
+        s = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ")
+                .trim();
+        return s;
+    }
+
+    private static boolean hasSpecialKeyword(String normText) {
+        if (normText == null || normText.isEmpty()) return false;
+        return normText.contains("anniversary") || normText.contains("aniversario")
+                || normText.contains("reunion") || normText.contains("reencontro")
+                || normText.contains("making of") || normText.contains("behind the scenes")
+                || normText.contains("bastidores") || normText.contains("especial")
+                || normText.contains("special") || normText.contains("documentario")
+                || normText.contains("documentary") || normText.contains("tributo")
+                || normText.contains("tribute") || normText.contains("20th")
+                || normText.contains("25th") || normText.contains("10th");
+    }
+
+    private static int extractCatalogYear(String raw) {
+        if (raw == null || raw.isEmpty()) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b(19\\d{2}|20\\d{2})\\b").matcher(raw);
+        int last = 0;
+        while (m.find()) {
+            try {
+                int y = Integer.parseInt(m.group(1));
+                if (y >= 1920 && y <= 2035) last = y;
+            } catch (Exception ignored) {}
+        }
+        return last;
+    }
+
+    private CatalogDb.Item matchTrendingItemInCatalog(CatalogDb db, TmdbClient.TrendingItem tr, int modeSnap) {
+        if (db == null || tr == null || tr.title == null || tr.title.trim().isEmpty()) return null;
+        int targetType;
+        if (modeSnap == MODE_MOVIES) targetType = 1;
+        else if (modeSnap == MODE_SERIES) targetType = 2;
+        else targetType = (tr.mediaType == 2) ? 2 : 1;
+
+        List<CatalogDb.Item> pool = new ArrayList<>();
+        List<CatalogDb.Item> h1 = db.searchByType(targetType, tr.title, 18);
+        if (h1 != null) pool.addAll(h1);
+        if (tr.originalTitle != null && !tr.originalTitle.isEmpty() && !tr.originalTitle.equalsIgnoreCase(tr.title)) {
+            List<CatalogDb.Item> h2 = db.searchByType(targetType, tr.originalTitle, 12);
+            if (h2 != null) pool.addAll(h2);
+        }
+        if (pool.isEmpty()) return null;
+
+        String qNorm = normalizeTop10Key(tr.title);
+        String qOrigNorm = normalizeTop10Key(tr.originalTitle);
+        boolean queryWantsSpecial = hasSpecialKeyword(qNorm) || hasSpecialKeyword(qOrigNorm);
+        int trYear = 0;
+        if (tr.year != null && tr.year.length() >= 4) {
+            try { trYear = Integer.parseInt(tr.year.substring(0, 4)); } catch (Exception ignored) {}
+        }
+
+        CatalogDb.Item best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (CatalogDb.Item cand : pool) {
+            if (cand == null) continue;
+            String rawTitle = (cand.type == 2 && cand.seriesName != null && !cand.seriesName.isEmpty())
+                    ? cand.seriesName : cand.name;
+            String cNorm = normalizeTop10Key(rawTitle);
+            if (cNorm.isEmpty()) continue;
+
+            int sc = 0;
+            boolean exact = cNorm.equals(qNorm) || (!qOrigNorm.isEmpty() && cNorm.equals(qOrigNorm));
+            if (exact) {
+                sc += 1000;
+            } else if ((!qNorm.isEmpty() && (cNorm.startsWith(qNorm + " ") || cNorm.equals(qNorm)))
+                    || (!qOrigNorm.isEmpty() && cNorm.startsWith(qOrigNorm + " "))) {
+                sc += 340;
+                // Penaliza títulos muito mais longos (ex: especiais, spin-offs ou subtítulos diferentes)
+                int extraChars = Math.max(0, cNorm.length() - qNorm.length());
+                sc -= Math.min(280, extraChars * 8);
+            } else {
+                continue;
+            }
+
+            if (!queryWantsSpecial && hasSpecialKeyword(cNorm)) {
+                sc -= 950;
+            }
+
+            int cYear = extractCatalogYear(rawTitle);
+            if (trYear > 0 && cYear > 0) {
+                int diff = Math.abs(trYear - cYear);
+                if (diff == 0) sc += 520;
+                else if (diff == 1) sc += 200;
+                else if (trYear >= 2024 && cYear <= 2022) sc -= 720;
+                else if (diff >= 3) sc -= 420;
+            } else if (trYear >= 2025 && cYear == 0 && exact) {
+                sc += 180;
+            }
+
+            if (sc > bestScore) {
+                bestScore = sc;
+                best = cand;
+            }
+        }
+        return bestScore >= 250 ? best : null;
+    }
+
     // ==================== TOP 10 ESTILO NETFLIX (EXPANSÃO RETANGULAR SUAVE) ====================
     private void loadTop10TmdbAsync(final int modeSnap, final int myEpoch, final List<CatalogDb.Item> fallbackMovies, final List<CatalogDb.Item> fallbackSeries) {
         if (ProfileManager.isKidsMode(act)) {
@@ -3303,23 +3422,18 @@ public class ProCinemaHomeHelper {
             });
             return;
         }
-        TmdbClient.fetchTrendingTitles(act, modeSnap, titles -> {
+        TmdbClient.fetchTrendingItems(act, modeSnap, trendItems -> {
             if (act.isFinishing() || act.isDestroyed() || currentMode != modeSnap || loadEpoch != myEpoch) return;
             AppExecutors.io(() -> {
                 CatalogDb db = CatalogDb.get(act);
                 List<CatalogDb.Item> top10 = new ArrayList<>();
                 LinkedHashSet<String> seen = new LinkedHashSet<>();
 
-                if (titles != null) {
-                    for (String t : titles) {
+                if (trendItems != null) {
+                    for (TmdbClient.TrendingItem tr : trendItems) {
                         if (top10.size() >= 10) break;
-                        List<CatalogDb.Item> hits = null;
-                        if (modeSnap != MODE_SERIES) hits = db.searchByType(1, t, 2);
-                        if ((hits == null || hits.isEmpty()) && modeSnap != MODE_MOVIES) {
-                            hits = db.searchByType(2, t, 2);
-                        }
-                        if (hits != null && !hits.isEmpty()) {
-                            CatalogDb.Item best = hits.get(0);
+                        CatalogDb.Item best = matchTrendingItemInCatalog(db, tr, modeSnap);
+                        if (best != null) {
                             if (ProfileManager.isKidsMode(act) && !KidsContentFilter.isAllowed(best)) continue;
                             if (AdultContentFilter.isEnabled(act) && AdultContentFilter.isAdultItem(best)) continue;
                             if (seen.add(itemUid(best))) top10.add(best);
@@ -3559,16 +3673,24 @@ public class ProCinemaHomeHelper {
         }
     }
 
+    private int lastSyncPct = -1;
+
     private void autoImportAllMissingAsync(final boolean needMovies, final boolean needSeries, final boolean needLive, final boolean showFullOverlay) {
         autoImportRunning = true; anyAutoImportRunning = true;
         final boolean fullLock = showFullOverlay || (needMovies && needSeries);
+        final android.content.Context syncAppCtx = act.getApplicationContext();
 
         handler.post(() -> {
             if (act.isFinishing() || act.isDestroyed()) return;
             if (fullLock && syncOverlay != null) {
+                lastSyncPct = -1;
                 if (cb != null) cb.onSyncLockChanged(true);
+                if (rootStage != null) rootStage.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
                 syncOverlay.setAlpha(1f);
                 syncOverlay.setVisibility(View.VISIBLE);
+                syncOverlay.setFocusable(true);
+                syncOverlay.setClickable(true);
+                syncOverlay.requestFocus();
 
                 ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(act);
                 String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "";
@@ -3592,7 +3714,7 @@ public class ProCinemaHomeHelper {
             Exception lastErr = null;
             boolean ok = false;
             try {
-                SharedPreferences sp = ApiClient.prefs(act);
+                SharedPreferences sp = ApiClient.prefs(syncAppCtx);
                 String tok = sp.getString("token", "");
                 if (tok == null || tok.isEmpty()) { lastErr = new Exception("Sessão expirada. Faça login novamente."); return; }
 
@@ -3605,7 +3727,7 @@ public class ProCinemaHomeHelper {
                                 }
                             });
                         }
-                        ApiClient.ApiResult res = ApiClient.getSignedUrls(act, tok);
+                        ApiClient.ApiResult res = ApiClient.getSignedUrls(syncAppCtx, tok);
                         if (res.code != 200 || res.json == null) {
                             throw new Exception("Servidor indisponível (HTTP " + res.code + ")");
                         }
@@ -3613,7 +3735,7 @@ public class ProCinemaHomeHelper {
                         String url = cat.getString("url");
                         long sz = cat.optLong("size", 0L);
                         int ver = res.json.optInt("version", sp.getInt("version", 1));
-                        CatalogDb db = CatalogDb.get(act);
+                        CatalogDb db = CatalogDb.get(syncAppCtx);
 
                         if (fullLock) {
                             db.importAllInSinglePass(url, sz, (mCnt, sCnt, lCnt, pct, stage) -> handler.post(() -> {
@@ -3631,6 +3753,9 @@ public class ProCinemaHomeHelper {
                                     .putBoolean("loaded_2", true)
                                     .putInt("version", ver)
                                     .apply();
+                            syncAppCtx.getSharedPreferences("surubim_profile_picker_state", android.content.Context.MODE_PRIVATE)
+                                    .edit().putBoolean("has_completed_first_load", true).apply();
+                            MainActivity.invalidateLiveCache();
 
                             // Etapa 2 minimalista: Organizando capas, banners e logos TMDB com suavidade (sem pesar a API)
                             warmUpFirstHomeVisualsGentle(db);
@@ -3722,21 +3847,19 @@ public class ProCinemaHomeHelper {
             final List<CatalogDb.Item> top10Warm = new ArrayList<>();
             if (!kidsMode) {
                 final CountDownLatch trendLatch = new CountDownLatch(1);
-                final List<String> trendTitles = new ArrayList<>();
-                TmdbClient.fetchTrendingTitles(act, MODE_HOME, titles -> {
-                    if (titles != null) trendTitles.addAll(titles);
+                final List<TmdbClient.TrendingItem> trendList = new ArrayList<>();
+                TmdbClient.fetchTrendingItems(act, MODE_HOME, items -> {
+                    if (items != null) trendList.addAll(items);
                     trendLatch.countDown();
                 });
-                TmdbClient.fetchTrendingTitles(act, MODE_MOVIES, t -> {});
-                TmdbClient.fetchTrendingTitles(act, MODE_SERIES, t -> {});
+                TmdbClient.fetchTrendingItems(act, MODE_MOVIES, t -> {});
+                TmdbClient.fetchTrendingItems(act, MODE_SERIES, t -> {});
                 try { trendLatch.await(3000L, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
                 LinkedHashSet<String> tSeen = new LinkedHashSet<>();
-                for (String t : trendTitles) {
+                for (TmdbClient.TrendingItem tr : trendList) {
                     if (top10Warm.size() >= 6) break;
-                    List<CatalogDb.Item> hits = db.searchByType(1, t, 2);
-                    if (hits == null || hits.isEmpty()) hits = db.searchByType(2, t, 2);
-                    if (hits != null && !hits.isEmpty()) {
-                        CatalogDb.Item best = hits.get(0);
+                    CatalogDb.Item best = matchTrendingItemInCatalog(db, tr, MODE_HOME);
+                    if (best != null) {
                         if (AdultContentFilter.isEnabled(act) && AdultContentFilter.isAdultItem(best)) continue;
                         if (tSeen.add(itemUid(best))) top10Warm.add(best);
                     }
@@ -3802,6 +3925,8 @@ public class ProCinemaHomeHelper {
 
     private void updateSyncBar(int pct) {
         int clamped = Math.max(4, Math.min(100, pct));
+        if (clamped == lastSyncPct) return;
+        lastSyncPct = clamped;
         if (tvSyncPct != null) tvSyncPct.setText(clamped + "%");
         if (syncBarFill != null) {
             ViewGroup.LayoutParams lp = syncBarFill.getLayoutParams();

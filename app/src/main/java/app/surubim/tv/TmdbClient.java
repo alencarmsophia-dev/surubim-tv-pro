@@ -90,6 +90,27 @@ public class TmdbClient {
     private static volatile String cachedRawTmdbKeys = null;
     private static volatile List<String> cachedTmdbKeys = new ArrayList<>();
 
+    public static void clearNegativeCaches() {
+        cachedRawTmdbKeys = null;
+        try {
+            Map<String, CatalogDb.TmdbEntry> snap = MEM_CACHE.snapshot();
+            for (Map.Entry<String, CatalogDb.TmdbEntry> e : snap.entrySet()) {
+                CatalogDb.TmdbEntry v = e.getValue();
+                if (v == null || ((v.poster == null || v.poster.isEmpty()) && (v.backdrop == null || v.backdrop.isEmpty()))) {
+                    MEM_CACHE.remove(e.getKey());
+                }
+            }
+        } catch (Throwable ignored) {}
+        try {
+            Map<String, String> lsnap = LOGO_URL_CACHE.snapshot();
+            for (Map.Entry<String, String> e : lsnap.entrySet()) {
+                if (e.getValue() == null || e.getValue().isEmpty()) {
+                    LOGO_URL_CACHE.remove(e.getKey());
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static List<String> getKeys(Context ctx) {
         String raw = ApiClient.prefs(ctx).getString("tmdb_keys", "");
         if (raw == null) raw = "";
@@ -191,11 +212,34 @@ public class TmdbClient {
         return last;
     }
 
+    private static boolean isSpecialOrDocTitle(String normTitle) {
+        if (normTitle == null || normTitle.isEmpty()) return false;
+        return normTitle.contains("anniversary") || normTitle.contains("aniversario")
+                || normTitle.contains("reunion") || normTitle.contains("reencontro")
+                || normTitle.contains("making of") || normTitle.contains("behind the scenes")
+                || normTitle.contains("bastidores") || normTitle.contains("especial")
+                || normTitle.contains("special") || normTitle.contains("documentario")
+                || normTitle.contains("documentary") || normTitle.contains("tributo")
+                || normTitle.contains("tribute") || normTitle.contains("20th")
+                || normTitle.contains("25th") || normTitle.contains("10th");
+    }
+
+    private static boolean hasDocumentaryGenre(JSONObject r) {
+        if (r == null) return false;
+        JSONArray g = r.optJSONArray("genre_ids");
+        if (g == null) return false;
+        for (int i = 0; i < g.length(); i++) {
+            if (g.optInt(i, -1) == 99) return true;
+        }
+        return false;
+    }
+
     private static JSONObject pickBestTmdbResult(JSONArray results, String cleanQuery, String queryYear, boolean isTv) {
         if (results == null || results.length() == 0) return null;
         String qNorm = normTmdb(cleanQuery);
         if (qNorm.isEmpty()) return null;
         String[] qToks = qNorm.split(" ");
+        boolean queryWantsSpecial = isSpecialOrDocTitle(qNorm);
 
         JSONObject best = null;
         int bestScore = -99999;
@@ -203,6 +247,12 @@ public class TmdbClient {
         for (int i = 0; i < results.length(); i++) {
             JSONObject r = results.optJSONObject(i);
             if (r == null) continue;
+            // Se vier de /search/multi, nunca misturar Filme com Série!
+            String mt = r.optString("media_type", "");
+            if (!mt.isEmpty()) {
+                if (isTv && !"tv".equalsIgnoreCase(mt)) continue;
+                if (!isTv && !"movie".equalsIgnoreCase(mt)) continue;
+            }
             String t1 = normTmdb(isTv ? r.optString("name", "") : r.optString("title", ""));
             String t2 = normTmdb(isTv ? r.optString("original_name", "") : r.optString("original_title", ""));
             boolean exact = qNorm.equals(t1) || qNorm.equals(t2);
@@ -230,20 +280,34 @@ public class TmdbClient {
                 score += (int) Math.round(bestRatio * 600.0);
             }
 
+            // Rejeita/penaliza especiais de aniversário, making-of e documentários quando o título pedido não é especial
+            if (!queryWantsSpecial && (isSpecialOrDocTitle(t1) || isSpecialOrDocTitle(t2) || hasDocumentaryGenre(r))) {
+                score -= 950;
+            }
+
             String dt = isTv ? r.optString("first_air_date", "") : r.optString("release_date", "");
             String rYear = (dt != null && dt.length() >= 4) ? dt.substring(0, 4) : "";
-            if (queryYear != null && !queryYear.isEmpty() && !rYear.isEmpty()) {
+            int rYearInt = 0;
+            if (!rYear.isEmpty()) {
+                try { rYearInt = Integer.parseInt(rYear); } catch (Exception ignored) {}
+            }
+            if (queryYear != null && !queryYear.isEmpty() && rYearInt > 0) {
                 try {
-                    int yd = Math.abs(Integer.parseInt(queryYear) - Integer.parseInt(rYear));
+                    int yd = Math.abs(Integer.parseInt(queryYear) - rYearInt);
                     if (yd == 0) score += 600;
                     else if (yd == 1) score += 180;
                     else if (yd == 2) score -= 280;
                     else score -= 650;
                 } catch (Exception ignored) {}
+            } else if (exact && rYearInt >= 2025) {
+                // Séries e filmes recém-lançados com título exato têm prioridade sobre versões antigas/especiais
+                score += 240;
+            } else if (exact && rYearInt >= 2023) {
+                score += 110;
             }
 
             int votes = r.optInt("vote_count", 0);
-            score += Math.min(200, (int) Math.round(Math.log(votes + 1.0) * 24.0));
+            score += Math.min(90, (int) Math.round(Math.log(votes + 1.0) * 14.0));
             if (!r.optString("backdrop_path", "").isEmpty() && !"null".equals(r.optString("backdrop_path", ""))) score += 18;
             if (!r.optString("poster_path", "").isEmpty() && !"null".equals(r.optString("poster_path", ""))) score += 12;
 
@@ -277,7 +341,7 @@ public class TmdbClient {
         if (clean.length() < 2) return null;
 
         final String kind = isSeries ? "tv" : "movie";
-        final String cacheKey = "v6:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        final String cacheKey = "v7:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
 
         CatalogDb.TmdbEntry memHit = MEM_CACHE.get(cacheKey);
         if (memHit != null && ((memHit.poster != null && !memHit.poster.isEmpty()) || (memHit.backdrop != null && !memHit.backdrop.isEmpty()))) {
@@ -345,20 +409,24 @@ public class TmdbClient {
                     JSONArray r2 = searchTmdbRaw(apiKey, kind, clean, "");
                     if (r2 != null && r2.length() > 0) best = pickBestTmdbResult(r2, clean, "", type == 2);
                 }
-                // Fallback 2: tenta /search/multi (pega animes, minisséries, documentários e nomes variados)
+                // Fallback 1B: tenta em en-US no mesmo tipo (séries/filmes recém-lançados que ainda não têm ficha pt-BR)
+                if (best == null) {
+                    JSONArray rEn = searchTmdbRawLang(apiKey, kind, "en-US", clean, "");
+                    if (rEn != null && rEn.length() > 0) best = pickBestTmdbResult(rEn, clean, year, type == 2);
+                }
+                // Fallback 2: tenta /search/multi filtrando estritamente pelo mesmo tipo (tv vs movie)
                 if (best == null) {
                     JSONArray rMulti = searchTmdbRaw(apiKey, "multi", clean, "");
                     if (rMulti != null && rMulti.length() > 0) {
                         best = pickBestTmdbResult(rMulti, clean, "", type == 2);
-                        if (best == null) best = firstWithPoster(rMulti);
                     }
                 }
-                // Fallback 3: tenta título simplificado (antes de ':' ou 3 primeiras palavras)
+                // Fallback 3: tenta título simplificado no mesmo tipo (tv vs movie)
                 if (best == null) {
                     String shortQ = simplifyTitleForRetry(clean);
                     if (!shortQ.isEmpty() && !shortQ.equalsIgnoreCase(clean)) {
-                        JSONArray rShort = searchTmdbRaw(apiKey, "multi", shortQ, "");
-                        if (rShort != null && rShort.length() > 0) best = firstWithPoster(rShort);
+                        JSONArray rShort = searchTmdbRaw(apiKey, kind, shortQ, "");
+                        if (rShort != null && rShort.length() > 0) best = pickBestTmdbResult(rShort, shortQ, "", type == 2);
                     }
                 }
                 // Fallback 4: API reserva OMDB (já configurada nas chaves do login!)
@@ -425,7 +493,7 @@ public class TmdbClient {
         // 1. Fast-path síncrono em RAM (0ms, sem fila, sem SQLite, sem piscar spinner!)
         String[] tyFast = cleanTitleAndYear(title);
         String yrFast = tyFast[1];
-        String fastKey = (type == 2 ? "v6:tv:" : "v6:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
+        String fastKey = (type == 2 ? "v7:tv:" : "v7:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
         CatalogDb.TmdbEntry memFast = MEM_CACHE.get(fastKey);
         if (memFast != null) {
             String chosenFast = (memFast.poster != null && !memFast.poster.isEmpty()) ? memFast.poster : fallbackLogo;
@@ -486,7 +554,7 @@ public class TmdbClient {
         String clean = ty[0], year = (entry.year != null && !entry.year.isEmpty()) ? entry.year : hintYear;
         if (clean.length() < 2) return;
         final String kind = (type == 2) ? "tv" : "movie";
-        final String cacheKey = "v6:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (hintYear.isEmpty() ? "" : (":" + hintYear));
+        final String cacheKey = "v7:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (hintYear.isEmpty() ? "" : (":" + hintYear));
 
         for (int i = 0; i < Math.min(omdbKeys.size(), 3); i++) {
             HttpURLConnection conn = null;
@@ -548,7 +616,7 @@ public class TmdbClient {
         String year = ty[1];
         if (clean.length() < 2) return null;
         String kind = (type == 2) ? "tv" : "movie";
-        String cacheKey = "v6:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        String cacheKey = "v7:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
         CatalogDb.TmdbEntry hit = MEM_CACHE.get(cacheKey);
         if (hit != null && ((hit.poster != null && !hit.poster.isEmpty()) || (hit.backdrop != null && !hit.backdrop.isEmpty()))) {
             return hit;
@@ -564,7 +632,7 @@ public class TmdbClient {
         String clean = ty[0];
         String year = ty[1];
         String kind = (type == 2) ? "tv" : "movie";
-        return "v6:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        return "v7:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
     }
 
     private static void dispatchDetailsQuery(final Context ctx, final int type, final String title,
@@ -665,7 +733,7 @@ public class TmdbClient {
         boolean isSeries = (type == 2);
         if (clean.length() < 2) return null;
         String kind = isSeries ? "tv" : "movie";
-        String key = "logo3_br:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
+        String key = "logo4_br:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (year.isEmpty() ? "" : (":" + year));
         android.graphics.Bitmap bmp = LOGO_BMP_CACHE.get(key);
         return (bmp != null && !bmp.isRecycled()) ? bmp : null;
     }
@@ -705,7 +773,7 @@ public class TmdbClient {
         }
         final String kind = isSeries ? "tv" : "movie";
         final String finalYear = year;
-        final String key = "logo3_br:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (finalYear.isEmpty() ? "" : (":" + finalYear));
+        final String key = "logo4_br:" + kind + ":" + clean.toLowerCase(Locale.ROOT) + (finalYear.isEmpty() ? "" : (":" + finalYear));
 
         android.graphics.Bitmap memBmp = LOGO_BMP_CACHE.get(key);
         if (memBmp != null && !memBmp.isRecycled()) {
@@ -724,9 +792,11 @@ public class TmdbClient {
                     return;
                 }
                 String logoUrl = LOGO_URL_CACHE.get(key);
-                if (logoUrl == null) {
+                if (logoUrl == null || logoUrl.isEmpty()) {
                     logoUrl = queryLogoUrlSync(app, type, kind, clean, finalYear);
-                    LOGO_URL_CACHE.put(key, logoUrl != null ? logoUrl : "");
+                    if (logoUrl != null && !logoUrl.isEmpty()) {
+                        LOGO_URL_CACHE.put(key, logoUrl);
+                    }
                 }
                 if (logoUrl == null || logoUrl.isEmpty()) {
                     MAIN.post(() -> cb.onLogo(null));
@@ -778,7 +848,10 @@ public class TmdbClient {
             JSONArray results = new JSONObject(sb.toString()).optJSONArray("results");
             if (results == null || results.length() == 0) return "";
             JSONObject best = pickBestTmdbResult(results, clean, year, isSeries);
-            if (best == null) best = results.optJSONObject(0);
+            if (best == null) {
+                JSONArray rEn = searchTmdbRawLang(apiKey, kind, "en-US", clean, "");
+                if (rEn != null && rEn.length() > 0) best = pickBestTmdbResult(rEn, clean, year, isSeries);
+            }
             if (best != null) tmdbId = best.optInt("id", 0);
         } catch (Exception ignored) {
             return "";
@@ -849,8 +922,124 @@ public class TmdbClient {
     }
 
 
+    public static final class TrendingItem {
+        public final String title;
+        public final String originalTitle;
+        public final int mediaType; // 1 = movie, 2 = tv
+        public final String year;
+        public TrendingItem(String title, String originalTitle, int mediaType, String year) {
+            this.title = title != null ? title : "";
+            this.originalTitle = originalTitle != null ? originalTitle : "";
+            this.mediaType = mediaType;
+            this.year = year != null ? year : "";
+        }
+    }
+
+    public interface TrendingItemsCallback {
+        void onItems(List<TrendingItem> items);
+    }
+
     public interface TrendingCallback {
         void onTitles(List<String> titles);
+    }
+
+    /**
+     * Busca Top 10 em Alta no TMDB preservando media_type (tv vs movie), titulo original e ano de lancamento.
+     */
+    public static void fetchTrendingItems(final Context ctx, final int mode, final TrendingItemsCallback cb) {
+        if (ctx == null || cb == null) return;
+        final String cacheKey = "tmdb_trend_v2_items_" + mode;
+        final String tsKey = "tmdb_trend_v2_ts_" + mode;
+        final android.content.SharedPreferences sp = ApiClient.prefs(ctx);
+        long lastTs = sp.getLong(tsKey, 0L);
+        String cached = sp.getString(cacheKey, "");
+        if (!cached.isEmpty() && (System.currentTimeMillis() - lastTs) < 4L * 3600L * 1000L) {
+            final List<TrendingItem> list = parseTrendingItemsArray(cached);
+            if (!list.isEmpty()) {
+                MAIN.post(() -> cb.onItems(list));
+                return;
+            }
+        }
+        EXEC.execute(() -> {
+            List<TrendingItem> out = new ArrayList<>();
+            HttpURLConnection c = null;
+            try {
+                List<String> keys = getKeys(ctx);
+                if (!keys.isEmpty()) {
+                    String apiKey = keys.get(0);
+                    String media = (mode == 1) ? "movie" : (mode == 2 ? "tv" : "all");
+                    String url = "https://api.themoviedb.org/3/trending/" + media + "/week?api_key=" + apiKey + "&language=pt-BR";
+                    c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(9000);
+                    c.setReadTimeout(10500);
+                    if (c.getResponseCode() == 200) {
+                        StringBuilder sb = new StringBuilder();
+                        try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = br.readLine()) != null) sb.append(line);
+                        }
+                        JSONObject j = new JSONObject(sb.toString());
+                        JSONArray arr = j.optJSONArray("results");
+                        JSONArray saveArr = new JSONArray();
+                        java.util.HashSet<String> dedup = new java.util.HashSet<>();
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length() && out.size() < 24; i++) {
+                                JSONObject o = arr.optJSONObject(i);
+                                if (o == null) continue;
+                                String mtStr = o.optString("media_type", "");
+                                int mType;
+                                if ("tv".equalsIgnoreCase(mtStr)) mType = 2;
+                                else if ("movie".equalsIgnoreCase(mtStr)) mType = 1;
+                                else mType = (mode == 2) ? 2 : 1;
+                                if ("person".equalsIgnoreCase(mtStr)) continue;
+
+                                String t = (mType == 2) ? o.optString("name", "") : o.optString("title", "");
+                                if (t.isEmpty()) t = o.optString("title", o.optString("name", ""));
+                                String orig = (mType == 2) ? o.optString("original_name", "") : o.optString("original_title", "");
+                                String dt = (mType == 2) ? o.optString("first_air_date", "") : o.optString("release_date", "");
+                                String yr = (dt != null && dt.length() >= 4) ? dt.substring(0, 4) : "";
+                                t = t.trim();
+                                orig = orig.trim();
+                                String dk = mType + ":" + t.toLowerCase(Locale.ROOT);
+                                if (!t.isEmpty() && dedup.add(dk)) {
+                                    out.add(new TrendingItem(t, orig, mType, yr));
+                                    JSONObject jo = new JSONObject();
+                                    jo.put("t", t);
+                                    jo.put("o", orig);
+                                    jo.put("m", mType);
+                                    jo.put("y", yr);
+                                    saveArr.put(jo);
+                                }
+                            }
+                        }
+                        if (!out.isEmpty()) {
+                            sp.edit().putString(cacheKey, saveArr.toString()).putLong(tsKey, System.currentTimeMillis()).apply();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+            }
+            final List<TrendingItem> res = out;
+            MAIN.post(() -> cb.onItems(res));
+        });
+    }
+
+    private static List<TrendingItem> parseTrendingItemsArray(String raw) {
+        List<TrendingItem> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(raw);
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null) continue;
+                String t = o.optString("t", "").trim();
+                if (!t.isEmpty()) {
+                    out.add(new TrendingItem(t, o.optString("o", "").trim(), o.optInt("m", 1), o.optString("y", "").trim()));
+                }
+            }
+        } catch (Exception ignored) {}
+        return out;
     }
 
     /**
@@ -950,7 +1139,7 @@ public class TmdbClient {
 
         String[] tyFast = cleanTitleAndYear(title);
         String yrFast = tyFast[1];
-        String fastKey = (type == 2 ? "v6:tv:" : "v6:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
+        String fastKey = (type == 2 ? "v7:tv:" : "v7:movie:") + tyFast[0].toLowerCase(Locale.ROOT) + (yrFast.isEmpty() ? "" : (":" + yrFast));
         CatalogDb.TmdbEntry memFast = MEM_CACHE.get(fastKey);
         if (memFast != null && memFast.poster != null && !memFast.poster.isEmpty()) {
             String pUrl = memFast.poster.replace("/t/p/w342", "/t/p/w500");
@@ -975,6 +1164,35 @@ public class TmdbClient {
                 }
             });
         });
+    }
+
+    private static JSONArray searchTmdbRawLang(String apiKey, String endpoint, String lang, String query, String year) {
+        HttpURLConnection conn = null;
+        try {
+            String q = URLEncoder.encode(query, "UTF-8");
+            StringBuilder u = new StringBuilder("https://api.themoviedb.org/3/search/")
+                    .append(endpoint)
+                    .append("?api_key=").append(apiKey)
+                    .append("&language=").append(lang)
+                    .append("&include_adult=false&query=").append(q);
+            if (year != null && !year.isEmpty()) {
+                u.append("tv".equals(endpoint) ? "&first_air_date_year=" : "&year=").append(year);
+            }
+            conn = (HttpURLConnection) new URL(u.toString()).openConnection();
+            conn.setConnectTimeout(9000);
+            conn.setReadTimeout(10500);
+            if (conn.getResponseCode() != 200) return null;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            return new JSONObject(sb.toString()).optJSONArray("results");
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+        }
     }
 
     private static JSONArray searchTmdbRaw(String apiKey, String endpoint, String query, String year) {

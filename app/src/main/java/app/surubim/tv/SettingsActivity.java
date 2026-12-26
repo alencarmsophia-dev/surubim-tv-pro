@@ -353,10 +353,15 @@ public class SettingsActivity extends AppCompatActivity {
                         finish();
                     });
         }
+        final int catalogSecIdx = navItems.size();
         registerSection(navList, sectionHost, "Catálogo e Rede", secNet, rCat,
                 "Sincronize o catálogo, limpe cache ou verifique sua rede Wi-Fi.");
 
         // 4. Sistema
+        final boolean openCatalogSec = getIntent() != null && getIntent().getBooleanExtra("open_section_catalog", false);
+        if (openCatalogSec && getIntent() != null) {
+            getIntent().removeExtra("open_section_catalog");
+        }
         final boolean autoUpdReady = getIntent() != null && getIntent().getBooleanExtra("auto_update_ready", false);
         if (autoUpdReady && getIntent() != null) {
             getIntent().removeExtra("auto_update_ready");
@@ -417,7 +422,14 @@ public class SettingsActivity extends AppCompatActivity {
 
         setContentView(root);
         refreshValues();
-        if (openSystemSec && !navItems.isEmpty()) {
+        if (openCatalogSec && catalogSecIdx >= 0 && catalogSecIdx < navItems.size()) {
+            selectSection(catalogSecIdx, false);
+            final View focusCat = rCat;
+            root.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                focusCat.requestFocus();
+            });
+        } else if (openSystemSec && !navItems.isEmpty()) {
             int sysIdx = navItems.size() - 1;
             selectSection(sysIdx, false);
             final View focusUpd = rUpd;
