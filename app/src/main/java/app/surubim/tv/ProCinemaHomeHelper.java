@@ -79,6 +79,7 @@ public class ProCinemaHomeHelper {
         void onOpenDetails(CatalogDb.Item it);
         void onShowContinueOptions(CatalogDb.Item it);
         void onSyncLockChanged(boolean locked);
+        default void onFirstSetupComplete() {}
     }
 
     private final Activity act;
@@ -233,6 +234,25 @@ public class ProCinemaHomeHelper {
     };
     private static volatile boolean anyAutoImportRunning = false;
     private volatile boolean autoImportRunning = false;
+    private volatile boolean restartToProfilesAfterSync = false;
+
+    public void startFirstAccessPreparation() {
+        restartToProfilesAfterSync = true;
+        if (syncOverlay != null) {
+            if (rootStage != null) rootStage.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            syncOverlay.setAlpha(1f);
+            syncOverlay.setVisibility(View.VISIBLE);
+            syncOverlay.setFocusable(true);
+            syncOverlay.setClickable(true);
+            if (tvSyncProfileBadge != null) tvSyncProfileBadge.setVisibility(View.GONE);
+            if (tvSyncTitle != null) tvSyncTitle.setText("Preparando sua conta");
+            if (tvSyncSub != null) tvSyncSub.setText("Baixando e organizando seu catálogo pela primeira vez. Nas próximas entradas, tudo abre na hora.");
+            if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Baixando catálogo...");
+            updateSyncBar(5);
+            syncOverlay.requestFocus();
+        }
+        autoImportAllMissingAsync(true, true, true, true);
+    }
 
     public static boolean isCatalogUpdateRunning() {
         return silentShadowRunning || anyAutoImportRunning;
@@ -3808,14 +3828,24 @@ public class ProCinemaHomeHelper {
                 syncOverlay.setClickable(true);
                 syncOverlay.requestFocus();
 
-                ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(act);
-                String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "";
-                if (tvSyncProfileBadge != null) tvSyncProfileBadge.setText("Perfil: " + pName);
-                tvSyncTitle.setText("Preparando sua conta");
-                tvSyncSub.setText(pName.isEmpty()
-                        ? "Configurando seu perfil pela primeira vez. Nas próximas entradas, tudo abre na hora."
-                        : ("Olá, " + pName + ". Configurando seu perfil pela primeira vez — nas próximas entradas, tudo abre na hora."));
-                if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Organizando seu perfil...");
+                if (restartToProfilesAfterSync) {
+                    if (tvSyncProfileBadge != null) tvSyncProfileBadge.setVisibility(View.GONE);
+                    tvSyncTitle.setText("Preparando sua conta");
+                    tvSyncSub.setText("Baixando e organizando seu catálogo pela primeira vez. Nas próximas entradas, tudo abre na hora.");
+                    if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Baixando catálogo...");
+                } else {
+                    ProfileManager.Profile ap = ProfileManager.getActiveDisplayProfile(act);
+                    String pName = (ap != null && ap.name != null && !ap.name.isEmpty()) ? ap.name : "";
+                    if (tvSyncProfileBadge != null) {
+                        tvSyncProfileBadge.setVisibility(View.VISIBLE);
+                        tvSyncProfileBadge.setText("Perfil: " + pName);
+                    }
+                    tvSyncTitle.setText("Preparando sua conta");
+                    tvSyncSub.setText(pName.isEmpty()
+                            ? "Configurando seu perfil pela primeira vez. Nas próximas entradas, tudo abre na hora."
+                            : ("Olá, " + pName + ". Configurando seu perfil pela primeira vez — nas próximas entradas, tudo abre na hora."));
+                    if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Organizando seu perfil...");
+                }
                 updateSyncBar(5);
                 pulseSyncLogoSmooth();
                 if (ivSyncBackdrop != null) ivSyncBackdrop.setVisibility(View.GONE);
@@ -3908,15 +3938,29 @@ public class ProCinemaHomeHelper {
                     if (act.isFinishing() || act.isDestroyed()) return;
                     if (tvBgSyncPill != null) tvBgSyncPill.setVisibility(View.GONE);
                     if (success) {
-                        if (fullLock) {
+                        if (fullLock && restartToProfilesAfterSync) {
                             pulseSyncLogoSmooth();
                             tvSyncTitle.setText("Tudo pronto");
-                            tvSyncSub.setText("Abrindo seu cinema em alta definição...");
+                            tvSyncSub.setText("Reiniciando para abrir seus perfis...");
                             if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Tudo pronto!");
                             updateSyncBar(100);
+                            restartToProfilesAfterSync = false;
+                            handler.postDelayed(() -> {
+                                if (act.isFinishing() || act.isDestroyed()) return;
+                                if (cb != null) cb.onFirstSetupComplete();
+                                else finishOnboardingToHome();
+                            }, 1200L);
+                        } else {
+                            if (fullLock) {
+                                pulseSyncLogoSmooth();
+                                tvSyncTitle.setText("Tudo pronto");
+                                tvSyncSub.setText("Abrindo seu cinema em alta definição...");
+                                if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Tudo pronto!");
+                                updateSyncBar(100);
+                            }
+                            loadRowsAsync();
+                            handler.postDelayed(this::finishOnboardingToHome, fullLock ? 1800L : 600L);
                         }
-                        loadRowsAsync();
-                        handler.postDelayed(this::finishOnboardingToHome, fullLock ? 1800L : 600L);
                     } else if (fullLock && syncOverlay != null && syncOverlay.getVisibility() == View.VISIBLE) {
                         tvSyncTitle.setText("Conexão interrompida");
                         tvSyncSub.setText("Não foi possível concluir o download (" + errMsg + "). Verifique a internet e tente novamente.");
@@ -3944,11 +3988,12 @@ public class ProCinemaHomeHelper {
             if (act.isFinishing() || act.isDestroyed()) return;
             handler.removeCallbacks(syncTipTick);
             pulseSyncLogoSmooth();
-            tvSyncTitle.setText("Organizando seu perfil");
-            tvSyncSub.setText("Otimizando sua experiência para abrir tudo mais rápido...");
+            tvSyncTitle.setText(restartToProfilesAfterSync ? "Organizando seu catálogo" : "Organizando seu perfil");
+            tvSyncSub.setText("Otimizando capas, destaques e perfis para abrir tudo na hora...");
             if (tvSyncCountsLine != null) tvSyncCountsLine.setText("Otimizando sua conta...");
             updateSyncBar(60);
         });
+        try { ProfilePickerHelper.warmupTop10Banners(act); } catch (Throwable ignored) {}
         try {
             final boolean kidsMode = ProfileManager.isKidsMode(act);
             LinkedHashSet<String> used = new LinkedHashSet<>();

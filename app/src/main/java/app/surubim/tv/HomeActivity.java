@@ -51,6 +51,7 @@ public class HomeActivity extends AppCompatActivity {
     private static boolean expiryRemindedThisSession = false;
     private boolean introFinished = false;
     private boolean syncLocked = false;
+    private boolean firstSetupActive = false;
     private boolean updateCheckScheduled = false;
     public static volatile boolean catalogUpdatedPendingRefresh = false;
     private int pendingCatalogUpdateVer = 0;
@@ -87,10 +88,12 @@ public class HomeActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         QrBitmapHelper.init(this);
         buildUi();
-        checkVersionAsync();
-        ProfilePickerHelper.warmupTop10Banners(this);
         CloudSyncHelper.pullAsync(this, this::onProfilesSynced);
-        CatalogDb.get(this).warmGroupsCacheAsync();
+        if (!firstSetupActive) {
+            checkVersionAsync();
+            ProfilePickerHelper.warmupTop10Banners(this);
+            CatalogDb.get(this).warmGroupsCacheAsync();
+        }
     }
 
     @Override
@@ -103,6 +106,7 @@ public class HomeActivity extends AppCompatActivity {
             finish();
             return;
         }
+        if (firstSetupActive || syncLocked) return;
         refreshHeader();
         refreshProfileBadge();
         refreshContinueWatching();
@@ -144,6 +148,7 @@ public class HomeActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        if (firstSetupActive || syncLocked) return;
         if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE) {
             closeEmbeddedSearch();
             if (proSidebar != null) {
@@ -318,6 +323,17 @@ public class HomeActivity extends AppCompatActivity {
             @Override public void onOpenContinueItem(CatalogDb.Item it) { openContinueItem(it); }
             @Override public void onOpenDetails(CatalogDb.Item it) { openContentDetails(it); }
             @Override public void onShowContinueOptions(CatalogDb.Item it) { showContinueOptionsDialog(it); }
+            @Override public void onFirstSetupComplete() {
+                if (isFinishing() || isDestroyed()) return;
+                firstSetupActive = false;
+                syncLocked = false;
+                HomeActivity.resetSessionFlags();
+                Intent restart = new Intent(HomeActivity.this, HomeActivity.class);
+                restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                startActivity(restart);
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+                finish();
+            }
             @Override public void onSyncLockChanged(boolean locked) {
                 syncLocked = locked;
                 if (proSidebar != null) {
@@ -364,6 +380,20 @@ public class HomeActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         nLp.topMargin = dp(20);
         cinemaStage.addView(tvNotice, nLp);
+
+        SharedPreferences initSp = ApiClient.prefs(this);
+        final boolean needsFirstSetup = !initSp.getBoolean("loaded_1", false) || !initSp.getBoolean("loaded_2", false);
+        if (needsFirstSetup) {
+            firstSetupActive = true;
+            syncLocked = true;
+            introShown = true;
+            introFinished = false;
+            if (proSidebar != null) proSidebar.setVisibility(View.GONE);
+            if (tvClock != null) tvClock.setVisibility(View.GONE);
+            setContentView(wrapper);
+            proHome.startFirstAccessPreparation();
+            return;
+        }
 
         proHome.loadRowsAsync();
 
@@ -1098,7 +1128,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void maybeShowProfilePicker() {
-        if (profilePickedThisSession || isFinishing() || isDestroyed()) return;
+        if (firstSetupActive || syncLocked || profilePickedThisSession || isFinishing() || isDestroyed()) return;
         if (ProfileManager.getDisplayProfiles(this).isEmpty()) return;
         profilePickedThisSession = true;
         ProfilePickerHelper.showStartupPickerDialog(
