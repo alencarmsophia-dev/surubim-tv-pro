@@ -381,8 +381,8 @@ public class TmdbClient {
                     urlStr.append(type == 2 ? "&first_air_date_year=" : "&year=").append(year);
                 }
                 conn = (HttpURLConnection) new URL(urlStr.toString()).openConnection();
-                conn.setConnectTimeout(4200);
-                conn.setReadTimeout(5500);
+                conn.setConnectTimeout(5800);
+                conn.setReadTimeout(7500);
                 int code = conn.getResponseCode();
                 if (code == 429 || code >= 500 || code == 401 || code == 403) {
                     if (isSeries) {
@@ -454,8 +454,13 @@ public class TmdbClient {
                 CatalogDb.get(ctx).saveTmdbCache(cacheKey, entry);
                 return entry;
             } catch (Exception ignored) {
+                if (isSeries) {
+                    synchronized (SERIES_RATE_LOCK) { seriesKeyIdx = (seriesKeyIdx + 1) % keys.size(); }
+                } else {
+                    synchronized (RATE_LOCK) { keyIdx = (keyIdx + 1) % keys.size(); }
+                }
                 if (attempt + 1 < maxAttempts) {
-                    try { Thread.sleep(180L); } catch (InterruptedException ie) {}
+                    try { Thread.sleep(320L * (attempt + 1)); } catch (InterruptedException ie) {}
                     continue;
                 }
                 return null;
@@ -820,106 +825,148 @@ public class TmdbClient {
         List<String> keys = getKeysForType(ctx, type);
         if (keys.isEmpty()) return "";
         boolean isSeries = (type == 2);
-        String apiKey;
-        if (isSeries) {
-            synchronized (SERIES_RATE_LOCK) { apiKey = keys.get(seriesKeyIdx % keys.size()); }
-        } else {
-            synchronized (RATE_LOCK) { apiKey = keys.get(keyIdx % keys.size()); }
-        }
-        waitRateSlot(isSeries);
-        HttpURLConnection conn = null;
+        int maxAttempts = Math.max(2, Math.min(keys.size(), 3));
         int tmdbId = 0;
-        try {
-            String q = URLEncoder.encode(clean, "UTF-8");
-            StringBuilder urlStr = new StringBuilder("https://api.themoviedb.org/3/search/")
-                    .append(kind)
-                    .append("?api_key=").append(apiKey)
-                    .append("&language=pt-BR&include_adult=false&query=").append(q);
-            if (!year.isEmpty()) {
-                urlStr.append(isSeries ? "&first_air_date_year=" : "&year=").append(year);
+        String workingKey = keys.get(0);
+
+        for (int attempt = 0; attempt < maxAttempts && tmdbId <= 0; attempt++) {
+            if (isSeries) {
+                synchronized (SERIES_RATE_LOCK) { workingKey = keys.get((seriesKeyIdx + attempt) % keys.size()); }
+            } else {
+                synchronized (RATE_LOCK) { workingKey = keys.get((keyIdx + attempt) % keys.size()); }
             }
-            conn = (HttpURLConnection) new URL(urlStr.toString()).openConnection();
-            conn.setConnectTimeout(4200);
-            conn.setReadTimeout(5500);
-            if (conn.getResponseCode() != 200) return "";
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                String line; while ((line = br.readLine()) != null) sb.append(line);
+            waitRateSlot(isSeries);
+            HttpURLConnection conn = null;
+            try {
+                String q = URLEncoder.encode(clean, "UTF-8");
+                StringBuilder urlStr = new StringBuilder("https://api.themoviedb.org/3/search/")
+                        .append(kind)
+                        .append("?api_key=").append(workingKey)
+                        .append("&language=pt-BR&include_adult=false&query=").append(q);
+                if (!year.isEmpty()) {
+                    urlStr.append(isSeries ? "&first_air_date_year=" : "&year=").append(year);
+                }
+                conn = (HttpURLConnection) new URL(urlStr.toString()).openConnection();
+                conn.setConnectTimeout(5800);
+                conn.setReadTimeout(7500);
+                int code = conn.getResponseCode();
+                if (code == 429 || code >= 500 || code == 401 || code == 403) {
+                    if (attempt + 1 < maxAttempts) { try { Thread.sleep(280L * (attempt + 1)); } catch (InterruptedException ignored) {} }
+                    continue;
+                }
+                if (code != 200) return "";
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line; while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONArray results = new JSONObject(sb.toString()).optJSONArray("results");
+                JSONObject best = (results != null && results.length() > 0) ? pickBestTmdbResult(results, clean, year, isSeries) : null;
+                if (best == null) {
+                    JSONArray rEn = searchTmdbRawLang(workingKey, kind, "en-US", clean, "");
+                    if (rEn != null && rEn.length() > 0) best = pickBestTmdbResult(rEn, clean, year, isSeries);
+                }
+                if (best != null) {
+                    tmdbId = best.optInt("id", 0);
+                } else {
+                    return "";
+                }
+            } catch (Exception ignored) {
+                if (attempt + 1 < maxAttempts) {
+                    try { Thread.sleep(320L * (attempt + 1)); } catch (InterruptedException ie) {}
+                    continue;
+                }
+                return "";
+            } finally {
+                if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
             }
-            JSONArray results = new JSONObject(sb.toString()).optJSONArray("results");
-            if (results == null || results.length() == 0) return "";
-            JSONObject best = pickBestTmdbResult(results, clean, year, isSeries);
-            if (best == null) {
-                JSONArray rEn = searchTmdbRawLang(apiKey, kind, "en-US", clean, "");
-                if (rEn != null && rEn.length() > 0) best = pickBestTmdbResult(rEn, clean, year, isSeries);
-            }
-            if (best != null) tmdbId = best.optInt("id", 0);
-        } catch (Exception ignored) {
-            return "";
-        } finally {
-            if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
         }
         if (tmdbId <= 0) return "";
 
-        waitRateSlot(isSeries);
-        HttpURLConnection c2 = null;
-        try {
-            String imgUrl = "https://api.themoviedb.org/3/" + kind + "/" + tmdbId
-                    + "/images?api_key=" + apiKey + "&include_image_language=pt-BR,en,null";
-            c2 = (HttpURLConnection) new URL(imgUrl).openConnection();
-            c2.setConnectTimeout(9000);
-            c2.setReadTimeout(10500);
-            if (c2.getResponseCode() != 200) return "";
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(c2.getInputStream(), StandardCharsets.UTF_8))) {
-                String line; while ((line = br.readLine()) != null) sb.append(line);
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            String apiKey = (attempt == 0) ? workingKey : keys.get((attempt) % keys.size());
+            waitRateSlot(isSeries);
+            HttpURLConnection c2 = null;
+            try {
+                String imgUrl = "https://api.themoviedb.org/3/" + kind + "/" + tmdbId
+                        + "/images?api_key=" + apiKey + "&include_image_language=pt-BR,en,null";
+                c2 = (HttpURLConnection) new URL(imgUrl).openConnection();
+                c2.setConnectTimeout(7000);
+                c2.setReadTimeout(9000);
+                int code = c2.getResponseCode();
+                if (code == 429 || code >= 500 || code == 401 || code == 403) {
+                    if (attempt + 1 < maxAttempts) { try { Thread.sleep(280L * (attempt + 1)); } catch (InterruptedException ignored) {} }
+                    continue;
+                }
+                if (code != 200) return "";
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(c2.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line; while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONArray logos = new JSONObject(sb.toString()).optJSONArray("logos");
+                if (logos == null || logos.length() == 0) return "";
+                String bestPt = "", bestEn = "", bestNull = "";
+                double bestPtScore = -1, bestEnScore = -1, bestNullScore = -1;
+                for (int i = 0; i < logos.length(); i++) {
+                    JSONObject lo = logos.optJSONObject(i);
+                    if (lo == null) continue;
+                    String fp = lo.optString("file_path", "");
+                    if (fp.isEmpty() || fp.toLowerCase(Locale.ROOT).endsWith(".svg")) continue;
+                    String lang = lo.isNull("iso_639_1") ? "" : lo.optString("iso_639_1", "");
+                    String country = lo.isNull("iso_3166_1") ? "" : lo.optString("iso_3166_1", "");
+                    // Nunca usa logo de Portugal (pt-PT, ex: Vaiana, O Panda do Kung Fu)
+                    if ("pt".equalsIgnoreCase(lang) && "PT".equalsIgnoreCase(country)) continue;
+                    double sc = lo.optDouble("vote_average", 0.0) * 10.0 + Math.min(10.0, lo.optInt("vote_count", 0))
+                            + (lo.optDouble("aspect_ratio", 1.0) >= 1.4 ? 5.0 : 0.0)
+                            + ("BR".equalsIgnoreCase(country) ? 50.0 : 0.0);
+                    if ("pt".equalsIgnoreCase(lang) && sc > bestPtScore) { bestPtScore = sc; bestPt = fp; }
+                    else if ("en".equalsIgnoreCase(lang) && sc > bestEnScore) { bestEnScore = sc; bestEn = fp; }
+                    else if (lang.isEmpty() && sc > bestNullScore) { bestNullScore = sc; bestNull = fp; }
+                }
+                String chosen = !bestPt.isEmpty() ? bestPt : (!bestEn.isEmpty() ? bestEn : bestNull);
+                return chosen.isEmpty() ? "" : ("https://image.tmdb.org/t/p/w500" + chosen);
+            } catch (Exception ignored) {
+                if (attempt + 1 < maxAttempts) {
+                    try { Thread.sleep(320L * (attempt + 1)); } catch (InterruptedException ie) {}
+                    continue;
+                }
+                return "";
+            } finally {
+                if (c2 != null) try { c2.disconnect(); } catch (Exception ignored) {}
             }
-            JSONArray logos = new JSONObject(sb.toString()).optJSONArray("logos");
-            if (logos == null || logos.length() == 0) return "";
-            String bestPt = "", bestEn = "", bestNull = "";
-            double bestPtScore = -1, bestEnScore = -1, bestNullScore = -1;
-            for (int i = 0; i < logos.length(); i++) {
-                JSONObject lo = logos.optJSONObject(i);
-                if (lo == null) continue;
-                String fp = lo.optString("file_path", "");
-                if (fp.isEmpty() || fp.toLowerCase(Locale.ROOT).endsWith(".svg")) continue;
-                String lang = lo.isNull("iso_639_1") ? "" : lo.optString("iso_639_1", "");
-                String country = lo.isNull("iso_3166_1") ? "" : lo.optString("iso_3166_1", "");
-                // Nunca usa logo de Portugal (pt-PT, ex: Vaiana, O Panda do Kung Fu)
-                if ("pt".equalsIgnoreCase(lang) && "PT".equalsIgnoreCase(country)) continue;
-                double sc = lo.optDouble("vote_average", 0.0) * 10.0 + Math.min(10.0, lo.optInt("vote_count", 0))
-                        + (lo.optDouble("aspect_ratio", 1.0) >= 1.4 ? 5.0 : 0.0)
-                        + ("BR".equalsIgnoreCase(country) ? 50.0 : 0.0);
-                if ("pt".equalsIgnoreCase(lang) && sc > bestPtScore) { bestPtScore = sc; bestPt = fp; }
-                else if ("en".equalsIgnoreCase(lang) && sc > bestEnScore) { bestEnScore = sc; bestEn = fp; }
-                else if (lang.isEmpty() && sc > bestNullScore) { bestNullScore = sc; bestNull = fp; }
-            }
-            String chosen = !bestPt.isEmpty() ? bestPt : (!bestEn.isEmpty() ? bestEn : bestNull);
-            return chosen.isEmpty() ? "" : ("https://image.tmdb.org/t/p/w500" + chosen);
-        } catch (Exception ignored) {
-            return "";
-        } finally {
-            if (c2 != null) try { c2.disconnect(); } catch (Exception ignored) {}
         }
+        return "";
     }
 
     private static android.graphics.Bitmap downloadLogoBitmapSync(String urlStr) {
-        HttpURLConnection c = null;
-        try {
-            c = (HttpURLConnection) new URL(urlStr).openConnection();
-            c.setConnectTimeout(9000);
-            c.setReadTimeout(10500);
-            if (c.getResponseCode() != 200) return null;
-            android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
-            opts.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
-            try (java.io.InputStream is = c.getInputStream()) {
-                return android.graphics.BitmapFactory.decodeStream(is, null, opts);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(urlStr).openConnection();
+                c.setConnectTimeout(7500);
+                c.setReadTimeout(9500);
+                c.setInstanceFollowRedirects(true);
+                int code = c.getResponseCode();
+                if (code == 429 || code >= 500) {
+                    if (attempt == 0) { try { Thread.sleep(350L); } catch (InterruptedException ignored) {} }
+                    continue;
+                }
+                if (code != 200) return null;
+                android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+                opts.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+                try (java.io.InputStream is = c.getInputStream()) {
+                    android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeStream(is, null, opts);
+                    if (bmp != null) return bmp;
+                }
+            } catch (Exception ignored) {
+                if (attempt == 0) {
+                    try { Thread.sleep(350L); } catch (InterruptedException ie) {}
+                    continue;
+                }
+            } finally {
+                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
             }
-        } catch (Exception ignored) {
-            return null;
-        } finally {
-            if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
         }
+        return null;
     }
 
 
@@ -944,87 +991,124 @@ public class TmdbClient {
         void onTitles(List<String> titles);
     }
 
+    private static final java.util.Set<Integer> TRENDING_REFRESH_IN_FLIGHT =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<Integer, Boolean>());
+
     /**
-     * Busca Top 10 em Alta no TMDB preservando media_type (tv vs movie), titulo original e ano de lancamento.
+     * Busca Top 10 em Alta no TMDB com Stale-While-Revalidate + rotação de chaves + retentativa:
+     * - Se houver cache salvo (mesmo > 4h), entrega imediatamente em 0ms (Top 10 nunca some!)
+     *   e renova silenciosamente em segundo plano na fila prioritária.
+     * - Se não houver cache ou internet oscilar, tenta até 3 vezes rodando todas as chaves TMDB.
      */
     public static void fetchTrendingItems(final Context ctx, final int mode, final TrendingItemsCallback cb) {
         if (ctx == null || cb == null) return;
+        final Context app = ctx.getApplicationContext();
         final String cacheKey = "tmdb_trend_v2_items_" + mode;
         final String tsKey = "tmdb_trend_v2_ts_" + mode;
-        final android.content.SharedPreferences sp = ApiClient.prefs(ctx);
+        final android.content.SharedPreferences sp = ApiClient.prefs(app);
         long lastTs = sp.getLong(tsKey, 0L);
         String cached = sp.getString(cacheKey, "");
-        if (!cached.isEmpty() && (System.currentTimeMillis() - lastTs) < 4L * 3600L * 1000L) {
-            final List<TrendingItem> list = parseTrendingItemsArray(cached);
-            if (!list.isEmpty()) {
-                MAIN.post(() -> cb.onItems(list));
-                return;
-            }
+        final List<TrendingItem> cachedList = (!cached.isEmpty()) ? parseTrendingItemsArray(cached) : new ArrayList<>();
+        boolean isFresh = !cachedList.isEmpty() && (System.currentTimeMillis() - lastTs) < 4L * 3600L * 1000L;
+
+        if (!cachedList.isEmpty()) {
+            MAIN.post(() -> cb.onItems(cachedList));
+            if (isFresh) return;
+            // Stale-while-revalidate: atualiza silenciosamente em background sem travar a Home
+            if (!TRENDING_REFRESH_IN_FLIGHT.add(mode)) return;
+            EXEC_PRIORITY.execute(() -> {
+                try {
+                    fetchTrendingItemsNetworkSync(app, sp, mode, cacheKey, tsKey);
+                } finally {
+                    TRENDING_REFRESH_IN_FLIGHT.remove(mode);
+                }
+            });
+            return;
         }
-        EXEC.execute(() -> {
-            List<TrendingItem> out = new ArrayList<>();
+
+        EXEC_PRIORITY.execute(() -> {
+            List<TrendingItem> fresh = fetchTrendingItemsNetworkSync(app, sp, mode, cacheKey, tsKey);
+            final List<TrendingItem> res = !fresh.isEmpty() ? fresh : cachedList;
+            MAIN.post(() -> cb.onItems(res));
+        });
+    }
+
+    private static List<TrendingItem> fetchTrendingItemsNetworkSync(Context app, android.content.SharedPreferences sp,
+                                                                    int mode, String cacheKey, String tsKey) {
+        List<TrendingItem> out = new ArrayList<>();
+        List<String> keys = getKeys(app);
+        if (keys.isEmpty()) return out;
+        String media = (mode == 1) ? "movie" : (mode == 2 ? "tv" : "all");
+        int maxAttempts = Math.max(2, Math.min(keys.size(), 4));
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            String apiKey;
+            synchronized (RATE_LOCK) { apiKey = keys.get((keyIdx + attempt) % keys.size()); }
             HttpURLConnection c = null;
             try {
-                List<String> keys = getKeys(ctx);
-                if (!keys.isEmpty()) {
-                    String apiKey = keys.get(0);
-                    String media = (mode == 1) ? "movie" : (mode == 2 ? "tv" : "all");
-                    String url = "https://api.themoviedb.org/3/trending/" + media + "/week?api_key=" + apiKey + "&language=pt-BR";
-                    c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(9000);
-                    c.setReadTimeout(10500);
-                    if (c.getResponseCode() == 200) {
-                        StringBuilder sb = new StringBuilder();
-                        try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                            String line;
-                            while ((line = br.readLine()) != null) sb.append(line);
-                        }
-                        JSONObject j = new JSONObject(sb.toString());
-                        JSONArray arr = j.optJSONArray("results");
-                        JSONArray saveArr = new JSONArray();
-                        java.util.HashSet<String> dedup = new java.util.HashSet<>();
-                        if (arr != null) {
-                            for (int i = 0; i < arr.length() && out.size() < 24; i++) {
-                                JSONObject o = arr.optJSONObject(i);
-                                if (o == null) continue;
-                                String mtStr = o.optString("media_type", "");
-                                int mType;
-                                if ("tv".equalsIgnoreCase(mtStr)) mType = 2;
-                                else if ("movie".equalsIgnoreCase(mtStr)) mType = 1;
-                                else mType = (mode == 2) ? 2 : 1;
-                                if ("person".equalsIgnoreCase(mtStr)) continue;
+                String url = "https://api.themoviedb.org/3/trending/" + media + "/week?api_key=" + apiKey + "&language=pt-BR";
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(6500);
+                c.setReadTimeout(8500);
+                int code = c.getResponseCode();
+                if (code == 429 || code >= 500 || code == 401 || code == 403) {
+                    synchronized (RATE_LOCK) { keyIdx = (keyIdx + 1) % keys.size(); }
+                    if (attempt + 1 < maxAttempts) { try { Thread.sleep(350L * (attempt + 1)); } catch (InterruptedException ignored) {} }
+                    continue;
+                }
+                if (code != 200) continue;
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONObject j = new JSONObject(sb.toString());
+                JSONArray arr = j.optJSONArray("results");
+                JSONArray saveArr = new JSONArray();
+                java.util.HashSet<String> dedup = new java.util.HashSet<>();
+                if (arr != null) {
+                    for (int i = 0; i < arr.length() && out.size() < 24; i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        String mtStr = o.optString("media_type", "");
+                        int mType;
+                        if ("tv".equalsIgnoreCase(mtStr)) mType = 2;
+                        else if ("movie".equalsIgnoreCase(mtStr)) mType = 1;
+                        else mType = (mode == 2) ? 2 : 1;
+                        if ("person".equalsIgnoreCase(mtStr)) continue;
 
-                                String t = (mType == 2) ? o.optString("name", "") : o.optString("title", "");
-                                if (t.isEmpty()) t = o.optString("title", o.optString("name", ""));
-                                String orig = (mType == 2) ? o.optString("original_name", "") : o.optString("original_title", "");
-                                String dt = (mType == 2) ? o.optString("first_air_date", "") : o.optString("release_date", "");
-                                String yr = (dt != null && dt.length() >= 4) ? dt.substring(0, 4) : "";
-                                t = t.trim();
-                                orig = orig.trim();
-                                String dk = mType + ":" + t.toLowerCase(Locale.ROOT);
-                                if (!t.isEmpty() && dedup.add(dk)) {
-                                    out.add(new TrendingItem(t, orig, mType, yr));
-                                    JSONObject jo = new JSONObject();
-                                    jo.put("t", t);
-                                    jo.put("o", orig);
-                                    jo.put("m", mType);
-                                    jo.put("y", yr);
-                                    saveArr.put(jo);
-                                }
-                            }
-                        }
-                        if (!out.isEmpty()) {
-                            sp.edit().putString(cacheKey, saveArr.toString()).putLong(tsKey, System.currentTimeMillis()).apply();
+                        String t = (mType == 2) ? o.optString("name", "") : o.optString("title", "");
+                        if (t.isEmpty()) t = o.optString("title", o.optString("name", ""));
+                        String orig = (mType == 2) ? o.optString("original_name", "") : o.optString("original_title", "");
+                        String dt = (mType == 2) ? o.optString("first_air_date", "") : o.optString("release_date", "");
+                        String yr = (dt != null && dt.length() >= 4) ? dt.substring(0, 4) : "";
+                        t = t.trim();
+                        orig = orig.trim();
+                        String dk = mType + ":" + t.toLowerCase(Locale.ROOT);
+                        if (!t.isEmpty() && dedup.add(dk)) {
+                            out.add(new TrendingItem(t, orig, mType, yr));
+                            JSONObject jo = new JSONObject();
+                            jo.put("t", t);
+                            jo.put("o", orig);
+                            jo.put("m", mType);
+                            jo.put("y", yr);
+                            saveArr.put(jo);
                         }
                     }
                 }
+                if (!out.isEmpty()) {
+                    sp.edit().putString(cacheKey, saveArr.toString()).putLong(tsKey, System.currentTimeMillis()).apply();
+                    return out;
+                }
             } catch (Exception ignored) {
+                synchronized (RATE_LOCK) { keyIdx = (keyIdx + 1) % keys.size(); }
+                if (attempt + 1 < maxAttempts) {
+                    try { Thread.sleep(380L * (attempt + 1)); } catch (InterruptedException ie) {}
+                }
             } finally {
                 if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
             }
-            final List<TrendingItem> res = out;
-            MAIN.post(() -> cb.onItems(res));
-        });
+        }
+        return out;
     }
 
     private static List<TrendingItem> parseTrendingItemsArray(String raw) {
@@ -1054,26 +1138,31 @@ public class TmdbClient {
         final android.content.SharedPreferences sp = ApiClient.prefs(ctx);
         long lastTs = sp.getLong(tsKey, 0L);
         String cached = sp.getString(cacheKey, "");
-        if (!cached.isEmpty() && (System.currentTimeMillis() - lastTs) < 6L * 3600L * 1000L) {
-            final List<String> list = parseStringArray(cached);
-            if (!list.isEmpty()) {
-                MAIN.post(() -> cb.onTitles(list));
-                return;
-            }
+        final List<String> cachedList = (!cached.isEmpty()) ? parseStringArray(cached) : new ArrayList<>();
+        if (!cachedList.isEmpty() && (System.currentTimeMillis() - lastTs) < 6L * 3600L * 1000L) {
+            MAIN.post(() -> cb.onTitles(cachedList));
+            return;
         }
-        EXEC.execute(() -> {
+        EXEC_PRIORITY.execute(() -> {
             List<String> out = new ArrayList<>();
-            HttpURLConnection c = null;
-            try {
-                List<String> keys = getKeys(ctx);
-                if (!keys.isEmpty()) {
-                    String apiKey = keys.get(0);
-                    String media = (mode == 1) ? "movie" : (mode == 2 ? "tv" : "all");
+            List<String> keys = getKeys(ctx);
+            int maxAttempts = Math.max(2, Math.min(keys.size(), 3));
+            String media = (mode == 1) ? "movie" : (mode == 2 ? "tv" : "all");
+            for (int attempt = 0; attempt < maxAttempts && !keys.isEmpty(); attempt++) {
+                HttpURLConnection c = null;
+                try {
+                    String apiKey;
+                    synchronized (RATE_LOCK) { apiKey = keys.get((keyIdx + attempt) % keys.size()); }
                     String url = "https://api.themoviedb.org/3/trending/" + media + "/week?api_key=" + apiKey + "&language=pt-BR";
                     c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(9000);
-                    c.setReadTimeout(10500);
-                    if (c.getResponseCode() == 200) {
+                    c.setConnectTimeout(6500);
+                    c.setReadTimeout(8500);
+                    int code = c.getResponseCode();
+                    if (code == 429 || code >= 500 || code == 401 || code == 403) {
+                        if (attempt + 1 < maxAttempts) { try { Thread.sleep(350L * (attempt + 1)); } catch (InterruptedException ignored) {} }
+                        continue;
+                    }
+                    if (code == 200) {
                         StringBuilder sb = new StringBuilder();
                         try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
                             String line;
@@ -1097,14 +1186,16 @@ public class TmdbClient {
                         }
                         if (!out.isEmpty()) {
                             sp.edit().putString(cacheKey, saveArr.toString()).putLong(tsKey, System.currentTimeMillis()).apply();
+                            break;
                         }
                     }
+                } catch (Exception ignored) {
+                    if (attempt + 1 < maxAttempts) { try { Thread.sleep(350L * (attempt + 1)); } catch (InterruptedException ie) {} }
+                } finally {
+                    if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
                 }
-            } catch (Exception ignored) {
-            } finally {
-                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
             }
-            final List<String> res = out;
+            final List<String> res = !out.isEmpty() ? out : cachedList;
             MAIN.post(() -> cb.onTitles(res));
         });
     }

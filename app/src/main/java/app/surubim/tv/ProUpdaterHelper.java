@@ -266,9 +266,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-        { "ATUALIZAÇÃO", "Novo aviso cinematográfico na entrada levando direto para a aba de atualização e desaparecendo ao concluir" },
-        { "BANNERS HD", "Preservação e recarregamento automático das artes oficiais após atualização do catálogo" },
-        { "TOP 10 PRECISO", "Identificação exata de séries recém-lançadas no Top 10 sem confundir com especiais antigos" }
+        { "TMDB RESILIENTE", "Pré-aquecimento inteligente com reconexão automática para internet instável" },
+        { "TOP 10 BLINDADO", "Cache instantâneo do Top 10 com atualização silenciosa sem sumir na tela inicial" },
+        { "BANNERS HD", "Retentativa automática em banners e logos para nunca deixar cards ou capa vazios" }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
@@ -286,7 +286,7 @@ public class ProUpdaterHelper {
     public static void showWhatsNewNow(final Activity act) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         String curVer = AppUpdater.installedVersionName(act);
-        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.28");
+        String badge = "NOVIDADES · v" + (curVer != null && !curVer.isEmpty() ? curVer : "1.11.29");
         String appTitle = isBetaApp(act) ? "Surubim TV Pro Beta" : "Surubim TV Pro";
         ProCinemaDialog.showWhatsNew(act, badge, "O que há de novo no " + appTitle, CURRENT_WHATS_NEW, null);
     }

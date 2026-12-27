@@ -86,51 +86,68 @@ public class ImageLoader {
             if (decoded != null) return decoded;
             try { f.delete(); } catch (Throwable ignored) {}
         }
-        HttpURLConnection c = null;
         File tmp = new File(diskDir, key + ".tmp." + Thread.currentThread().getId());
-        try {
-            c = (HttpURLConnection) new URL(urlStr).openConnection();
-            c.setConnectTimeout(6000);
-            c.setReadTimeout(8000);
-            c.setRequestProperty("User-Agent", "SurubimTV/1.0");
-            if (c.getResponseCode() != 200) return null;
-            boolean tooLarge = false;
-            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[8192];
-                int n, total = 0;
-                while ((n = in.read(buf)) > 0) {
-                    total += n;
-                    if (total > 2 * 1024 * 1024) {
-                        tooLarge = true;
-                        break;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(urlStr).openConnection();
+                c.setConnectTimeout(6500);
+                c.setReadTimeout(9000);
+                c.setInstanceFollowRedirects(true);
+                c.setRequestProperty("User-Agent", "SurubimTV/1.0");
+                int code = c.getResponseCode();
+                if (code == 429 || code >= 500) {
+                    if (attempt == 0) { try { Thread.sleep(320L); } catch (InterruptedException ignored) {} }
+                    continue;
+                }
+                if (code != 200) return null;
+                boolean tooLarge = false;
+                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[8192];
+                    int n, total = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > 2 * 1024 * 1024) {
+                            tooLarge = true;
+                            break;
+                        }
+                        out.write(buf, 0, n);
                     }
-                    out.write(buf, 0, n);
                 }
-            }
-            if (tooLarge || !tmp.exists() || tmp.length() == 0) {
-                try { tmp.delete(); } catch (Throwable ignored) {}
-                return null;
-            }
-            if (!tmp.renameTo(f)) {
-                try { f.delete(); } catch (Throwable ignored) {}
-                if (!tmp.renameTo(f)) {
-                    Bitmap fallback = decodeSampled(tmp);
+                if (tooLarge || !tmp.exists() || tmp.length() == 0) {
                     try { tmp.delete(); } catch (Throwable ignored) {}
-                    return fallback;
+                    if (tooLarge) return null;
+                    if (attempt == 0) { try { Thread.sleep(320L); } catch (InterruptedException ignored) {} }
+                    continue;
                 }
+                if (!tmp.renameTo(f)) {
+                    try { f.delete(); } catch (Throwable ignored) {}
+                    if (!tmp.renameTo(f)) {
+                        Bitmap fallback = decodeSampled(tmp);
+                        try { tmp.delete(); } catch (Throwable ignored) {}
+                        return fallback;
+                    }
+                }
+                trimDiskIfNeeded();
+                Bitmap bmp = decodeSampled(f);
+                if (bmp == null) {
+                    try { f.delete(); } catch (Throwable ignored) {}
+                    if (attempt == 0) { try { Thread.sleep(320L); } catch (InterruptedException ignored) {} }
+                    continue;
+                }
+                return bmp;
+            } catch (Exception e) {
+                try { if (tmp.exists()) tmp.delete(); } catch (Throwable ignored) {}
+                if (attempt == 0) {
+                    try { Thread.sleep(320L); } catch (InterruptedException ignored) {}
+                    continue;
+                }
+                return null;
+            } finally {
+                if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
             }
-            trimDiskIfNeeded();
-            Bitmap bmp = decodeSampled(f);
-            if (bmp == null) {
-                try { f.delete(); } catch (Throwable ignored) {}
-            }
-            return bmp;
-        } catch (Exception e) {
-            try { if (tmp.exists()) tmp.delete(); } catch (Throwable ignored) {}
-            return null;
-        } finally {
-            if (c != null) c.disconnect();
         }
+        return null;
     }
 
     private Bitmap decodeSampled(File f) {
