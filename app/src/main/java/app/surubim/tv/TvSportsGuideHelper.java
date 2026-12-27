@@ -452,9 +452,14 @@ public class TvSportsGuideHelper {
                     if (lo == null) continue;
                     String slug = lo.optString("slug", "").toLowerCase(Locale.ROOT);
                     JSONArray logos = lo.optJSONArray("logos");
-                    String href = pickDarkLeagueLogo(logos);
-                    if (!href.isEmpty() && !slug.isEmpty()) {
-                        leagueLogoBySlug.put(slug, href);
+                    if (logos != null && logos.length() > 0) {
+                        JSONObject l0 = logos.optJSONObject(0);
+                        if (l0 != null) {
+                            String href = l0.optString("href", "");
+                            if (!href.isEmpty() && !slug.isEmpty()) {
+                                leagueLogoBySlug.put(slug, href);
+                            }
+                        }
                     }
                 }
             }
@@ -540,15 +545,8 @@ public class TvSportsGuideHelper {
                 Match m = new Match();
                 m.league = leagueName;
                 m.leagueFull = leagueName;
-                String staticLogo = resolveStaticLeagueLogo(slug, leagueName, sportKey);
-                String slugLogo = leagueLogoBySlug.get(slug.toLowerCase(Locale.ROOT));
-                if (staticLogo.contains("amistoso-badge.png")) {
-                    m.leagueLogo = staticLogo;
-                } else if (slugLogo != null && !slugLogo.isEmpty()) {
-                    m.leagueLogo = toDarkEspnLeagueLogo(slugLogo);
-                } else {
-                    m.leagueLogo = staticLogo;
-                }
+                m.leagueLogo = leagueLogoBySlug.get(slug.toLowerCase(Locale.ROOT));
+                if (m.leagueLogo == null) m.leagueLogo = "";
                 m.leagueColor = "#D9A441";
                 m.sport = sportKey;
                 m.home = homeName;
@@ -603,81 +601,6 @@ public class TvSportsGuideHelper {
                 if (l0 != null) return l0.optString("href", "").trim();
             }
         }
-        return "";
-    }
-
-
-    private static String toDarkEspnLeagueLogo(String url) {
-        if (url == null) return "";
-        String u = url.trim();
-        if (u.isEmpty()) return "";
-        if (u.startsWith("http://a.espncdn.com/")) {
-            u = "https://" + u.substring(7);
-        }
-        if (u.contains("/leaguelogos/soccer/500/")) {
-            u = u.replace("/leaguelogos/soccer/500/", "/leaguelogos/soccer/500-dark/");
-        }
-        return u;
-    }
-
-    private static String pickDarkLeagueLogo(JSONArray logos) {
-        if (logos == null || logos.length() == 0) return "";
-        for (int j = 0; j < logos.length(); j++) {
-            JSONObject lo = logos.optJSONObject(j);
-            if (lo == null) continue;
-            String href = lo.optString("href", "").trim();
-            if (href.isEmpty()) continue;
-            if (href.contains("-dark/")) return toDarkEspnLeagueLogo(href);
-            JSONArray rel = lo.optJSONArray("rel");
-            if (rel != null) {
-                for (int r = 0; r < rel.length(); r++) {
-                    if ("dark".equalsIgnoreCase(rel.optString(r, ""))) {
-                        return toDarkEspnLeagueLogo(href);
-                    }
-                }
-            }
-        }
-        JSONObject l0 = logos.optJSONObject(0);
-        return l0 != null ? toDarkEspnLeagueLogo(l0.optString("href", "")) : "";
-    }
-
-    private static String resolveStaticLeagueLogo(String rawSlug, String leagueName, String sportKey) {
-        if ("basquete".equals(sportKey)) {
-            return "https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500-dark/nba.png&w=500&h=500&transparent=true";
-        }
-        if ("lutas".equals(sportKey)) {
-            return "https://a.espncdn.com/i/teamlogos/leagues/500/ufc.png";
-        }
-        String s = ((rawSlug != null ? rawSlug : "") + " " + (leagueName != null ? leagueName : ""))
-                .toLowerCase(Locale.ROOT).trim();
-        if (s.contains("friendly") || s.contains("friendlies") || s.contains("amistoso")) {
-            return "https://surubim-online.vercel.app/img/amistoso-badge.png";
-        }
-        if (s.contains("bra.1") || s.contains("brasileir")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/85.png";
-        if (s.contains("bra.2") || s.contains("serie-b") || s.contains("série b")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2299.png";
-        if (s.contains("bra.copa") || s.contains("copa-do-brasil") || s.contains("copa do brasil")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/528.png";
-        if (s.contains("libertadores")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/58.png";
-        if (s.contains("sudamericana") || s.contains("sul-americana")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/1208.png";
-        if (s.contains("champions")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2.png";
-        if (s.contains("europa.conf") || s.contains("conference")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/20296.png";
-        if (s.contains("europa")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2310.png";
-        if (s.contains("eng.1") || s.contains("premier")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/23.png";
-        if (s.contains("eng.fa") || s.contains("fa-cup") || s.contains("copa da inglaterra")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/40.png";
-        if (s.contains("eng.league_cup") || s.contains("efl-cup") || s.contains("carabao") || s.contains("copa da liga")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/41.png";
-        if (s.contains("esp.2") || s.contains("laliga-2") || s.contains("laliga2") || s.contains("la liga 2") || s.contains("segunda-division")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/107.png";
-        if (s.contains("esp.1") || s.contains("laliga") || s.contains("la-liga") || s.contains("la liga") || s.contains("espanhol")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/15.png";
-        if (s.contains("copa_del_rey") || s.contains("copa-del-rey") || s.contains("copa do rei")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/80.png";
-        if (s.contains("ita.1") || s.contains("italian") || s.contains("italiano")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/12.png";
-        if (s.contains("coppa_italia") || s.contains("coppa-italia") || s.contains("copa da it")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2192.png";
-        if (s.contains("ger.1") || s.contains("bundesliga") || s.contains("alem")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/10.png";
-        if (s.contains("fra.1") || s.contains("ligue-1") || s.contains("ligue 1") || s.contains("franc")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/9.png";
-        if (s.contains("por.1") || s.contains("portug") || s.contains("primeira-liga")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/14.png";
-        if (s.contains("ned.1") || s.contains("eredivisie") || s.contains("holand")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/11.png";
-        if (s.contains("ksa.1") || s.contains("saudi")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2488.png";
-        if (s.contains("tur.1") || s.contains("turk") || s.contains("turco")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/18.png";
-        if (s.contains("arg.1") || s.contains("argentin")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/1.png";
-        if (s.contains("usa.1") || s.contains("mls")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/19.png";
-        if (s.contains("mex.1") || s.contains("liga-mx") || s.contains("mexican")) return "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/22.png";
         return "";
     }
 

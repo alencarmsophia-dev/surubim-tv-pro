@@ -5,12 +5,17 @@ on:
     branches: [ main, master, beta ]
   workflow_dispatch:
 
+concurrency:
+  group: build-tv-pro-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -39,14 +44,12 @@ jobs:
           if [ "${{ github.ref_name }}" = "beta" ]; then
             echo "is_beta=true" >> "$GITHUB_OUTPUT"
             echo "apk_name=Surubim-TV-Beta.apk" >> "$GITHUB_OUTPUT"
-            echo "artifact_name=Surubim-TV-Beta-apk" >> "$GITHUB_OUTPUT"
             echo "tag_name=tv-pro-beta" >> "$GITHUB_OUTPUT"
             echo "rel_name=Surubim Beta v${VER_NAME}-beta (build ${{ github.run_number }})" >> "$GITHUB_OUTPUT"
             echo "rel_body=APK de testes internos do SURUBIM Beta (nao notifica clientes de producao)" >> "$GITHUB_OUTPUT"
           else
             echo "is_beta=false" >> "$GITHUB_OUTPUT"
             echo "apk_name=Surubim-TV-Pro.apk" >> "$GITHUB_OUTPUT"
-            echo "artifact_name=Surubim-TV-Pro-apk" >> "$GITHUB_OUTPUT"
             echo "tag_name=tv-pro-latest" >> "$GITHUB_OUTPUT"
             echo "rel_name=Surubim TV Pro v${VER_NAME} (build ${{ github.run_number }})" >> "$GITHUB_OUTPUT"
             echo "rel_body=APK oficial do SURUBIM TV Pro" >> "$GITHUB_OUTPUT"
@@ -55,20 +58,13 @@ jobs:
       - name: Compilar APK
         run: |
           if [ "${{ steps.ver.outputs.is_beta }}" = "true" ]; then
-            gradle assembleRelease -PbetaBuild=true --no-daemon --stacktrace
+            gradle assembleRelease -PbetaBuild=true --build-cache --parallel --no-daemon --stacktrace
           else
-            gradle assembleRelease --no-daemon --stacktrace
+            gradle assembleRelease --build-cache --parallel --no-daemon --stacktrace
           fi
 
       - name: Renomear APK
         run: cp app/build/outputs/apk/release/app-release.apk "${{ steps.ver.outputs.apk_name }}"
-
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: ${{ steps.ver.outputs.artifact_name }}
-          path: ${{ steps.ver.outputs.apk_name }}
-          retention-days: 1
 
       - name: Verificar token de publicacao
         env:

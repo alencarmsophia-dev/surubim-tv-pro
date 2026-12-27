@@ -609,6 +609,39 @@ public class SeriesActivity extends AppCompatActivity {
                 }
                 return false;
             }
+
+            @Override
+            public View onInterceptFocusSearch(@NonNull View focused, int direction) {
+                View item = findContainingItemView(focused);
+                int pos = (item != null) ? getPosition(item) : RecyclerView.NO_POSITION;
+                int count = getItemCount();
+                if (direction == View.FOCUS_RIGHT) {
+                    if (pos == RecyclerView.NO_POSITION || pos >= count - 1) return focused;
+                    View next = findViewByPosition(pos + 1);
+                    if (next != null) return next;
+                    scrollToPosition(pos + 1);
+                    return focused;
+                }
+                if (direction == View.FOCUS_LEFT) {
+                    if (pos <= 0) return focused;
+                    View prev = findViewByPosition(pos - 1);
+                    if (prev != null) return prev;
+                    scrollToPosition(pos - 1);
+                    return focused;
+                }
+                if (direction == View.FOCUS_DOWN) return focused;
+                return super.onInterceptFocusSearch(focused, direction);
+            }
+
+            @Override
+            public View onFocusSearchFailed(@NonNull View focused, int focusDirection,
+                    @NonNull RecyclerView.Recycler recycler, @NonNull RecyclerView.State state) {
+                if (focusDirection == View.FOCUS_RIGHT || focusDirection == View.FOCUS_LEFT
+                        || focusDirection == View.FOCUS_DOWN) {
+                    return focused;
+                }
+                return super.onFocusSearchFailed(focused, focusDirection, recycler, state);
+            }
         };
         epLm.setInitialPrefetchItemCount(6);
         rvEpisodes.setLayoutManager(epLm);
@@ -650,6 +683,40 @@ public class SeriesActivity extends AppCompatActivity {
                     return true;
                 }
                 return false;
+            }
+
+            @Override
+            public View onInterceptFocusSearch(@NonNull View focused, int direction) {
+                View item = findContainingItemView(focused);
+                int pos = (item != null) ? getPosition(item) : RecyclerView.NO_POSITION;
+                int count = getItemCount();
+                if (direction == View.FOCUS_RIGHT) {
+                    if (pos == RecyclerView.NO_POSITION || pos >= count - 1) return focused;
+                    View next = findViewByPosition(pos + 1);
+                    if (next != null) return next;
+                    scrollToPosition(pos + 1);
+                    return focused;
+                }
+                if (direction == View.FOCUS_LEFT) {
+                    if (pos <= 0) return focused;
+                    View prev = findViewByPosition(pos - 1);
+                    if (prev != null) return prev;
+                    scrollToPosition(pos - 1);
+                    return focused;
+                }
+                if (direction == View.FOCUS_DOWN) return focused;
+                if (direction == View.FOCUS_UP && tabSimilar != null) return tabSimilar;
+                return super.onInterceptFocusSearch(focused, direction);
+            }
+
+            @Override
+            public View onFocusSearchFailed(@NonNull View focused, int focusDirection,
+                    @NonNull RecyclerView.Recycler recycler, @NonNull RecyclerView.State state) {
+                if (focusDirection == View.FOCUS_RIGHT || focusDirection == View.FOCUS_LEFT
+                        || focusDirection == View.FOCUS_DOWN) {
+                    return focused;
+                }
+                return super.onFocusSearchFailed(focused, focusDirection, recycler, state);
             }
         };
         simLm.setInitialPrefetchItemCount(6);
@@ -962,7 +1029,7 @@ public class SeriesActivity extends AppCompatActivity {
         handler.postDelayed(revealSafetyRunnable, 2400L);
         ivBackdrop.setAlpha(0f);
 
-        TmdbClient.fetchDetails(this, 2, seriesName, entry -> {
+        TmdbClient.fetchDetailsPriority(this, 2, seriesName, "", entry -> {
             if (isFinishing() || isDestroyed()) return;
             if (entry != null) {
                 if (entry.year != null) lastYear = entry.year;
@@ -987,7 +1054,7 @@ public class SeriesActivity extends AppCompatActivity {
         });
 
         // Chamada única de logo (sem prefetchTitleLogoAsync duplicado na mesma abertura!)
-        TmdbClient.fetchTitleLogoAsync(this, 2, seriesName, "", bmp -> {
+        TmdbClient.fetchTitleLogoPriority(this, 2, seriesName, "", bmp -> {
             if (isFinishing() || isDestroyed()) return;
             if (bmp != null && !bmp.isRecycled()) {
                 ivTitleLogo.setImageBitmap(bmp);
@@ -1553,6 +1620,30 @@ public class SeriesActivity extends AppCompatActivity {
                 int pos = vh.getBindingAdapterPosition();
                 if (kc == KeyEvent.KEYCODE_DPAD_UP) {
                     if (tabSimilar != null) tabSimilar.requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_DOWN) return true;
+                if (pos == RecyclerView.NO_POSITION) {
+                    return kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (pos <= 0) return true;
+                    RecyclerView.ViewHolder prevVh = rvSimilar.findViewHolderForAdapterPosition(pos - 1);
+                    if (prevVh != null && prevVh.itemView != null) {
+                        prevVh.itemView.requestFocus();
+                        return true;
+                    }
+                    rvSimilar.scrollToPosition(pos - 1);
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (pos >= items.size() - 1) return true;
+                    RecyclerView.ViewHolder nextVh = rvSimilar.findViewHolderForAdapterPosition(pos + 1);
+                    if (nextVh != null && nextVh.itemView != null) {
+                        nextVh.itemView.requestFocus();
+                        return true;
+                    }
+                    rvSimilar.scrollToPosition(pos + 1);
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_DOWN) return true;
