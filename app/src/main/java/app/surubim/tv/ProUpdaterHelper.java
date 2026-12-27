@@ -266,9 +266,9 @@ public class ProUpdaterHelper {
     private static final String PREF_SEEN_WHATS_NEW = "pro_seen_whats_new_ver";
 
     private static final String[][] CURRENT_WHATS_NEW = new String[][] {
-        { "TMDB RESILIENTE", "Pré-aquecimento inteligente com reconexão automática para internet instável" },
-        { "TOP 10 BLINDADO", "Cache instantâneo do Top 10 com atualização silenciosa sem sumir na tela inicial" },
-        { "BANNERS HD", "Retentativa automática em banners e logos para nunca deixar cards ou capa vazios" }
+        { "TMDB RESILIENTE", "Pré-aquecimento inteligente, Top 10 em cache instantâneo e auto-recuperação em rede instável" },
+        { "BANNERS HD", "Retentativa automática em capas, cards e logos para nunca deixar a Home vazia" },
+        { "FOCO SEMELHANTES", "Navegação D-Pad blindada até o último card de Títulos Semelhantes em filmes e séries" }
     };
 
     public static boolean maybeShowWhatsNew(final Activity act) {
