@@ -89,7 +89,7 @@ public class ProCinemaHomeHelper {
 
     // Cache em RAM dedicado para backdrops HD 1280x720 medido em KB (seguro em TVs 1 GB RAM)
     private static final LruCache<String, Bitmap> HD_CACHE = new LruCache<String, Bitmap>(
-            AppExecutors.isLowMemoryDevice() ? (9 * 1024) : (18 * 1024)) {
+            AppExecutors.isLowMemoryDevice() ? (8 * 1024) : (18 * 1024)) {
         @Override
         protected int sizeOf(String key, Bitmap value) {
             return (value != null && !value.isRecycled()) ? Math.max(1, value.getByteCount() / 1024) : 1;
@@ -1169,14 +1169,15 @@ public class ProCinemaHomeHelper {
             }
             return;
         }
-        // Pré-aquecimento imediato (fora do debounce!): aquece o item atual + próximos 3-4 à frente e 1 atrás na TMDB
+        // Pré-aquecimento adaptativo: em TVs <= 2 GB (ex.: TCL), limita a +1 à frente para evitar picos de RAM/CPU na rolagem rápida
+        boolean lowMem = AppExecutors.isLowMemoryDevice();
         prefetchStageForItem(it);
         if (rowItems != null) {
-            int ahead = AppExecutors.isLowMemoryDevice() ? 3 : 4;
+            int ahead = lowMem ? 1 : 3;
             for (int k = 1; k <= ahead; k++) {
                 if (idx + k < rowItems.size()) prefetchStageForItem(rowItems.get(idx + k));
             }
-            if (idx - 1 >= 0 && idx - 1 < rowItems.size()) {
+            if (!lowMem && idx - 1 >= 0 && idx - 1 < rowItems.size()) {
                 prefetchStageForItem(rowItems.get(idx - 1));
             }
         }
@@ -2134,7 +2135,7 @@ public class ProCinemaHomeHelper {
 
     // ==================== LOADER LEVE PARA CARDS 16:9 (w500/w780, RAM dedicada medida em KB, ZERO eviction do Hero 1280p) ====================
     private static final LruCache<String, Bitmap> CARD_CACHE = new LruCache<String, Bitmap>(
-            AppExecutors.isLowMemoryDevice() ? (6 * 1024) : (14 * 1024)) {
+            AppExecutors.isLowMemoryDevice() ? (5 * 1024) : (14 * 1024)) {
         @Override
         protected int sizeOf(String key, Bitmap value) {
             return (value != null && !value.isRecycled()) ? Math.max(1, value.getByteCount() / 1024) : 1;
@@ -2312,8 +2313,8 @@ public class ProCinemaHomeHelper {
     }
 
     public static void trimMemoryCaches() {
-        try { HD_CACHE.trimToSize(4); } catch (Throwable ignored) {}
-        try { CARD_CACHE.trimToSize(8); } catch (Throwable ignored) {}
+        try { HD_CACHE.evictAll(); } catch (Throwable ignored) {}
+        try { CARD_CACHE.evictAll(); } catch (Throwable ignored) {}
     }
 
     private volatile boolean top10NeedsTmdbRecovery = false;

@@ -1249,17 +1249,18 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (level >= TRIM_MEMORY_RUNNING_LOW) {
-            ProCinemaHomeHelper.trimMemoryCaches();
-            TmdbClient.trimMemoryCaches();
+        int threshold = AppExecutors.isLowMemoryDevice()
+                ? TRIM_MEMORY_RUNNING_MODERATE
+                : TRIM_MEMORY_RUNNING_LOW;
+        if (level >= threshold || level == TRIM_MEMORY_UI_HIDDEN) {
+            AppExecutors.trimAllMemoryCaches();
         }
     }
 
     @Override
     public void onLowMemory() {
         super.onLowMemory();
-        ProCinemaHomeHelper.trimMemoryCaches();
-        TmdbClient.trimMemoryCaches();
+        AppExecutors.trimAllMemoryCaches();
     }
 
 }
