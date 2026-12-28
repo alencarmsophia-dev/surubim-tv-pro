@@ -27,16 +27,8 @@ import java.util.zip.GZIPInputStream;
 
 public class CatalogDb extends SQLiteOpenHelper {
     private static final String DB_NAME = "surubim_tv.db";
-    private static final int DB_VER = 6;
+    private static final int DB_VER = 5;
     private static CatalogDb instance;
-
-    public static class PlaybackPauseException extends RuntimeException {
-        public PlaybackPauseException() { super("Playback active"); }
-    }
-
-    private static volatile boolean playbackActive = false;
-    public static boolean isPlaybackActive() { return playbackActive; }
-    public static void setPlaybackActive(boolean active) { playbackActive = active; }
 
     public static synchronized CatalogDb get(Context ctx) {
         if (instance == null) instance = new CatalogDb(ctx.getApplicationContext());
@@ -113,15 +105,7 @@ public class CatalogDb extends SQLiteOpenHelper {
                 "url TEXT PRIMARY KEY," +
                 "pos_ms INTEGER DEFAULT 0," +
                 "dur_ms INTEGER DEFAULT 0," +
-                "updated_at INTEGER," +
-                "completed INTEGER DEFAULT 0," +
-                "item_type INTEGER DEFAULT 0," +
-                "title TEXT," +
-                "series_name TEXT," +
-                "season INTEGER DEFAULT 0," +
-                "episode INTEGER DEFAULT 0," +
-                "logo TEXT," +
-                "grp TEXT)");
+                "updated_at INTEGER)");
 
         createSeriesIndexTable(db);
     }
@@ -152,47 +136,11 @@ public class CatalogDb extends SQLiteOpenHelper {
                 "updated_at INTEGER)");
     }
 
-    private void ensureProgressMetaColumns(SQLiteDatabase db) {
-        String[] cols = new String[]{
-                "ALTER TABLE progress ADD COLUMN completed INTEGER DEFAULT 0",
-                "ALTER TABLE progress ADD COLUMN item_type INTEGER DEFAULT 0",
-                "ALTER TABLE progress ADD COLUMN title TEXT",
-                "ALTER TABLE progress ADD COLUMN series_name TEXT",
-                "ALTER TABLE progress ADD COLUMN season INTEGER DEFAULT 0",
-                "ALTER TABLE progress ADD COLUMN episode INTEGER DEFAULT 0",
-                "ALTER TABLE progress ADD COLUMN logo TEXT",
-                "ALTER TABLE progress ADD COLUMN grp TEXT"
-        };
-        for (String sql : cols) {
-            try { db.execSQL(sql); } catch (Exception ignored) {}
-        }
-    }
-
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         createSeriesIndexTable(db);
         try { db.execSQL("ALTER TABLE tmdb_cache ADD COLUMN cast_text TEXT"); } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
         try { db.execSQL("ALTER TABLE tmdb_cache ADD COLUMN runtime TEXT"); } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
-        ensureProgressMetaColumns(db);
-    }
-
-    public static class ProgressEntry {
-        public String url = "";
-        public long posMs = 0L;
-        public long durMs = 0L;
-        public boolean completed = false;
-        public long updatedAt = 0L;
-        public int season = 0;
-        public int episode = 0;
-    }
-
-    /** Regra unificada de conclusão: filmes (>=60m) últimos 3 min ou >=97%; episódios (<60m) últimos 90s ou >=93%. */
-    public static boolean isCompletedProgress(long posMs, long durMs) {
-        if (durMs <= 60000L || posMs <= 0L) return false;
-        if (durMs >= 3600_000L) {
-            return posMs >= (durMs - 180_000L) || posMs >= (durMs * 97L) / 100L;
-        }
-        return posMs >= (durMs - 90_000L) || posMs >= (durMs * 93L) / 100L;
     }
 
     private void rebuildSeriesIndex(SQLiteDatabase db) {
@@ -245,9 +193,12 @@ public class CatalogDb extends SQLiteOpenHelper {
      * Economiza RAM, armazenamento e tempo na Fire TV / Android TV.
      */
     public int importOnlyType(String catalogUrl, int targetType, long expectedBytes, ImportProgress cb) throws Exception {
+        AppExecutors.trimAllMemoryCaches();
         SQLiteDatabase db = getWritableDatabase();
+        boolean lowMem = AppExecutors.isLowMemoryDevice();
         try { db.execSQL("PRAGMA synchronous = OFF"); } catch (Exception ignored) {}
-        try { db.execSQL("PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
+        try { db.execSQL(lowMem ? "PRAGMA temp_store = DEFAULT" : "PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
+        try { db.execSQL(lowMem ? "PRAGMA cache_size = -4000" : "PRAGMA cache_size = -12000"); } catch (Exception ignored) {}
         db.delete("items", "type=?", new String[]{String.valueOf(targetType)});
 
         HttpURLConnection conn = (HttpURLConnection) new URL(catalogUrl).openConnection();
@@ -550,9 +501,11 @@ public class CatalogDb extends SQLiteOpenHelper {
 
         if (cb != null) cb.onProgress(0, 0, 0, 44, "Organizando filmes, canais e séries...");
 
+        AppExecutors.trimAllMemoryCaches();
+        boolean lowMem = AppExecutors.isLowMemoryDevice();
         try { db.execSQL("PRAGMA synchronous = OFF"); } catch (Exception ignored) {}
-        try { db.execSQL("PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
-        try { db.execSQL("PRAGMA cache_size = -24000"); } catch (Exception ignored) {}
+        try { db.execSQL(lowMem ? "PRAGMA temp_store = DEFAULT" : "PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
+        try { db.execSQL(lowMem ? "PRAGMA cache_size = -6000" : "PRAGMA cache_size = -24000"); } catch (Exception ignored) {}
         try { db.execSQL("DROP INDEX IF EXISTS idx_type_grp"); } catch (Exception ignored) {}
         try { db.execSQL("DROP INDEX IF EXISTS idx_type_series"); } catch (Exception ignored) {}
         try { db.execSQL("DROP INDEX IF EXISTS idx_name"); } catch (Exception ignored) {}
@@ -674,6 +627,8 @@ public class CatalogDb extends SQLiteOpenHelper {
             if (db.inTransaction()) db.endTransaction();
             stmt.close();
             try { db.execSQL("PRAGMA synchronous = NORMAL"); } catch (Exception ignored) {}
+            try { db.execSQL("PRAGMA cache_size = -2000"); } catch (Exception ignored) {}
+            try { db.execSQL("PRAGMA shrink_memory"); } catch (Exception ignored) {}
         }
 
         if (!completed) throw new Exception("Leitura do catálogo interrompida");
@@ -1232,158 +1187,39 @@ public class CatalogDb extends SQLiteOpenHelper {
     }
 
     public List<Item> getContinueWatching(int limit) {
-        return queryContinueUnified(-1, limit);
-    }
-
-    private Item findMovieByTitleFallback(SQLiteDatabase db, String title) {
-        if (title == null || title.trim().isEmpty()) return null;
-        String clean = stripYear2000(title).trim();
-        try (Cursor c = db.rawQuery(
-                "SELECT id, type, name, url, logo, grp, series_name, season, episode FROM items WHERE type=1 AND (name=? COLLATE NOCASE OR name LIKE ? COLLATE NOCASE) LIMIT 1",
-                new String[]{title.trim(), clean + "%"})) {
-            if (c.moveToFirst()) return fromCursor(c);
-        } catch (Exception ignored) {}
-        return null;
-    }
-
-    private Item findEpisodeMatch(List<Item> eps, String url, int season, int episode) {
-        if (eps == null || eps.isEmpty()) return null;
-        if (url != null && !url.isEmpty()) {
-            for (Item e : eps) {
-                if (url.equals(e.url)) return e;
-            }
-        }
-        if (season > 0 && episode > 0) {
-            for (Item e : eps) {
-                if (e.season == season && e.episode == episode) return e;
-            }
-        }
-        return null;
-    }
-
-    private Item findNextEpisode(List<Item> eps, String curUrl, int curSeason, int curEpisode) {
-        if (eps == null || eps.isEmpty()) return null;
-        int idx = -1;
-        for (int i = 0; i < eps.size(); i++) {
-            Item e = eps.get(i);
-            if (curUrl != null && !curUrl.isEmpty() && curUrl.equals(e.url)) { idx = i; break; }
-            if (curSeason > 0 && curEpisode > 0 && e.season == curSeason && e.episode == curEpisode) { idx = i; break; }
-        }
-        if (idx >= 0 && idx + 1 < eps.size()) {
-            return eps.get(idx + 1);
-        }
-        if (curSeason > 0 && curEpisode > 0) {
-            for (Item e : eps) {
-                if (e.season > curSeason || (e.season == curSeason && e.episode > curEpisode)) {
-                    return e;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Motor único de "Continuar Assistindo" (Home Início + Aba Filmes + Aba Séries):
-     * - Respeita ordem real de uso (updated_at DESC)
-     * - Funciona mesmo antes da Fase 2 terminar (LEFT JOIN + metadados salvos + stageFile)
-     * - Ao concluir um episódio, avança automaticamente para o próximo episódio/temporada
-     * - Ao trocar de servidor/lista (URL mudou), reconecta por série+T+E ou título do filme
-     */
-    private List<Item> queryContinueUnified(int filterType, int limit) {
         List<Item> out = new ArrayList<>();
-        int fetchCap = Math.max(limit * 8, 80);
-        SQLiteDatabase db = getReadableDatabase();
-        String sql = "SELECT p.url, p.pos_ms, p.dur_ms, p.updated_at, " +
-                "COALESCE(p.completed, 0), COALESCE(p.item_type, 0), COALESCE(p.title, ''), " +
-                "COALESCE(p.series_name, ''), COALESCE(p.season, 0), COALESCE(p.episode, 0), " +
-                "COALESCE(p.logo, ''), COALESCE(p.grp, ''), " +
-                "i.id, i.type, i.name, i.url, i.logo, i.grp, i.series_name, i.season, i.episode " +
-                "FROM progress p LEFT JOIN items i ON i.url = p.url " +
-                "WHERE (COALESCE(p.completed, 0) = 1 OR p.pos_ms >= 5000) " +
-                "ORDER BY p.updated_at DESC LIMIT ?";
-
-        java.util.HashSet<String> seenSeries = new java.util.HashSet<>();
-        java.util.HashSet<String> seenUrls = new java.util.HashSet<>();
-        try (Cursor c = db.rawQuery(sql, new String[]{String.valueOf(fetchCap)})) {
-            while (c.moveToNext() && out.size() < limit) {
-                String pUrl = c.getString(0);
-                long posMs = c.getLong(1);
-                long durMs = c.getLong(2);
-                boolean comp = c.getInt(4) == 1 || isCompletedProgress(posMs, durMs);
-                int pType = c.getInt(5);
-                String pTitle = c.getString(6);
-                String pSeries = c.getString(7);
-                int pSeason = c.getInt(8);
-                int pEp = c.getInt(9);
-                String pLogo = c.getString(10);
-                String pGrp = c.getString(11);
-
-                boolean hasJoined = !c.isNull(12);
-                int type = hasJoined ? c.getInt(13) : pType;
-                String name = hasJoined ? c.getString(14) : pTitle;
-                String url = hasJoined ? c.getString(15) : pUrl;
-                String logo = (hasJoined && c.getString(16) != null && !c.getString(16).isEmpty()) ? c.getString(16) : pLogo;
-                String grp = (hasJoined && c.getString(17) != null && !c.getString(17).isEmpty()) ? c.getString(17) : pGrp;
-                String sName = (hasJoined && c.getString(18) != null && !c.getString(18).isEmpty()) ? c.getString(18) : pSeries;
-                int season = (hasJoined && c.getInt(19) > 0) ? c.getInt(19) : pSeason;
-                int epNum = (hasJoined && c.getInt(20) > 0) ? c.getInt(20) : pEp;
-
-                if (type == 0) continue; // Nunca listar canais ao vivo
-                if (filterType >= 0 && type != filterType) continue;
-
-                if (type == 2 && sName != null && !sName.trim().isEmpty()) {
-                    String sKey = sName.trim().toLowerCase(Locale.ROOT);
-                    if (!seenSeries.add(sKey)) continue; // Já resolvemos o estado mais recente desta série!
-
-                    List<Item> eps = getEpisodes(sName.trim());
-                    Item resolved = null;
-                    if (comp) {
-                        // Episódio concluído -> avança automaticamente para o próximo episódio (ou próxima temporada!)
-                        resolved = findNextEpisode(eps, url, season, epNum);
-                        if (resolved == null) continue; // Último episódio da última temporada: série finalizada!
+        // Consolida séries em 1 único card, mantendo SEMPRE o episódio mais avançado
+        int fetchCap = Math.max(limit * 6, 48);
+        String sql = "SELECT i.id, i.type, i.name, i.url, i.logo, i.grp, i.series_name, i.season, i.episode " +
+                "FROM progress p INNER JOIN items i ON i.url = p.url " +
+                "WHERE p.pos_ms >= 5000 AND (p.dur_ms = 0 OR p.pos_ms < p.dur_ms - 30000) " +
+                "GROUP BY i.url ORDER BY p.updated_at DESC LIMIT ?";
+        Map<String, Integer> seriesIdx = new HashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{String.valueOf(fetchCap)})) {
+            while (c.moveToNext()) {
+                Item it = fromCursor(c);
+                if (it.type == 2 && it.seriesName != null && !it.seriesName.trim().isEmpty()) {
+                    String sKey = it.seriesName.trim().toLowerCase(Locale.ROOT);
+                    Integer existingPos = seriesIdx.get(sKey);
+                    if (existingPos == null) {
+                        if (out.size() < limit) {
+                            seriesIdx.put(sKey, out.size());
+                            out.add(it);
+                        }
                     } else {
-                        // Episódio em andamento -> usa o item atual (ou reconecta após troca de servidor/lista)
-                        resolved = findEpisodeMatch(eps, url, season, epNum);
-                        if (resolved == null) {
-                            if (!hasJoined && eps != null && !eps.isEmpty()) continue;
-                            Item fallback = new Item();
-                            fallback.type = 2;
-                            fallback.name = (name != null && !name.isEmpty()) ? name : sName;
-                            fallback.url = url;
-                            fallback.logo = logo != null ? logo : "";
-                            fallback.grp = grp != null ? grp : "";
-                            fallback.seriesName = sName.trim();
-                            fallback.season = season;
-                            fallback.episode = epNum;
-                            resolved = fallback;
+                        Item cur = out.get(existingPos);
+                        boolean moreAdvanced = (it.season > cur.season)
+                                || (it.season == cur.season && it.episode > cur.episode);
+                        if (moreAdvanced) {
+                            out.set(existingPos, it);
                         }
                     }
-                    if (resolved != null && resolved.url != null && seenUrls.add(resolved.url)) {
-                        out.add(resolved);
-                    }
-                } else if (type == 1) {
-                    if (comp) continue; // Filme concluído não aparece em Continuar
-                    Item resolved = null;
-                    if (hasJoined) {
-                        resolved = new Item();
-                        resolved.id = c.getLong(12);
-                        resolved.type = 1;
-                        resolved.name = name;
-                        resolved.url = url;
-                        resolved.logo = logo != null ? logo : "";
-                        resolved.grp = grp != null ? grp : "";
-                        resolved.seriesName = "";
-                    } else if (pTitle != null && !pTitle.isEmpty()) {
-                        // Reconecta filme após troca de servidor/lista!
-                        resolved = findMovieByTitleFallback(db, pTitle);
-                    }
-                    if (resolved != null && resolved.url != null && seenUrls.add(resolved.url)) {
-                        out.add(resolved);
+                } else {
+                    if (out.size() < limit) {
+                        out.add(it);
                     }
                 }
             }
-        } catch (Exception ignored) {
-            android.util.Log.w("SurubimTV", "queryContinueUnified err: " + ignored.getMessage());
         }
         return out;
     }
@@ -1460,7 +1296,27 @@ public class CatalogDb extends SQLiteOpenHelper {
     }
 
     public List<Item> getContinueByType(int type, int limit) {
-        return queryContinueUnified(type, limit);
+        List<Item> out = new ArrayList<>();
+        String sql;
+        String[] args;
+        if (type == 2) {
+            // 1 único card por série (não listar episódios soltos em Continuar assistindo!)
+            sql = "SELECT 0, 2, i.series_name, MIN(i.url), MAX(i.logo), MIN(i.grp), i.series_name, 0, 0 " +
+                  "FROM progress p INNER JOIN items i ON i.url = p.url " +
+                  "WHERE i.type=2 AND i.series_name<>'' AND p.pos_ms >= 5000 AND (p.dur_ms = 0 OR p.pos_ms < p.dur_ms - 30000) " +
+                  "GROUP BY i.series_name ORDER BY MAX(p.updated_at) DESC LIMIT ?";
+            args = new String[]{String.valueOf(limit)};
+        } else {
+            sql = "SELECT i.id, i.type, i.name, i.url, i.logo, i.grp, i.series_name, i.season, i.episode " +
+                  "FROM progress p INNER JOIN items i ON i.url = p.url " +
+                  "WHERE i.type=? AND p.pos_ms >= 5000 AND (p.dur_ms = 0 OR p.pos_ms < p.dur_ms - 30000) " +
+                  "GROUP BY i.url ORDER BY p.updated_at DESC LIMIT ?";
+            args = new String[]{String.valueOf(type), String.valueOf(limit)};
+        }
+        try (Cursor c = getReadableDatabase().rawQuery(sql, args)) {
+            while (c.moveToNext()) out.add(fromCursor(c));
+        }
+        return out;
     }
 
     public String getLastWatchedEpisodeUrl(String seriesName) {
@@ -1495,65 +1351,26 @@ public class CatalogDb extends SQLiteOpenHelper {
     }
 
     public void saveProgress(String url, long posMs, long durMs) {
-        saveProgressMeta(url, posMs, durMs, 0, null, null, 0, 0, null, null);
-    }
-
-    public void saveProgressMeta(String url, long posMs, long durMs, int type,
-                                 String title, String seriesName, int season, int episode,
-                                 String logo, String grp) {
         if (url == null || url.isEmpty()) return;
-        SQLiteDatabase db = getWritableDatabase();
-        // Auto-preenche metadados via tabela items se não vieram preenchidos
-        if (type == 0 || (type == 2 && (seriesName == null || seriesName.isEmpty()))) {
-            try (Cursor c = db.rawQuery("SELECT type, name, series_name, season, episode, logo, grp FROM items WHERE url=? LIMIT 1", new String[]{url})) {
-                if (c.moveToFirst()) {
-                    if (type == 0) type = c.getInt(0);
-                    if (title == null || title.isEmpty()) title = c.getString(1);
-                    if (seriesName == null || seriesName.isEmpty()) seriesName = c.getString(2);
-                    if (season <= 0) season = c.getInt(3);
-                    if (episode <= 0) episode = c.getInt(4);
-                    if (logo == null || logo.isEmpty()) logo = c.getString(5);
-                    if (grp == null || grp.isEmpty()) grp = c.getString(6);
-                }
-            } catch (Exception ignored) {}
-        }
-
-        boolean completed = isCompletedProgress(posMs, durMs);
-        if (completed && type != 2) {
-            // Filme concluído: remove de Continuar Assistindo
+        // Limpeza inteligente: >= 92% concluído remove automaticamente do "Continuar assistindo"
+        if (durMs > 60000L && posMs >= (durMs * 92L) / 100L) {
             clearProgress(url);
             return;
         }
         ContentValues cv = new ContentValues();
         cv.put("url", url);
-        cv.put("pos_ms", completed ? Math.max(posMs, durMs) : posMs);
+        cv.put("pos_ms", posMs);
         cv.put("dur_ms", durMs);
         cv.put("updated_at", System.currentTimeMillis());
-        cv.put("completed", completed ? 1 : 0);
-        cv.put("item_type", type);
-        cv.put("title", title != null ? title : "");
-        cv.put("series_name", seriesName != null ? seriesName.trim() : "");
-        cv.put("season", Math.max(0, season));
-        cv.put("episode", Math.max(0, episode));
-        cv.put("logo", logo != null ? logo : "");
-        cv.put("grp", grp != null ? grp : "");
-        db.insertWithOnConflict("progress", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
-    }
-
-    public void markEpisodeCompleted(String url, long durMs, String title, String seriesName,
-                                     int season, int episode, String logo, String grp) {
-        if (url == null || url.isEmpty()) return;
-        long d = durMs > 0L ? durMs : 2700_000L;
-        saveProgressMeta(url, d, d, 2, title, seriesName, season, episode, logo, grp);
+        getWritableDatabase().insertWithOnConflict("progress", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
     public void clearProgressForSeries(String seriesName, String fallbackUrl) {
         try {
             SQLiteDatabase db = getWritableDatabase();
             if (seriesName != null && !seriesName.trim().isEmpty()) {
-                String sn = seriesName.trim();
-                db.execSQL("DELETE FROM progress WHERE series_name=? COLLATE NOCASE OR url IN (SELECT url FROM items WHERE type=2 AND series_name=? COLLATE NOCASE)",
-                        new String[]{sn, sn});
+                db.execSQL("DELETE FROM progress WHERE url IN (SELECT url FROM items WHERE type=2 AND series_name=?)",
+                        new String[]{seriesName.trim()});
             }
             if (fallbackUrl != null && !fallbackUrl.isEmpty()) {
                 db.delete("progress", "url=?", new String[]{fallbackUrl});
@@ -1568,100 +1385,20 @@ public class CatalogDb extends SQLiteOpenHelper {
         } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
     }
 
-    public ProgressEntry getProgressEntry(String url) {
-        if (url == null || url.isEmpty()) return null;
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT pos_ms, dur_ms, COALESCE(completed, 0), updated_at, COALESCE(season, 0), COALESCE(episode, 0) FROM progress WHERE url=? LIMIT 1",
-                new String[]{url})) {
-            if (c.moveToFirst()) {
-                ProgressEntry pe = new ProgressEntry();
-                pe.url = url;
-                pe.posMs = c.getLong(0);
-                pe.durMs = c.getLong(1);
-                pe.completed = c.getInt(2) == 1 || isCompletedProgress(pe.posMs, pe.durMs);
-                pe.updatedAt = c.getLong(3);
-                pe.season = c.getInt(4);
-                pe.episode = c.getInt(5);
-                return pe;
-            }
-        } catch (Exception ignored) {}
-        return null;
-    }
-
     public long getProgress(String url) {
-        ProgressEntry pe = getProgressEntry(url);
-        if (pe == null || pe.completed) return 0L;
-        return pe.posMs >= 5000L ? pe.posMs : 0L;
-    }
-
-    public ProgressEntry getProgressEntryForItem(Item it) {
-        if (it == null) return null;
-        ProgressEntry pe = getProgressEntry(it.url);
-        if (pe != null) return pe;
-        SQLiteDatabase db = getReadableDatabase();
-        if (it.type == 2 && it.seriesName != null && !it.seriesName.trim().isEmpty() && it.season > 0 && it.episode > 0) {
-            try (Cursor c = db.rawQuery(
-                    "SELECT url, pos_ms, dur_ms, COALESCE(completed, 0), updated_at, season, episode FROM progress " +
-                    "WHERE series_name=? COLLATE NOCASE AND season=? AND episode=? ORDER BY updated_at DESC LIMIT 1",
-                    new String[]{it.seriesName.trim(), String.valueOf(it.season), String.valueOf(it.episode)})) {
-                if (c.moveToFirst()) {
-                    ProgressEntry res = new ProgressEntry();
-                    res.url = c.getString(0);
-                    res.posMs = c.getLong(1);
-                    res.durMs = c.getLong(2);
-                    res.completed = c.getInt(3) == 1 || isCompletedProgress(res.posMs, res.durMs);
-                    res.updatedAt = c.getLong(4);
-                    res.season = c.getInt(5);
-                    res.episode = c.getInt(6);
-                    return res;
-                }
-            } catch (Exception ignored) {}
-        } else if (it.type == 1 && it.name != null && !it.name.trim().isEmpty()) {
-            return getMovieProgressEntryByTitle(it.name);
-        }
-        return null;
-    }
-
-    private ProgressEntry getMovieProgressEntryByTitle(String title) {
-        if (title == null || title.trim().isEmpty()) return null;
-        String clean = stripYear2000(title).trim();
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT url, pos_ms, dur_ms, COALESCE(completed, 0), updated_at FROM progress " +
-                "WHERE item_type=1 AND (title=? COLLATE NOCASE OR title LIKE ? COLLATE NOCASE) ORDER BY updated_at DESC LIMIT 1",
-                new String[]{title.trim(), clean + "%"})) {
+        if (url == null || url.isEmpty()) return 0;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT pos_ms, dur_ms FROM progress WHERE url=?", new String[]{url})) {
             if (c.moveToFirst()) {
-                ProgressEntry res = new ProgressEntry();
-                res.url = c.getString(0);
-                res.posMs = c.getLong(1);
-                res.durMs = c.getLong(2);
-                res.completed = c.getInt(3) == 1 || isCompletedProgress(res.posMs, res.durMs);
-                res.updatedAt = c.getLong(4);
-                return res;
+                long pos = c.getLong(0), dur = c.getLong(1);
+                if (dur > 0 && pos > dur - 30000) return 0;
+                return pos;
             }
-        } catch (Exception ignored) {}
-        return null;
-    }
-
-    public long getProgressByUrlOrTitle(String url, String title) {
-        long p = getProgress(url);
-        if (p >= 5000L) return p;
-        ProgressEntry pe = getMovieProgressEntryByTitle(title);
-        if (pe == null || pe.completed) return 0L;
-        return pe.posMs >= 5000L ? pe.posMs : 0L;
-    }
-
-    public void clearProgressByUrlOrTitle(String url, String title) {
-        clearProgress(url);
-        if (title == null || title.trim().isEmpty()) return;
-        try {
-            String clean = stripYear2000(title).trim();
-            getWritableDatabase().delete("progress",
-                    "item_type=1 AND (title=? COLLATE NOCASE OR title LIKE ? COLLATE NOCASE)",
-                    new String[]{title.trim(), clean + "%"});
-        } catch (Exception ignored) {}
+        }
+        return 0;
     }
 
     public void clearAll() {
+        AppExecutors.trimAllMemoryCaches();
         invalidateGroupsCache();
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
@@ -1676,9 +1413,11 @@ public class CatalogDb extends SQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
-        try (Cursor c = db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)) {
+        String ckMode = AppExecutors.isLowMemoryDevice() ? "PASSIVE" : "TRUNCATE";
+        try (Cursor c = db.rawQuery("PRAGMA wal_checkpoint(" + ckMode + ")", null)) {
             c.moveToFirst();
         } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
+        try { db.execSQL("PRAGMA shrink_memory"); } catch (Exception ignored) {}
     }
 
     public void clearAllAsync(final Runnable onDone) {
@@ -1815,66 +1554,17 @@ public class CatalogDb extends SQLiteOpenHelper {
         } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
     }
 
-    public Map<String, ProgressEntry> getProgressInfoMapForSeries(String seriesName) {
-        Map<String, ProgressEntry> map = new HashMap<>();
-        if (seriesName == null || seriesName.trim().isEmpty()) return map;
-        String sn = seriesName.trim();
+    public Map<String, Long> getProgressMapForSeries(String seriesName) {
+        Map<String, Long> map = new HashMap<>();
+        if (seriesName == null || seriesName.isEmpty()) return map;
         try {
-            String sql = "SELECT p.url, p.pos_ms, p.dur_ms, COALESCE(p.completed, 0), p.updated_at, " +
-                    "COALESCE(NULLIF(p.season, 0), i.season, 0), COALESCE(NULLIF(p.episode, 0), i.episode, 0) " +
-                    "FROM progress p LEFT JOIN items i ON i.url = p.url " +
-                    "WHERE p.series_name=? COLLATE NOCASE OR (i.type=2 AND i.series_name=? COLLATE NOCASE) " +
-                    "ORDER BY p.updated_at DESC";
-            try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{sn, sn})) {
+            String sql = "SELECT p.url, p.pos_ms FROM progress p INNER JOIN items i ON i.url = p.url WHERE i.type=2 AND i.series_name=?";
+            try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{seriesName})) {
                 while (c.moveToNext()) {
-                    ProgressEntry pe = new ProgressEntry();
-                    pe.url = c.getString(0);
-                    pe.posMs = c.getLong(1);
-                    pe.durMs = c.getLong(2);
-                    pe.completed = c.getInt(3) == 1 || isCompletedProgress(pe.posMs, pe.durMs);
-                    pe.updatedAt = c.getLong(4);
-                    pe.season = c.getInt(5);
-                    pe.episode = c.getInt(6);
-                    if (pe.url != null && !pe.url.isEmpty() && !map.containsKey(pe.url)) {
-                        map.put(pe.url, pe);
-                    }
-                    if (pe.season > 0 && pe.episode > 0) {
-                        String seKey = "S" + pe.season + "E" + pe.episode;
-                        if (!map.containsKey(seKey)) map.put(seKey, pe);
-                    }
+                    map.put(c.getString(0), c.getLong(1));
                 }
             }
         } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
-        return map;
-    }
-
-    public Item resolveSeriesResumeEpisode(String seriesName, List<Item> episodes, Map<String, ProgressEntry> infoMap) {
-        if (episodes == null || episodes.isEmpty()) return null;
-        if (infoMap == null || infoMap.isEmpty()) return episodes.get(0);
-        // Encontra o registro mais recentemente atualizado (updatedAt DESC) desta série
-        ProgressEntry latest = null;
-        for (ProgressEntry pe : infoMap.values()) {
-            if (pe == null) continue;
-            if (!pe.completed && pe.posMs < 5000L) continue;
-            if (latest == null || pe.updatedAt > latest.updatedAt) {
-                latest = pe;
-            }
-        }
-        if (latest == null) return episodes.get(0);
-        if (latest.completed) {
-            Item next = findNextEpisode(episodes, latest.url, latest.season, latest.episode);
-            return next != null ? next : episodes.get(0);
-        }
-        Item match = findEpisodeMatch(episodes, latest.url, latest.season, latest.episode);
-        return match != null ? match : episodes.get(0);
-    }
-
-    public Map<String, Long> getProgressMapForSeries(String seriesName) {
-        Map<String, Long> map = new HashMap<>();
-        Map<String, ProgressEntry> info = getProgressInfoMapForSeries(seriesName);
-        for (Map.Entry<String, ProgressEntry> e : info.entrySet()) {
-            if (e.getValue() != null) map.put(e.getKey(), e.getValue().posMs);
-        }
         return map;
     }
 
@@ -1898,21 +1588,13 @@ public class CatalogDb extends SQLiteOpenHelper {
                     favs.put(o);
                 }
             }
-            try (Cursor c = db.rawQuery("SELECT url,pos_ms,dur_ms,updated_at,COALESCE(completed,0),COALESCE(item_type,0),COALESCE(title,''),COALESCE(series_name,''),COALESCE(season,0),COALESCE(episode,0) FROM progress WHERE pos_ms>=5000 OR COALESCE(completed,0)=1 ORDER BY updated_at DESC LIMIT 40", null)) {
+            try (Cursor c = db.rawQuery("SELECT url,pos_ms,dur_ms,updated_at FROM progress WHERE pos_ms>=5000 ORDER BY updated_at DESC LIMIT 30", null)) {
                 while (c.moveToNext()) {
                     JSONObject o = new JSONObject();
                     o.put("u", c.getString(0));
                     o.put("pos", c.getLong(1));
                     o.put("dur", c.getLong(2));
                     o.put("at", c.getLong(3));
-                    if (c.getInt(4) == 1) o.put("comp", 1);
-                    if (c.getInt(5) > 0) o.put("t", c.getInt(5));
-                    String tn = c.getString(6);
-                    if (tn != null && !tn.isEmpty()) o.put("n", tn);
-                    String sn = c.getString(7);
-                    if (sn != null && !sn.isEmpty()) o.put("sn", sn);
-                    if (c.getInt(8) > 0) o.put("s", c.getInt(8));
-                    if (c.getInt(9) > 0) o.put("e", c.getInt(9));
                     progs.put(o);
                 }
             }
@@ -1967,15 +1649,11 @@ public class CatalogDb extends SQLiteOpenHelper {
     }
 
     public synchronized void replaceSyncJson(JSONObject st) {
-        replaceSyncJson(st, false);
-    }
-
-    public synchronized void replaceSyncJson(JSONObject st, boolean preserveLiveRecent) {
         try {
             SQLiteDatabase db = getWritableDatabase();
             db.delete("favorites", null, null);
             db.delete("progress", null, null);
-            if (!preserveLiveRecent) db.delete("live_recent", null, null);
+            db.delete("live_recent", null, null);
         } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
         if (st != null) importSyncJson(st);
     }
@@ -2017,10 +1695,8 @@ public class CatalogDb extends SQLiteOpenHelper {
                     long pos = o.optLong("pos", 0);
                     long dur = o.optLong("dur", 0);
                     long at = o.optLong("at", 0);
-                    int comp = o.optInt("comp", 0);
-                    int itemType = o.optInt("t", 0);
-                    if (u.isEmpty() || (comp == 0 && pos < 5000)) continue;
-                    if (itemType != 2 && comp == 0 && isCompletedProgress(pos, dur)) continue;
+                    if (u.isEmpty() || pos < 5000) continue;
+                    if (dur > 0 && pos >= (long) (dur * 0.92)) continue;
                     remoteUrls.add(u);
                     long localAt = 0;
                     try (Cursor c = db.rawQuery("SELECT updated_at FROM progress WHERE url=? LIMIT 1", new String[]{u})) {
@@ -2032,12 +1708,6 @@ public class CatalogDb extends SQLiteOpenHelper {
                         cv.put("pos_ms", pos);
                         cv.put("dur_ms", dur);
                         cv.put("updated_at", at);
-                        cv.put("completed", comp);
-                        cv.put("item_type", itemType);
-                        cv.put("title", o.optString("n", ""));
-                        cv.put("series_name", o.optString("sn", ""));
-                        cv.put("season", o.optInt("s", 0));
-                        cv.put("episode", o.optInt("e", 0));
                         db.insertWithOnConflict("progress", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
                         changed = true;
                     }
