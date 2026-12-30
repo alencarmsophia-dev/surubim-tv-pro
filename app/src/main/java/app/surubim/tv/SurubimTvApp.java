@@ -9,6 +9,9 @@ import androidx.annotation.Nullable;
 
 /**
  * Gerenciador global do Surubim TV Pro.
+ * - Inicializa deteccao real de RAM fisica (AppExecutors.init) antes de qualquer Activity ou cache.
+ * - Monitora Activity em primeiro plano (isActivityInForeground) para evitar popups/atualizacoes em background.
+ * - Libera todos os caches de imagem no onTrimMemory / onLowMemory global.
  */
 public class SurubimTvApp extends Application implements Application.ActivityLifecycleCallbacks {
     private static volatile SurubimTvApp instance;
@@ -17,14 +20,32 @@ public class SurubimTvApp extends Application implements Application.ActivityLif
     @Override
     public void onCreate() {
         super.onCreate();
+        AppExecutors.init(this);
         instance = this;
         registerActivityLifecycleCallbacks(this);
     }
 
-    public static boolean isActivityInForeground(@Nullable Activity activity) {
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
+    public static boolean isActivityInForeground(Activity act) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return false;
         SurubimTvApp app = instance;
-        return app == null || app.currentActivity == activity;
+        return app != null && app.currentActivity == act;
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        int threshold = AppExecutors.isLowMemoryDevice()
+                ? TRIM_MEMORY_RUNNING_MODERATE
+                : TRIM_MEMORY_RUNNING_LOW;
+        if (level >= threshold || level == TRIM_MEMORY_UI_HIDDEN) {
+            AppExecutors.trimAllMemoryCaches();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        AppExecutors.trimAllMemoryCaches();
     }
 
     @Override

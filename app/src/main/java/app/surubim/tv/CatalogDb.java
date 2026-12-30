@@ -247,7 +247,7 @@ public class CatalogDb extends SQLiteOpenHelper {
     public int importOnlyType(String catalogUrl, int targetType, long expectedBytes, ImportProgress cb) throws Exception {
         SQLiteDatabase db = getWritableDatabase();
         try { db.execSQL("PRAGMA synchronous = OFF"); } catch (Exception ignored) {}
-        try { db.execSQL("PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
+        try { db.execSQL(AppExecutors.isLowMemoryDevice() ? "PRAGMA temp_store = DEFAULT" : "PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
         db.delete("items", "type=?", new String[]{String.valueOf(targetType)});
 
         HttpURLConnection conn = (HttpURLConnection) new URL(catalogUrl).openConnection();
@@ -342,7 +342,7 @@ public class CatalogDb extends SQLiteOpenHelper {
             db.endTransaction();
             stmt.close();
             conn.disconnect();
-            try { db.execSQL("PRAGMA synchronous = NORMAL"); } catch (Exception ignored) {}
+            try { db.execSQL("PRAGMA synchronous = NORMAL"); try { db.execSQL("PRAGMA cache_size = -2000"); db.execSQL("PRAGMA shrink_memory"); } catch (Exception ignored2) {} } catch (Exception ignored) {}
         }
         if (targetType == 2) {
             if (cb != null) cb.onProgress(count, 98);
@@ -551,8 +551,8 @@ public class CatalogDb extends SQLiteOpenHelper {
         if (cb != null) cb.onProgress(0, 0, 0, 44, "Organizando filmes, canais e séries...");
 
         try { db.execSQL("PRAGMA synchronous = OFF"); } catch (Exception ignored) {}
-        try { db.execSQL("PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
-        try { db.execSQL("PRAGMA cache_size = -24000"); } catch (Exception ignored) {}
+        try { db.execSQL(AppExecutors.isLowMemoryDevice() ? "PRAGMA temp_store = DEFAULT" : "PRAGMA temp_store = MEMORY"); } catch (Exception ignored) {}
+        try { AppExecutors.trimAllMemoryCaches(); db.execSQL(AppExecutors.isLowMemoryDevice() ? "PRAGMA cache_size = -6000" : "PRAGMA cache_size = -24000"); } catch (Exception ignored) {}
         try { db.execSQL("DROP INDEX IF EXISTS idx_type_grp"); } catch (Exception ignored) {}
         try { db.execSQL("DROP INDEX IF EXISTS idx_type_series"); } catch (Exception ignored) {}
         try { db.execSQL("DROP INDEX IF EXISTS idx_name"); } catch (Exception ignored) {}
@@ -673,7 +673,7 @@ public class CatalogDb extends SQLiteOpenHelper {
         } finally {
             if (db.inTransaction()) db.endTransaction();
             stmt.close();
-            try { db.execSQL("PRAGMA synchronous = NORMAL"); } catch (Exception ignored) {}
+            try { db.execSQL("PRAGMA synchronous = NORMAL"); try { db.execSQL("PRAGMA cache_size = -2000"); db.execSQL("PRAGMA shrink_memory"); } catch (Exception ignored2) {} } catch (Exception ignored) {}
         }
 
         if (!completed) throw new Exception("Leitura do catálogo interrompida");
@@ -1661,7 +1661,7 @@ public class CatalogDb extends SQLiteOpenHelper {
         } catch (Exception ignored) {}
     }
 
-    public void clearAll() {
+    public void clearAll() { AppExecutors.trimAllMemoryCaches();
         invalidateGroupsCache();
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
@@ -1676,7 +1676,7 @@ public class CatalogDb extends SQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
-        try (Cursor c = db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)) {
+        try (Cursor c = db.rawQuery("PRAGMA wal_checkpoint(" + (AppExecutors.isLowMemoryDevice() ? "PASSIVE" : "TRUNCATE") + ")", null)) {
             c.moveToFirst();
         } catch (Exception ignored) { android.util.Log.w("SurubimTV", "SurubimTV err: " + ignored.getMessage()); }
     }

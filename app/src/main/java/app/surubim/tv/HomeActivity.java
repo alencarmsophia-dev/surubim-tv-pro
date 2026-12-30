@@ -51,11 +51,14 @@ public class HomeActivity extends AppCompatActivity {
     private static boolean expiryRemindedThisSession = false;
     private boolean introFinished = false;
     private boolean syncLocked = false;
+    private boolean firstSetupActive = false;
     private boolean updateCheckScheduled = false;
     public static volatile boolean catalogUpdatedPendingRefresh = false;
     private int pendingCatalogUpdateVer = 0;
     private boolean catalogUpdatePromptShown = false;
     private boolean hasPanelAdminNotice = false;
+    private boolean sessionEnding = false;
+    private long lastSessionCheckMs = 0L;
     private LinearLayout homeRootView;
     private FrameLayout introOverlayView;
     public static void markIntroShown() { introShown = true; }
@@ -87,10 +90,12 @@ public class HomeActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         QrBitmapHelper.init(this);
         buildUi();
-        checkVersionAsync();
-        ProfilePickerHelper.warmupTop10Banners(this);
         CloudSyncHelper.pullAsync(this, this::onProfilesSynced);
-        CatalogDb.get(this).warmGroupsCacheAsync();
+        if (!firstSetupActive) {
+            checkVersionAsync();
+            ProfilePickerHelper.warmupTop10Banners(this);
+            CatalogDb.get(this).warmGroupsCacheAsync();
+        }
     }
 
     @Override
@@ -102,6 +107,10 @@ public class HomeActivity extends AppCompatActivity {
             startActivity(i);
             finish();
             return;
+        }
+        if (sessionEnding || firstSetupActive || syncLocked) return;
+        if (System.currentTimeMillis() - lastSessionCheckMs > 15000L) {
+            checkVersionAsync();
         }
         refreshHeader();
         refreshProfileBadge();
@@ -144,6 +153,7 @@ public class HomeActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        if (sessionEnding || firstSetupActive || syncLocked) return;
         if (proSearchHost != null && proSearchHost.getVisibility() == View.VISIBLE) {
             closeEmbeddedSearch();
             if (proSidebar != null) {
@@ -318,6 +328,17 @@ public class HomeActivity extends AppCompatActivity {
             @Override public void onOpenContinueItem(CatalogDb.Item it) { openContinueItem(it); }
             @Override public void onOpenDetails(CatalogDb.Item it) { openContentDetails(it); }
             @Override public void onShowContinueOptions(CatalogDb.Item it) { showContinueOptionsDialog(it); }
+            @Override public void onFirstSetupComplete() {
+                if (isFinishing() || isDestroyed()) return;
+                firstSetupActive = false;
+                syncLocked = false;
+                HomeActivity.resetSessionFlags();
+                Intent restart = new Intent(HomeActivity.this, HomeActivity.class);
+                restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                startActivity(restart);
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+                finish();
+            }
             @Override public void onSyncLockChanged(boolean locked) {
                 syncLocked = locked;
                 if (proSidebar != null) {
@@ -364,6 +385,20 @@ public class HomeActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         nLp.topMargin = dp(20);
         cinemaStage.addView(tvNotice, nLp);
+
+        SharedPreferences initSp = ApiClient.prefs(this);
+        final boolean needsFirstSetup = !initSp.getBoolean("loaded_1", false) || !initSp.getBoolean("loaded_2", false);
+        if (needsFirstSetup) {
+            firstSetupActive = true;
+            syncLocked = true;
+            introShown = true;
+            introFinished = false;
+            if (proSidebar != null) proSidebar.setVisibility(View.GONE);
+            if (tvClock != null) tvClock.setVisibility(View.GONE);
+            setContentView(wrapper);
+            proHome.startFirstAccessPreparation();
+            return;
+        }
 
         proHome.loadRowsAsync();
 
@@ -550,31 +585,137 @@ public class HomeActivity extends AppCompatActivity {
         return iso;
     }
 
+    private void triggerSessionEndedOverlay(final String rawReason) {
+        if (sessionEnding || isFinishing() || isDestroyed()) return;
+        sessionEnding = true;
+        clockHandler.removeCallbacks(clockTick);
+        if (proHome != null) {
+            try { proHome.pauseBackgroundWork(); } catch (Exception ignored) {}
+        }
+
+        final String reason = (rawReason != null && !rawReason.trim().isEmpty())
+                ? rawReason.trim()
+                : "Seu acesso foi encerrado ou desativado.";
+
+        // Limpa credenciais imediatamente para impedir reentrada caso a TV seja desligada
+        ApiClient.prefs(this).edit()
+                .remove("token")
+                .remove("dual_profiles_json")
+                .remove("active_profile_id")
+                .remove("prof_snap_p1")
+                .remove("prof_snap_p2")
+                .remove("expires_at")
+                .remove("user_note")
+                .apply();
+        resetSessionFlags();
+
+        final FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(Color.parseColor("#F505070C"));
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setFocusableInTouchMode(true);
+        overlay.setAlpha(0f);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.parseColor("#0D1320"));
+        cardBg.setCornerRadius(dp(22));
+        cardBg.setStroke(dp(1), Color.parseColor("#66E5B85C"));
+        card.setBackground(cardBg);
+        card.setPadding(dp(42), dp(34), dp(42), dp(34));
+        card.setScaleX(0.94f);
+        card.setScaleY(0.94f);
+        card.setTranslationY(dp(14));
+
+        FrameLayout spinnerWrap = new FrameLayout(this);
+        GradientDrawable ringBg = new GradientDrawable();
+        ringBg.setShape(GradientDrawable.OVAL);
+        ringBg.setColor(Color.parseColor("#18E5B85C"));
+        ringBg.setStroke(dp(1), Color.parseColor("#44E5B85C"));
+        spinnerWrap.setBackground(ringBg);
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
+        pb.setIndeterminate(true);
+        if (Build.VERSION.SDK_INT >= 21) {
+            pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#E5B85C")));
+        }
+        FrameLayout.LayoutParams pblp = new FrameLayout.LayoutParams(dp(34), dp(34));
+        pblp.gravity = Gravity.CENTER;
+        spinnerWrap.addView(pb, pblp);
+        LinearLayout.LayoutParams swlp = new LinearLayout.LayoutParams(dp(64), dp(64));
+        swlp.bottomMargin = dp(20);
+        card.addView(spinnerWrap, swlp);
+
+        TextView tvEyebrow = new TextView(this);
+        tvEyebrow.setText("SESSÃO ENCERRADA");
+        tvEyebrow.setTextColor(Color.parseColor("#E5B85C"));
+        tvEyebrow.setTextSize(10.5f);
+        tvEyebrow.setLetterSpacing(0.18f);
+        tvEyebrow.setTypeface(Typeface.DEFAULT_BOLD);
+        tvEyebrow.setGravity(Gravity.CENTER);
+        card.addView(tvEyebrow);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("Encerrando sua sessão...");
+        tvTitle.setTextColor(Color.parseColor("#FAF4E8"));
+        tvTitle.setTextSize(22f);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvTitle.setGravity(Gravity.CENTER);
+        tvTitle.setPadding(0, dp(10), 0, dp(8));
+        card.addView(tvTitle);
+
+        TextView tvMsg = new TextView(this);
+        tvMsg.setText(reason + "\nRedirecionando para a tela de login...");
+        tvMsg.setTextColor(Color.parseColor("#A8B3C5"));
+        tvMsg.setTextSize(13.5f);
+        tvMsg.setLineSpacing(dp(3), 1.0f);
+        tvMsg.setGravity(Gravity.CENTER);
+        card.addView(tvMsg);
+
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(440), ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.gravity = Gravity.CENTER;
+        overlay.addView(card, clp);
+
+        View decor = getWindow() != null ? getWindow().getDecorView() : null;
+        if (decor instanceof ViewGroup) {
+            ((ViewGroup) decor).addView(overlay, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            overlay.requestFocus();
+            overlay.animate().alpha(1f).setDuration(260).start();
+            card.animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(320).start();
+        }
+
+        final long shownAt = System.currentTimeMillis();
+        CatalogDb.get(this).clearAllAsync(() -> {
+            long elapsed = System.currentTimeMillis() - shownAt;
+            long waitMs = Math.max(0L, 1650L - elapsed);
+            clockHandler.postDelayed(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Runnable goLogin = () -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Intent i = new Intent(this, LoginActivity.class);
+                    i.putExtra("force_login", true);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(i);
+                    overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+                    finish();
+                };
+                overlay.animate().alpha(0f).setDuration(220).withEndAction(goLogin).start();
+            }, waitMs);
+        });
+    }
+
     private void checkVersionAsync() {
+        if (sessionEnding) return;
         final SharedPreferences sp = ApiClient.prefs(this);
         final String tok = sp.getString("token", "");
         if (tok.isEmpty()) return;
+        lastSessionCheckMs = System.currentTimeMillis();
         AppExecutors.io(() -> {
             ApiClient.ApiResult r = ApiClient.checkVersion(this, tok);
             if (r.code == 401 || r.code == 403) {
-                runOnUiThread(() -> {
-                    Toast.makeText(this, r.error != null ? r.error : "Sessão expirada.", Toast.LENGTH_LONG).show();
-                    ApiClient.prefs(this).edit()
-                            .remove("token")
-                            .remove("dual_profiles_json")
-                            .remove("active_profile_id")
-                            .remove("prof_snap_p1")
-                            .remove("prof_snap_p2")
-                            .apply();
-                    resetSessionFlags();
-                    CatalogDb.get(this).clearAllAsync(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        Intent i = new Intent(this, LoginActivity.class);
-                        i.putExtra("force_login", true);
-                        startActivity(i);
-                        finish();
-                    });
-                });
+                runOnUiThread(() -> triggerSessionEndedOverlay(r.error));
                 return;
             }
             if (r.code == 200 && r.json != null) {
@@ -1098,7 +1239,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void maybeShowProfilePicker() {
-        if (profilePickedThisSession || isFinishing() || isDestroyed()) return;
+        if (firstSetupActive || syncLocked || profilePickedThisSession || isFinishing() || isDestroyed()) return;
         if (ProfileManager.getDisplayProfiles(this).isEmpty()) return;
         profilePickedThisSession = true;
         ProfilePickerHelper.showStartupPickerDialog(
@@ -1219,17 +1360,18 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (level >= TRIM_MEMORY_RUNNING_LOW) {
-            ProCinemaHomeHelper.trimMemoryCaches();
-            TmdbClient.trimMemoryCaches();
+        int threshold = AppExecutors.isLowMemoryDevice()
+                ? TRIM_MEMORY_RUNNING_MODERATE
+                : TRIM_MEMORY_RUNNING_LOW;
+        if (level >= threshold || level == TRIM_MEMORY_UI_HIDDEN) {
+            AppExecutors.trimAllMemoryCaches();
         }
     }
 
     @Override
     public void onLowMemory() {
         super.onLowMemory();
-        ProCinemaHomeHelper.trimMemoryCaches();
-        TmdbClient.trimMemoryCaches();
+        AppExecutors.trimAllMemoryCaches();
     }
 
 }
